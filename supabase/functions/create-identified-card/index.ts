@@ -1,11 +1,14 @@
 // Secure, deduplicated shared-card creation from a reviewed AI identification.
 // Unverified AI details are never represented as verified catalog facts.
+import {lookupTrustedCards,trustedRarity,type TrustedCard} from "./trusted-sheet.ts";
 const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{...cors,"Content-Type":"application/json"}});
 const clean=(v:unknown,max=160)=>String(v??"").trim().replace(/\s+/g," ").slice(0,max);
 const norm=(v:unknown)=>clean(v).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const key=(...parts:unknown[])=>parts.map(norm).join("|");
 const uuid=()=>crypto.randomUUID();
+const bool=(v:unknown)=>v===true||/^(yes|true|1|y)$/i.test(String(v??"").trim());
+const printRun=(v:unknown)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>0&&n<=2147483647?n:null;};
 const variant=(v:unknown)=>/^(base|base card|regular|standard)$/.test(norm(v))?"":norm(v);
 Deno.serve(async request=>{
   if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
@@ -17,12 +20,75 @@ Deno.serve(async request=>{
   const adminHeaders={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
   const get=async(path:string)=>{const r=await fetch(url+"/rest/v1/"+path,{headers:adminHeaders});if(!r.ok)throw Error("Catalog read failed");return await r.json();};
   const post=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"POST",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,status:r.status,rows:r.ok?await r.json():[],detail:r.ok?"":await r.text()};};
+  const patch=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"PATCH",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,rows:r.ok?await r.json():[]};};
+  async function resolveBridgeSet(set:string,year:number,brand:string,series:string,sport:string,sportId:string|null,userId:string){
+    if(!set)return null;
+    const setKey=key(set,year,sport,brand,series);
+    let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+    let setId:string|null=sets[0]?.id??null;
+    if(!setId){
+      const existingSets=await get("card_sets?name=ilike."+encodeURIComponent(set)+"&year=eq."+year+"&select=id,name,brand,series,sport_id&limit=100");
+      setId=existingSets.find((item:Record<string,unknown>)=>norm(item.name)===norm(set)&&norm(item.brand)===norm(brand)&&
+        norm(item.series)===norm(series)&&String(item.sport_id??"")===String(sportId??""))?.id??null;
+    }
+    if(!setId){
+      const made=await post("card_sets",{name:set,year,brand:brand||null,series:series||null,
+        sport_id:sportId,identity_key:setKey,source:"Google Sheets bridge",verified:false,created_by:userId});
+      if(made.ok)setId=made.rows[0]?.id??null;
+      else {
+        sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+        setId=sets[0]?.id??null;
+      }
+    }
+    return setId;
+  }
   try{
     const auth=await fetch(url+"/auth/v1/user",{headers:{apikey:service,Authorization:token}});
     if(!auth.ok)return json({error:"Invalid session"},401);
     const user=await auth.json();
     if(!user?.id||typeof user.id!=="string")return json({error:"Invalid session"},401);
     const payload=await request.json();
+    // Admin-only, bounded backfill. The client supplies only a pagination cursor,
+    // never card facts or a list of IDs to mark trusted.
+    if(payload?.mode==="sync-game-catalog"){
+      const admins=await get("profiles?id=eq."+encodeURIComponent(user.id)+"&role=eq.admin&select=id&limit=1");
+      if(!admins.length)return json({error:"Admin access required"},403);
+      const cursor=clean(payload.cursor,36);
+      if(cursor&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursor))return json({error:"Invalid sync cursor"},422);
+      const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&verified=eq.false&game_catalog_trusted=eq.false"+
+        "&select=id,card_id,name,year_made,card_number,card_brand,card_series,parallel,sport_id,card_set_id,updated_at,card_sets(name,year,brand,series,sport_id)&order=id.asc&limit=10"+
+        (cursor?"&id=gt."+encodeURIComponent(cursor):""));
+      if(!rows.length)return json({success:true,processed:0,trusted:0,skipped:0,next_cursor:null});
+      let matches:Map<string,TrustedCard>;
+      try{matches=await lookupTrustedCards(rows.map((row:Record<string,unknown>)=>String(row.card_id)));}
+      catch(error){console.warn("Master catalog verification unavailable",error);return json({error:"Master sheet is unavailable; no cards were changed. Retry the same page."},503);}
+      const sports=await get("sports?name=ilike.Baseball&select=id,name&limit=30");
+      const sportId=sports.find((item:Record<string,unknown>)=>norm(item.name)==="baseball")?.id??null;
+      if(!sportId)return json({error:"Baseball sport is missing from the shared database."},422);
+      let trusted=0,skipped=0,failed=0;
+      for(const existing of rows){
+        const canonical=matches.get(String(existing.card_id));
+        const same=canonical&&norm(existing.name)===norm(canonical.name)&&Number(existing.year_made)===canonical.year_made&&
+          norm(existing.card_number)===norm(canonical.card_number)&&norm(existing.card_brand)===norm(canonical.card_brand)&&
+          norm(existing.card_series)===norm(canonical.card_series)&&variant(existing.parallel)===variant(canonical.parallel)&&
+          (!existing.sport_id||String(existing.sport_id)===String(sportId));
+        if(!canonical||!same){skipped++;continue;}
+        let setId=existing.card_set_id;
+        if(setId){
+          const set=existing.card_sets;
+          if(!set||norm(set.name)!==norm(canonical.set_name)||Number(set.year)!==canonical.year_made||
+            norm(set.brand)!==norm(canonical.card_brand)||norm(set.series)!==norm(canonical.card_series)||
+            String(set.sport_id??"")!==String(sportId)){skipped++;continue;}
+        }else{
+          setId=await resolveBridgeSet(canonical.set_name,canonical.year_made,canonical.card_brand,canonical.card_series,canonical.sport,sportId,user.id);
+        }
+        if(!setId){skipped++;continue;}
+        const saved=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&verified=eq.false&game_catalog_trusted=eq.false&updated_at=eq."+encodeURIComponent(existing.updated_at),
+          {...trustedRarity(canonical),sport_id:sportId,card_set_id:setId,game_catalog_trusted:true});
+        if(saved.ok&&saved.rows.length)trusted++;else failed++;
+      }
+      return json({success:true,processed:rows.length,trusted,skipped,failed,next_cursor:rows.length===10?rows[rows.length-1].id:null});
+    }
     const card=payload?.card;
     if(!card||typeof card!=="object")return json({error:"Card details required"},400);
     // Bridge existing Google Sheets catalog IDs without permitting clients
@@ -32,9 +98,13 @@ Deno.serve(async request=>{
       if(!catalogId||!/^[-a-zA-Z0-9_:.]+$/.test(catalogId))return json({error:"Invalid catalog ID"},422);
       const found=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
       if(found[0])return json({success:true,created:false,card:found[0]});
-      const name=clean(card.name,120),number=clean(card.card_number,36),brand=clean(card.card_brand,80);
-      const year=Number(card.year_made),sport=clean(card.sport,50);
-      const set=clean(card.set_name,120),series=clean(card.card_series,120)||set;
+      let canonical:TrustedCard|null=null;
+      try{canonical=(await lookupTrustedCards([catalogId])).get(catalogId)??null;}
+      catch(error){console.warn("Master catalog lookup unavailable; bridge remains pending",error);}
+      const facts=canonical||card;
+      const name=clean(facts.name,120),number=clean(facts.card_number,36),brand=clean(facts.card_brand,80);
+      const year=Number(facts.year_made),sport=clean(facts.sport,50);
+      const set=clean(facts.set_name,120),series=clean(facts.card_series,120)||set;
       if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2)
         return json({error:"Catalog card needs a name and valid year"},422);
       let sportId:string|null=null;
@@ -42,33 +112,12 @@ Deno.serve(async request=>{
         const sports=await get("sports?name=ilike."+encodeURIComponent(sport)+"&select=id,name&limit=30");
         sportId=sports.find((item:Record<string,unknown>)=>norm(item.name)===norm(sport))?.id??null;
       }
-      // Resolve an exact shared set before creating a new one. The identity
-      // key prevents concurrent requests from creating duplicate set rows.
-      let setId:string|null=null;
-      if(set){
-        const setKey=key(set,year,sport,brand,series);
-        let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
-        setId=sets[0]?.id??null;
-        if(!setId){
-          const existingSets=await get("card_sets?name=ilike."+encodeURIComponent(set)+"&year=eq."+year+"&select=id,name,brand,series,sport_id&limit=100");
-          setId=existingSets.find((item:Record<string,unknown>)=>
-            norm(item.name)===norm(set)&&norm(item.brand)===norm(brand)&&
-            norm(item.series)===norm(series)&&String(item.sport_id??"")===String(sportId??""))?.id??null;
-        }
-        if(!setId){
-          const made=await post("card_sets",{name:set,year,brand:brand||null,series:series||null,
-            sport_id:sportId,identity_key:setKey,source:"Google Sheets bridge",verified:false,created_by:user.id});
-          if(made.ok)setId=made.rows[0]?.id??null;
-          else {
-            sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
-            setId=sets[0]?.id??null;
-          }
-        }
-      }
+      const setId=await resolveBridgeSet(set,year,brand,series,sport,sportId,user.id);
       const identity=key("sheets-bridge",catalogId);
       const row={card_id:catalogId,name,card_number:number||null,year_made:year,card_brand:brand||null,
         sport_id:sportId,card_set_id:setId,card_series:series||null,
-        parallel:clean(card.parallel,80)||null,
+        parallel:clean(facts.parallel,80)||null,
+        ...(canonical&&sportId&&setId?{...trustedRarity(canonical),game_catalog_trusted:true}:{}),
         identity_key:identity,source:"Google Sheets bridge",verified:false,created_by:user.id};
       const created=await post("cards",row);
       if(created.ok)return json({success:true,created:true,card:created.rows[0]});
@@ -84,6 +133,7 @@ Deno.serve(async request=>{
     const set=clean(card.set_name??card.set??card.card_series??card.series,120);
     const series=clean(card.card_series??card.series??set,120);
     const parallel=clean(card.parallel??card.variant_type,80);
+    const run=printRun(card.print_run);
     if (/\b(unknown|uncertain|unconfirmed|ambiguous)\b/i.test(parallel)) return json({error:"Exact variant must be identified before creating a shared card."},422);
     const sport=clean(card.sport,50);
     if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!number||!brand||!set||!sport)
@@ -103,9 +153,10 @@ Deno.serve(async request=>{
     const candidates=existing.filter((c:Record<string,unknown>)=>
       norm(c.name)===norm(name)&&norm(c.card_brand)===norm(brand)&&
       norm(c.card_series)===norm(series)&&variant(c.parallel)===variant(parallel)&&
+      (!run||!Number(c.print_run)||Number(c.print_run)===run)&&
       (!sportId||!c.sport_id||String(c.sport_id)===String(sportId)));
     const exact=candidates.find((c:Record<string,unknown>)=>
-      Boolean(c.card_set_id&&matchingSetIds.has(String(c.card_set_id))));
+      Boolean(c.card_set_id&&matchingSetIds.has(String(c.card_set_id)))&&(!run||Number(c.print_run)===run));
     if(exact)return json({success:true,created:false,card:exact});
     // Older Sheets bridge rows may not have a set UUID. Never silently
     // create a near-identical AI record when an existing card is plausible.
@@ -123,9 +174,12 @@ Deno.serve(async request=>{
       }
     }
     if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
-    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport);
+    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"");
     const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
-    const record={card_id:slug,name,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,identity_key:identity,source:"AI identified (unverified)",verified:false,created_by:user.id};
+    const record={card_id:slug,name,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
+      print_run:run,numbered:bool(card.numbered)||run!==null,rookie:bool(card.rookie),autographed:bool(card.autographed),
+      relic:bool(card.relic),patch:bool(card.patch),insert_card:bool(card.insert_card),short_print:bool(card.short_print),variation:bool(card.variation),
+      identity_key:identity,source:"AI identified (unverified)",verified:false,created_by:user.id};
     const inserted=await post("cards",record);
     if(inserted.ok)return json({success:true,created:true,card:inserted.rows[0]});
     // Identity-key uniqueness is the final concurrency guard.
