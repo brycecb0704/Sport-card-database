@@ -11,7 +11,7 @@
     return {level:n+1,title:titles.find(t=>n+1>=t[0])[1],xp,start,next,remaining:next-xp,percent:Math.max(0,Math.min(100,100*(xp-start)/(next-start)))};
   }
   function rarityXP(c){
-    if(!c?.verified)return 0;
+    if(!c||c.game_catalog_blocked||(!c.verified&&!c.game_catalog_trusted))return 0;
     const parallel=String(c.parallel??"").trim().toLowerCase(), run=Number(c.print_run);
     return Math.max(10,c.rookie||c.insert_card?15:0,
       !["","base","base card","regular","standard","unknown","uncertain","unconfirmed"].includes(parallel)?20:0,
@@ -28,9 +28,9 @@
   let mode="xp",period="all",subject="",subjectLabel="",query="",searchTimer=null;
   const modes=[["xp","XP"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
   const boardInfo={
-    xp:["Competitive XP","Verified unique cards and milestone rewards. Weekly and monthly windows use UTC.","XP"],
-    collection:["Largest collections","Distinct cards currently in a collector’s collection or for sale.","cards"],
-    copies:["Most copies","Self-reported quantities of currently owned cards, including duplicates.","copies"],
+    xp:["Competitive XP","Catalog-backed unique cards and milestone rewards. Weekly and monthly windows use UTC.","XP"],
+    collection:["Largest collections","Distinct eligible cards currently in a collector’s collection or for sale.","cards"],
+    copies:["Most copies","Self-reported quantities of eligible currently owned cards, including duplicates.","copies"],
     cards:["Most collected cards","Ranked by the number of different collectors who own each exact card.","collectors"],
     players:["Most collected players","Ranked by distinct collectors; select a player to see their top collectors.","collectors"],
     card_collectors:["Card collectors","Collectors of this exact card, ranked by self-reported copies.","copies"],
@@ -47,12 +47,13 @@
     if(!state)return '<div class="game-empty">Loading collector progress…</div>';
     const info=levelInfo(state.xp), count=Number(state.earned_count)||0;
     const next=milestones.find(m=>count<m[0]);
-    const pending=Number(state.pending_count)||0;
+    const pending=Number(state.pending_count)||0,blocked=Number(state.blocked_count)||0;
     const earned=milestones.filter(m=>count>=m[0]).length;
     return `<div class="game-progress-head"><div class="game-level-emblem" aria-label="Level ${info.level}">${info.level}</div><div class="game-progress-title"><span class="game-kicker">LEVEL ${info.level} · ${html(info.title.toUpperCase())}</span><h3>${num(info.xp)} XP</h3></div><div class="game-next-level"><strong>${num(info.remaining)} XP</strong><span>to level ${info.level+1}</span></div></div>
       <progress class="game-xp-bar" max="100" value="${info.percent}" aria-label="Progress to next level"></progress>
       <div class="game-progress-foot"><span>${num(count)} rewarded cards</span><span>${earned}/${milestones.length} milestones</span></div>
-      ${pending?'<p class="game-pending">'+num(pending)+' owned cards awaiting catalog verification. XP unlocks after approval.</p>':""}
+      ${pending?'<p class="game-pending">'+num(pending)+' owned cards awaiting catalog confirmation. XP unlocks after approval or master-catalog sync.</p>':""}
+      ${blocked?'<p class="game-pending">'+num(blocked)+' owned cards excluded from competition by admin review.</p>':""}
       ${next?'<div class="game-next-milestone"><span>Next achievement · '+html(next[2])+'</span><strong>'+num(count)+' / '+num(next[0])+' · +'+num(next[1])+' XP</strong></div>':""}
       ${full?'':'<button class="btn game-link" type="button" onclick="showScreen(\'leaderboard\')">Explore game center &amp; rankings →</button>'}`;
   }
@@ -69,7 +70,7 @@
     return `<div class="game-progress-grid"><section class="game-progress-card">${progressMarkup(true)}</section><section class="game-summary-card"><span class="game-kicker">COLLECTOR RECORD</span><div><strong>${num(state.rare_count)}</strong><span>Rare or better rewards</span></div><div><strong>${num(state.milestone_xp)}</strong><span>Milestone bonus XP</span></div><div><strong>${num(state.active_count)}</strong><span>Currently owned unique cards</span></div></section></div>
       <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">WEEKLY MISSIONS</span><h3>This week’s challenges</h3></div><span>Resets ${html(resetLabel)} · ${num(state.weekly_current_bonus)} bonus XP</span></div><div class="game-missions">${missionCards}</div></section>
       <section class="game-panel"><div class="game-section-title"><h3>Achievements</h3><span>Earn bonus XP by collecting unique cards</span></div><div class="game-achievements">${badges}</div></section>
-      <section class="game-panel"><div class="game-section-title"><h3>Recent rewards</h3></div>${recent||'<div class="game-empty">Your first verified card unlocks your first reward.</div>'}</section>`;
+      <section class="game-panel"><div class="game-section-title"><h3>Recent rewards</h3></div>${recent||'<div class="game-empty">Your first eligible card unlocks your first reward.</div>'}</section>`;
   }
   function drawProgress(){
     const home=document.getElementById("collectorHomeProgress");
@@ -119,7 +120,7 @@
       <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
       <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
       <div id="collectorBoardSearchWrap" class="game-board-search hidden"><label for="collectorBoardSearch">Find a card or player</label><input class="field" id="collectorBoardSearch" type="search" maxlength="100" placeholder="Search player, set, year, card number…"></div><div id="collectorBoardRows" aria-live="polite"></div></section>
-      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a verified card earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Weekly missions reward three unique cards (+20 XP), ten unique cards (+40 XP), and one Rare or better card (+15 XP), once per UTC week. Rarity is based on verified card facts, not market price. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
+      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a card confirmed by the master catalog or approved by an administrator earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Weekly missions reward three unique cards (+20 XP), ten unique cards (+40 XP), and one Rare or better card (+15 XP), once per UTC week. Rarity is based on trusted catalog facts, not market price. Pending or excluded cards do not affect competitive rankings. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
     el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{clearTimeout(searchTimer);mode=b.dataset.gameMode;subject="";subjectLabel="";query="";document.getElementById("collectorBoardSearch").value="";loadBoard();});
     const searchInput=document.getElementById("collectorBoardSearch");searchInput.value=query;searchInput.oninput=()=>{query=searchInput.value.trim();clearTimeout(searchTimer);searchTimer=setTimeout(loadBoard,250);};
     document.getElementById("collectorPeriod").onchange=e=>{period=e.target.value;loadBoard();};
@@ -165,5 +166,33 @@
     mode="card_collectors";subject=String(id);subjectLabel=String(label||"Card collectors");
     closeModal("cardDetailModal");showScreen("leaderboard");
   }
-  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard};
+  let syncCursor=null,syncRunning=false;
+  async function syncMaster(){
+    if(syncRunning||currentProfile?.role!=="admin")return;
+    const status=document.getElementById("collectorSyncStatus"),button=document.getElementById("collectorSyncButton");
+    if(!status||!button)return;
+    syncRunning=true;button.disabled=true;
+    let processed=0,trusted=0,skipped=0,failed=0;
+    try{
+      for(let page=0;page<20;page++){
+        const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{mode:"sync-game-catalog",cursor:syncCursor}});
+        if(error||!data?.success){
+          let message=data?.error||error?.message||"Sync unavailable";
+          try{message=(await error?.context?.clone()?.json())?.error||message;}catch{}
+          throw new Error(message);
+        }
+        processed+=Number(data.processed)||0;trusted+=Number(data.trusted)||0;skipped+=Number(data.skipped)||0;failed+=Number(data.failed)||0;
+        syncCursor=data.next_cursor||null;
+        status.textContent="Checked "+processed+" · Confirmed "+trusted+" · Needs review "+skipped+" · Failed "+failed;
+        if(!syncCursor)break;
+      }
+      status.textContent+=(syncCursor?". More cards remain; choose Continue sync.":". Finished this pass. Mismatches remain pending for review.");
+      button.textContent=syncCursor?"Continue sync":"Sync master catalog rewards";
+      await refresh({force:true});
+    }catch(error){
+      status.textContent="Sync stopped safely: "+String(error?.message||error)+". Retry to resume.";
+      button.textContent="Retry sync";
+    }finally{syncRunning=false;button.disabled=false;}
+  }
+  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,syncMaster};
 })(globalThis);
