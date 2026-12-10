@@ -168,6 +168,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
             }],
             generationConfig: {
               maxOutputTokens: 2048,
+              responseMimeType: "application/json",
               thinkingConfig: { thinkingBudget: 0 },
             },
           }),
@@ -241,7 +242,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
       card_series: textValue(card["Card Series"], card.card_series, card.series),
       card_brand: textValue(card["Card Brand"], card.card_brand, card.brand),
       year_made: textValue(card["Year Made"], card.year_made, card.year),
-      parallel: textValue(card["Parallel"], card.parallel, card["Variant Type"], card.variant_type) || "Unknown",
+      parallel: textValue(card["Parallel"], card.parallel) || "Unknown",
       set_name: textValue(card["Set Name"], card.set_name, card.setName),
       barcode: textValue(card["Barcode"], card.barcode, card.barcode_text),
       variant_type: textValue(card["Variant Type"], card.variant_type, card.variant),
