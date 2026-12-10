@@ -226,5 +226,13 @@ function drawDetail(kind,g,target){
  if(rank)rank.onclick=()=>{const sp=allSports.find(x=>norm(x.name)===norm(g.sport));CollectorGame.openPlayerBoard((sp?.id||"unknown")+":"+g.name.trim().toLowerCase(),g.name);};
  wireFilters(kind,target,true);wirePages(kind,target,true);
 }
-root.CatalogExplorer={...pure,draw,openSet,openCardSet,openCardPlayer,cardLinks,invalidate,invalidateOwnership,reset};
+function catalogSetOptions(){
+ return [...index().groups.values()].sort((a,b)=>Number(b.year||0)-Number(a.year||0)||a.name.localeCompare(b.name)).map(g=>[g.key,[g.year,g.brand,g.name,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ")]);
+}
+function catalogSetKey(c){return index().cardSets.get(id(c))||"";}
+function owns(c){index();return owned.has(id(c));}
+function openPlayerSubject(name,sportName){
+ const key="player:"+JSON.stringify([norm(sportName),norm(name)]);open("players",key);
+}
+root.CatalogExplorer={...pure,draw,openSet,openCardSet,openCardPlayer,openPlayerSubject,cardLinks,invalidate,invalidateOwnership,reset,catalogSetOptions,catalogSetKey,owns};
 })(globalThis);
