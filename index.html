@@ -4539,6 +4539,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     );
     const newestFirst = (a, b) =>
       new Date(b.fetched_at || 0) - new Date(a.fetched_at || 0);
+    const newestAttempt=recent.slice().sort(newestFirst)[0];
+    if(newestAttempt?.price_note?.startsWith("Catalog identity needs review:"))return newestAttempt;
     const reference = recent
       .filter(price => price.source === "cardpricer_reference" && Number(price.estimated_value) > 0)
       .sort(newestFirst)[0];
@@ -11480,7 +11482,7 @@ async function refreshCardPrice(
 
     const usableEstimate = Number(refreshedPrice?.estimated_value);
     if (!Number.isFinite(usableEstimate) || usableEstimate <= 0) {
-      if (!silent) showToast("No reliable price found for this exact card yet.", "info");
+      if (!silent) showToast(refreshedPrice?.identity_needs_review ? (refreshedPrice.price_note || "Catalog identity needs review.") : "No reliable price found for this exact card yet.", "info");
       return false;
     }
     if (!silent) showToast("Price estimate updated (" + String(refreshedPrice.source || "reference").replace(/_/g, " ") + ").", "success");
