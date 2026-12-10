@@ -22,7 +22,7 @@ checks = {
     "admin review protected by RLS": "alter table public.support_requests enable row level security" in moderation,
     "new catalog cards automatically queued": "trg_queue_new_catalog_card_review" in moderation,
     "verified badge displayed": "collector-verified-badge" in html,
-    "Gemini instructed to identify variants": "You, not the collector, must attempt to identify" in identification,
+    "Gemini instructed to identify variants": "Determine the parallel or variant yourself" in identification,
     "AI identification triggers price lookup": "void priceIdentifiedCatalogMatch(data)" in html,
     "AI identification exposes explicit shared-card action": 'onclick="createIdentifiedCard()"' in html,
     "shared creation uses authenticated edge function": 'functions.invoke("create-identified-card"' in html,
