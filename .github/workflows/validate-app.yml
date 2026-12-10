@@ -35,6 +35,8 @@ jobs:
         run: node scripts/test-pricing-cache.js
       - name: Test catalog explorer
         run: node scripts/test-catalog-explorer.js
+      - name: Test checklist input parsing
+        run: node scripts/test-checklist-import.js
       - name: Test collector game progression
         run: node scripts/test-collector-game.js
       - name: Set up Deno for Edge Function checks
@@ -70,3 +72,7 @@ jobs:
         env:
           PGPASSWORD: collector_test
         run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-collector-game.sql
+      - name: Run admin checklist import database tests
+        env:
+          PGPASSWORD: collector_test
+        run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-set-checklist.sql
