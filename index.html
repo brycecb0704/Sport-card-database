@@ -2107,7 +2107,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
   <script src="assets/collector-game.js?v=4"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=4"></script>
-  <script src="assets/checklist-import.js?v=1"></script>
+  <script src="assets/checklist-import.js?v=2"></script>
+  <script src="assets/admin-mode.js?v=1"></script>
 </head>
 
 <body>
@@ -3552,6 +3553,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
         </div>
 
+        <div id="adminModePanel" class="account-section hidden"><h4>Account mode</h4><p id="adminModeStatus" role="status"></p><button id="adminModeToggle" type="button" class="btn btn-primary" onclick="AdminMode.toggle()" aria-pressed="false">Enable Admin Mode</button></div>
         <div class="account-stat-grid">
           <div class="account-stat-card"><span>Cards</span><strong id="accountCardCount">0</strong></div>
           <div class="account-stat-card"><span>Copies</span><strong id="accountQuantityCount">0</strong></div>
@@ -4145,7 +4147,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
   async function logout() {
 
+    await AdminMode.disable();
     await supabaseClient.auth.signOut();
+    AdminMode.reset();
 
     currentUser = null;
     currentProfile = null;
@@ -5275,7 +5279,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     showScreen(activeScreen || "home");
 
     await loadDatabase();
-
+    await AdminMode.refresh();
     showScreen(activeScreen || "home");
   }
 
@@ -5424,7 +5428,7 @@ function getCurrentUserOwnershipSummary() {
     if (accountProfileHandle) accountProfileHandle.textContent = "@" + (currentProfile?.username || username);
 
     const accountProfileRole = document.getElementById("accountProfileRole");
-    if (accountProfileRole) accountProfileRole.textContent = currentProfile?.role === "admin" ? "Administrator" : "Member";
+    if (accountProfileRole) accountProfileRole.textContent = AdminMode.isActive() ? "Administrator" : "Member";
 
     const myOwnership =
       getCurrentUserOwnershipSummary().activeOwnership;
@@ -5455,13 +5459,14 @@ function getCurrentUserOwnershipSummary() {
         CollectorGame.levelFor(currentUser?.id);
     }
 
+    AdminMode.render();
     const adminNav =
       document.getElementById("adminNavSection");
 
     if (adminNav) {
 
       const isAdmin =
-        currentProfile?.role === "admin";
+        AdminMode.isActive();
 
       adminNav.style.display =
         isAdmin ? "" : "none";
@@ -5474,7 +5479,7 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function showScreen(screenName) {
-
+    if(screenName==="admin"&&!AdminMode.isActive())screenName="home";
     activeScreen =
       screenName;
 
@@ -6570,7 +6575,7 @@ function getCurrentUserOwnershipSummary() {
     }
 
     if (
-      currentProfile?.role !== "admin"
+      !AdminMode.isActive()
     ) {
 
       container.innerHTML = `
@@ -7179,7 +7184,7 @@ function getCurrentUserOwnershipSummary() {
             </button>
 
             ${
-              currentProfile?.role === "admin"
+              AdminMode.isActive()
                 ? `
                   <button
                     class="btn btn-warning"
@@ -7694,6 +7699,7 @@ function getCurrentUserOwnershipSummary() {
 
     updateUserInterface();
     void CollectorGame.refresh();
+    void AdminMode.refresh();
 
     openModal(
       "accountModal"
@@ -8110,29 +8116,18 @@ function getCurrentUserOwnershipSummary() {
     }
 
 
-    supabaseClient.auth.onAuthStateChange(
-      async (
-        event,
-        session
-      ) => {
-
-        currentUser =
-          session?.user || null;
-
-        if (
-          currentUser
-        ) {
-
-          await initializeApp();
-
-        } else {
-
-          showAuthScreen();
-
-        }
-
+    supabaseClient.auth.onAuthStateChange((event,session)=>{
+      const previous=String(currentUser?.id||"");
+      currentUser=session?.user||null;
+      if(!currentUser){AdminMode.reset();showAuthScreen();return;}
+      // Do not await an authenticated RPC inside Supabase's auth callback.
+      if(previous!==String(currentUser.id)){
+        AdminMode.reset();
+        setTimeout(()=>{if(currentUser)void initializeApp();},0);
+      }else if(event==="TOKEN_REFRESHED"){
+        setTimeout(()=>{if(currentUser)void AdminMode.refresh();},0);
       }
-    );
+    });
 
   }
 
@@ -9447,7 +9442,7 @@ async function populateAddCardForm(card, ownership = null) {
 // ============================================================
 
 async function openEditCard(cardId) {
-  if (currentProfile?.role !== "admin") {
+  if (!AdminMode.isActive()) {
     showToast("Only administrators can edit catalog cards.", "error");
     return;
   }
@@ -11963,12 +11958,7 @@ async function deleteCatalogCard(
     return;
   }
 
-  const role =
-    currentProfile?.role;
-
-  if (
-    role !== "admin"
-  ) {
+  if (!AdminMode.isActive()) {
     showToast(
       "Only administrators can delete catalog cards.",
       "error"
