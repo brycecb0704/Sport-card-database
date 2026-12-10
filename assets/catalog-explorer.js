@@ -14,7 +14,7 @@ const positive=v=>Number.isFinite(Number(v))&&Number(v)>0?Number(v):0;
 const tokens=q=>text(q).split(/\s+/).filter(Boolean);
 const matches=(q,hay)=>tokens(q).every(t=>text(hay).includes(t));
 function setIdentity(c){
- const parts=[sport(c),year(c),brand(c),setName(c),series(c)];
+ const parts=[sport(c),year(c),brand(c),setName(c),series(c)||setName(c)];
  // Do not merge incomplete identities from different sources.
  return parts.every(Boolean)?"set:"+JSON.stringify(parts.map(norm)):"id:"+id(c);
 }
@@ -51,7 +51,7 @@ function buildIndex(cards,sets){
   let g=existing;
   if(!g){g={key,name:str(s.name||s.set_name)||"Unnamed set",sport:sport(s),year:year(s),brand:brand(s),series:series(s),cards:[],declared:new Set(),aliases:new Set(),verified:false};groups.set(key,g);}
   g.aliases.add(sid);aliases.set(sid,key);
-  const declared=positive(s.total_cards??s.card_count);
+  const declared=positive(s.total_cards)||positive(s.card_count);
   if(Number.isInteger(declared)&&declared>0)g.declared.add(declared);
   g.verified=g.verified||truth(s.verified);
   return g;
@@ -128,6 +128,7 @@ function index(){
  return cached;
 }
 function invalidate(){cached=null;ownerRows=null;}
+function invalidateOwnership(){ownerRows=null;}
 function reset(){invalidate();detail={players:null,sets:null};page={players:1,sets:1};filter={players:{},sets:{}};detailFilter={players:{},sets:{}};}
 function active(kind){return by(kind==="players"?"playersResults":"setsResults");}
 function opt(values,selected,first){return '<option value="">'+esc(first)+'</option>'+values.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join("");}
@@ -148,7 +149,7 @@ function draw(kind){
  const f=filter[kind],rows=[...map.values()];
  const enriched=rows.map(g=>({g,s:stats(g.cards,owned)}));
  const filtered=enriched.filter(({g,s})=>{
-  if(f.sport&&g.sport!==f.sport||f.year&&g.year!==f.year||f.brand&&g.brand!==f.brand)return false;
+  if(f.sport&&g.sport!==f.sport||f.year&&g.year!==f.year||f.brand&&g.brand!==f.brand||f.team&&!g.teams?.has(f.team))return false;
   if(f.owned==="owned"&&!s.unique||f.owned==="complete"&&(!s.total||s.unique!==s.total)||f.owned==="missing"&&(!s.unique||!s.missing))return false;
   return matches(f.search,[g.name,g.sport,g.year,g.brand,g.series,...(g.teams||[])].join(" "));
  });
@@ -156,7 +157,7 @@ function draw(kind){
  page[kind]=Math.min(page[kind],Math.max(1,Math.ceil(filtered.length/pageSize)));
  const visible=filtered.slice((page[kind]-1)*pageSize,page[kind]*pageSize);
  target.innerHTML='<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
- (kind==="sets"?select("Year","year",years(rows.map(r=>r.year)),f.year,"All years")+select("Brand","brand",alpha(rows.map(r=>r.brand)),f.brand,"All brands"):"")+
+ (kind==="sets"?select("Year","year",years(rows.map(r=>r.year)),f.year,"All years")+select("Brand","brand",alpha(rows.map(r=>r.brand)),f.brand,"All brands"):select("Team","team",alpha(rows.flatMap(r=>[...r.teams])),f.team,"All teams"))+
  '<label>Collection<select class="field" data-browse-filter="owned">'+choices([["","All"],["owned","I own cards"],["missing","In progress"],["complete","All known entries owned"]],f.owned||"")+'</select></label>'+
  optionsSort("sort",f.sort||"count",[["count","Most catalog cards"],["name","Name A–Z"],["owned","Most owned"],["progress","Collection progress"],...(kind==="sets"?[["year","Newest year"]]:[])])+
  '</div><div class="browse-result-heading"><strong>'+num(filtered.length)+' '+kind+'</strong><span>Coverage reflects the loaded catalog, not an exhaustive checklist.</span></div><div class="browse-directory">'+visible.map(({g,s},i)=>{
@@ -194,10 +195,11 @@ function cardLinks(c){
  const ix=index();return (ix.cardPlayers.has(id(c))?'<button type="button" class="btn" id="browseCardPlayer">Player profile →</button>':"")+(ix.cardSets.has(id(c))?'<button type="button" class="btn" id="browseCardSet">Set checklist →</button>':"");
 }
 function drawDetail(kind,g,target){
- const f=detailFilter[kind],ix=index(),s=stats(g.cards,owned,getDisplayValue);
- const groups=kind==="players"?alpha([...g.sets].map(k=>ix.groups.get(k)?.name||"")):[];
+ const f=detailFilter[kind],ix=index(),values=new Map(),valueOf=c=>{const key=id(c);if(!values.has(key))values.set(key,getDisplayValue(c));return values.get(key);},s=stats(g.cards,owned,valueOf);
+ const groups=kind==="players"?[...g.sets].map(k=>ix.groups.get(k)).filter(Boolean).sort((a,b)=>Number(b.year||0)-Number(a.year||0)||a.name.localeCompare(b.name)):[];
+ const groupLabel=x=>[x.year,x.brand,x.name,x.series!==x.name?x.series:""].filter(Boolean).join(" · ");
  const kinds=alpha(g.cards.map(type));
- const list=filterCards(g.cards,owned,f,c=>ix.groups.get(ix.cardSets.get(id(c)))?.name||"",getDisplayValue);
+ const list=filterCards(g.cards,owned,f,c=>ix.cardSets.get(id(c))||"",valueOf);
  f.page=Math.min(Math.max(1,f.page||1),Math.max(1,Math.ceil(list.length/detailSize)));
  const visible=list.slice((f.page-1)*detailSize,f.page*detailSize);
  const declared=g.declared?[...g.declared]:[];
@@ -208,11 +210,11 @@ function drawDetail(kind,g,target){
  '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
  select("Type","kind",kinds,f.kind,"All types")+
- (kind==="players"?select("Year","year",years([...g.years]),f.year,"All years")+select("Set name","set",groups,f.set,"All sets"):"")+
+ (kind==="players"?select("Year","year",years([...g.years]),f.year,"All years")+'<label>Set<select class="field" data-browse-filter="set">'+choices([["","All sets"],...groups.map(x=>[x.key,groupLabel(x)])],f.set||"")+'</select></label>':"")+
  optionsSort("sort",f.sort,[["number","Card number"],["name","Name A–Z"],["year","Newest year"],["value","Highest cached value"]])+
  '</div><div class="browse-result-heading"><strong>'+num(list.length)+' matching cards</strong><div class="browse-view"><button type="button" data-browse-view="list" aria-pressed="'+(f.view==="list")+'">Checklist</button><button type="button" data-browse-view="grid" aria-pressed="'+(f.view==="grid")+'">Grid</button></div></div>'+
  (f.view==="grid"?'<div class="card-grid">'+visible.map(c=>cardTile(c)).join("")+'</div>':'<div class="browse-checklist">'+visible.map((c,i)=>{
- const o=owned.get(id(c)),v=getDisplayValue(c);const desc=[year(c),brand(c),c.set_name||series(c),c.parallel,type(c),positive(c.print_run)?"/"+c.print_run:""].filter(Boolean).join(" · ");
+ const o=owned.get(id(c)),v=valueOf(c);const desc=[year(c),brand(c),c.set_name||series(c),c.parallel,type(c),positive(c.print_run)?"/"+c.print_run:""].filter(Boolean).join(" · ");
  return '<div class="browse-check-row"><span class="browse-owned '+(o?'yes':'')+'" aria-label="'+(o?'Owned':'Missing')+'">'+(o?'✓':'○')+'</span><span class="browse-number">#'+esc(c.card_number||"—")+'</span><button type="button" class="browse-card-link" data-browse-card="'+i+'"><strong>'+esc(c.name||"Catalog card")+'</strong><span>'+esc(desc)+'</span></button><div class="browse-price"><strong>'+esc(v>0?money(v):"—")+'</strong><span>'+(o?num(o.quantity)+' owned':"Missing")+'</span></div><button class="btn '+(o?'':'btn-primary')+'" type="button" data-browse-add="'+i+'">'+(o?"Edit":"+ Add")+'</button></div>';
  }).join("")+'</div>')+
  (!visible.length?'<div class="game-empty">No cards match this checklist filter.</div>':"")+pageControls(list.length,f.page,detailSize);
@@ -224,5 +226,5 @@ function drawDetail(kind,g,target){
  if(rank)rank.onclick=()=>{const sp=allSports.find(x=>norm(x.name)===norm(g.sport));CollectorGame.openPlayerBoard((sp?.id||"unknown")+":"+g.name.trim().toLowerCase(),g.name);};
  wireFilters(kind,target,true);wirePages(kind,target,true);
 }
-root.CatalogExplorer={...pure,draw,openSet,openCardSet,openCardPlayer,cardLinks,invalidate,reset};
+root.CatalogExplorer={...pure,draw,openSet,openCardSet,openCardPlayer,cardLinks,invalidate,invalidateOwnership,reset};
 })(globalThis);
