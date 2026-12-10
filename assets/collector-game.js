@@ -25,7 +25,7 @@
   const html=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const num=v=>(Number(v)||0).toLocaleString();
   let state=null,ownerId=null,stateSeq=0,boardSeq=0,inFlight=null,lastFetch=0;
-  let mode="xp",period="all",subject="",subjectLabel="";
+  let mode="xp",period="all",subject="",subjectLabel="",query="",searchTimer=null;
   const modes=[["xp","XP"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
   const boardInfo={
     xp:["Competitive XP","Verified unique cards and milestone rewards. Weekly and monthly windows use UTC.","XP"],
@@ -38,7 +38,7 @@
   };
   function reset(){
     state=null;ownerId=null;lastFetch=0;inFlight=null;stateSeq++;boardSeq++;
-    mode="xp";period="all";subject="";subjectLabel="";
+    mode="xp";period="all";subject="";subjectLabel="";query="";clearTimeout(searchTimer);
     ["collectorHomeProgress","collectorGameProgress","collectorBoardRows"].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML="";});
   }
   function levelFor(id){return state&&ownerId===String(id)?levelInfo(state.xp).level:"—";}
@@ -60,8 +60,14 @@
     if(!state)return progressMarkup(true);
     const count=Number(state.earned_count)||0;
     const badges=milestones.map(m=>`<div class="game-achievement ${count>=m[0]?"earned":"locked"}"><span class="game-achievement-icon" aria-hidden="true">${count>=m[0]?"★":"◇"}</span><strong>${html(m[2])}</strong><span>${num(m[0])} unique cards</span><small>${count>=m[0]?"Unlocked":"+"+num(m[1])+" XP"}</small></div>`).join("");
+    const weeklyCount=Number(state.weekly_count)||0,weeklyRare=Number(state.weekly_rare_count)||0;
+    const missions=[[3,weeklyCount,20,"Triple Play","Earn rewards for 3 unique cards"],[10,weeklyCount,40,"Ten-Card Week","Earn rewards for 10 unique cards"],[1,weeklyRare,15,"Rare Find","Earn a Rare or better reward"]];
+    const missionCards=missions.map(([target,done,reward,title,desc])=>`<div class="game-mission"><div><strong>${html(title)}</strong><span>${html(desc)}</span></div><strong>+${reward} XP</strong><progress class="game-xp-bar" max="${target}" value="${Math.min(target,done)}" aria-label="${html(title)} progress"></progress><span>${done>=target?"Completed":num(done)+" / "+target}</span></div>`).join("");
+    const resetDate=state.week_ends_at?new Date(state.week_ends_at):null;
+    const resetLabel=resetDate&&!Number.isNaN(resetDate.getTime())?resetDate.toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Monday, 00:00 UTC";
     const recent=(Array.isArray(state.recent)?state.recent:[]).map(r=>`<div class="game-reward-row"><div><strong>${html(r.name)}</strong><span>${html([r.year_made,r.card_number?"#"+r.card_number:"",r.parallel].filter(Boolean).join(" · "))}</span></div><span class="game-rarity">${html(rarityLabel(Number(r.xp)))}</span><strong>+${num(r.xp)} XP</strong></div>`).join("");
     return `<div class="game-progress-grid"><section class="game-progress-card">${progressMarkup(true)}</section><section class="game-summary-card"><span class="game-kicker">COLLECTOR RECORD</span><div><strong>${num(state.rare_count)}</strong><span>Rare or better rewards</span></div><div><strong>${num(state.milestone_xp)}</strong><span>Milestone bonus XP</span></div><div><strong>${num(state.active_count)}</strong><span>Currently owned unique cards</span></div></section></div>
+      <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">WEEKLY MISSIONS</span><h3>This week’s challenges</h3></div><span>Resets ${html(resetLabel)} · ${num(state.weekly_current_bonus)} bonus XP</span></div><div class="game-missions">${missionCards}</div></section>
       <section class="game-panel"><div class="game-section-title"><h3>Achievements</h3><span>Earn bonus XP by collecting unique cards</span></div><div class="game-achievements">${badges}</div></section>
       <section class="game-panel"><div class="game-section-title"><h3>Recent rewards</h3></div>${recent||'<div class="game-empty">Your first verified card unlocks your first reward.</div>'}</section>`;
   }
@@ -112,9 +118,10 @@
       <section class="game-panel game-rank-panel"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY COMPETITION</span><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
       <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
       <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
-      <div id="collectorBoardRows" aria-live="polite"></div></section>
-      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a verified card earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Rarity is based on verified card facts, not market price. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
-    el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.gameMode;subject="";subjectLabel="";loadBoard();});
+      <div id="collectorBoardSearchWrap" class="game-board-search hidden"><label for="collectorBoardSearch">Find a card or player</label><input class="field" id="collectorBoardSearch" type="search" maxlength="100" placeholder="Search player, set, year, card number…"></div><div id="collectorBoardRows" aria-live="polite"></div></section>
+      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a verified card earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Weekly missions reward three unique cards (+20 XP), ten unique cards (+40 XP), and one Rare or better card (+15 XP), once per UTC week. Rarity is based on verified card facts, not market price. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
+    el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{clearTimeout(searchTimer);mode=b.dataset.gameMode;subject="";subjectLabel="";query="";document.getElementById("collectorBoardSearch").value="";loadBoard();});
+    const searchInput=document.getElementById("collectorBoardSearch");searchInput.value=query;searchInput.oninput=()=>{query=searchInput.value.trim();clearTimeout(searchTimer);searchTimer=setTimeout(loadBoard,250);};
     document.getElementById("collectorPeriod").onchange=e=>{period=e.target.value;loadBoard();};
     document.getElementById("collectorBoardRefresh").onclick=()=>{refresh({force:true});loadBoard();};
     document.getElementById("collectorBoardBack").onclick=()=>{mode=mode==="card_collectors"?"cards":"players";subject="";subjectLabel="";loadBoard();};
@@ -128,6 +135,7 @@
     document.getElementById("collectorBoardDescription").textContent=info[1];
     document.getElementById("collectorBoardBack").classList.toggle("hidden",!isChild);
     document.getElementById("collectorPeriodLabel").classList.toggle("hidden",mode!=="xp");
+    document.getElementById("collectorBoardSearchWrap").classList.toggle("hidden",!["cards","players"].includes(mode));
     document.getElementById("collectorPeriod").value=period;
     document.querySelectorAll("[data-game-mode]").forEach(b=>{
       const active=b.dataset.gameMode===(mode==="card_collectors"?"cards":mode==="player_collectors"?"players":mode);
@@ -135,11 +143,11 @@
     });
     el.innerHTML='<div class="game-empty">Loading rankings…</div>';
     try{
-      const {data,error}=await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all"});
+      const {data,error}=await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:["cards","players"].includes(mode)?query:""});
       if(error)throw error;
       if(seq!==boardSeq||String(currentUser?.id||"")!==id||document.getElementById("collectorBoardRows")!==el)return;
       if(!Array.isArray(data))throw new Error("Invalid leaderboard data");
-      if(!data.length){el.innerHTML='<div class="game-empty">No rankings yet. Start collecting to get on the board.</div>';return;}
+      if(!data.length){el.innerHTML='<div class="game-empty">'+(["cards","players"].includes(mode)&&query?"No collected cards or players match your search.":"No rankings yet. Start collecting to get on the board.")+'</div>';return;}
       const drill=mode==="cards"||mode==="players";
       el.innerHTML='<div class="game-rank-list">'+data.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${num(r.score)}</strong><span>${info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
       el.querySelectorAll("[data-game-row]").forEach(b=>b.onclick=()=>{
