@@ -19,6 +19,9 @@ for(const [facts,expected] of [
   [{verified:false,print_run:1},0]
 ])assert.equal(xp(facts),expected,JSON.stringify(facts));
 for(const [n,bonus] of [[0,0],[1,25],[9,25],[10,75],[49,75],[50,225],[100,525],[250,1275],[500,2775],[1000,5775],[10000,5775]])assert.equal(game.milestoneXP(n),bonus);
+assert.equal(game.rarityXP({game_catalog_trusted:true,print_run:25}),70);
+assert.equal(game.rarityXP({verified:true,game_catalog_blocked:true,print_run:1}),0);
+assert.equal(game.rarityXP({game_catalog_trusted:true,game_catalog_blocked:true,print_run:1}),0);
 assert.equal(game.levelInfo(0).title,"Rookie");
 assert.equal(game.levelInfo(131175).title,"GOAT");
 console.log("Collector progression: 250 level boundaries, 24 rarity cases, milestone rewards and titles passed.");
