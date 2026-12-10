@@ -168,6 +168,11 @@
       el.querySelector("[data-game-board-retry]").onclick=loadBoard;
     }
   }
+  function openPlayerBoard(key,label){
+    if(!key)return;
+    view="rankings";mode="player_collectors";subject=String(key);subjectLabel=String(label||"Player collectors");
+    closeModal("cardDetailModal");showScreen("leaderboard");
+  }
   function openCardBoard(id,label){
     if(!id)return;
     view="rankings";mode="card_collectors";subject=String(id);subjectLabel=String(label||"Card collectors");
@@ -204,5 +209,5 @@
     }finally{syncRunning=false;button.disabled=false;}
   }
   function takeRewardNotice(){const notice=rewardNotice;rewardNotice="";return notice;}
-  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,syncMaster,takeRewardNotice};
+  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,openPlayerBoard,syncMaster,takeRewardNotice};
 })(globalThis);
