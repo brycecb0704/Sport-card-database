@@ -77,7 +77,8 @@ function listingTotalPrice(item: Record<string, any>): number | null {
   const shipping = Array.isArray(item.shippingOptions)
     ? item.shippingOptions
         .map((option: Record<string, any>) => {
-          const cost = parseMoney(option?.shippingCost?.value);
+          const rawCost = option?.shippingCost?.value;
+          const cost = rawCost !== null && rawCost !== undefined && String(rawCost).trim() !== "" && Number(rawCost) === 0 ? 0 : parseMoney(rawCost);
           const shippingCurrency = String(option?.shippingCost?.currency ?? currency).toUpperCase();
           return cost !== null && shippingCurrency === "USD" ? cost : null;
         })
@@ -162,10 +163,15 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
     reasons.push("card number");
   }
 
-  const parallel = String(card.parallel ?? "").trim();
+  const rawParallel = String(card.parallel ?? "").trim();
+  const parallel = /^(base|base card|regular|standard)$/i.test(rawParallel) ? "" : rawParallel;
   // Resolve brand before the parallel checks because the matcher uses it to
   // distinguish the target product from unrelated variations.
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
+  if (/^(unknown|uncertain|unconfirmed)$/i.test(parallel)) return { matched: false, score: 0, reasons: [] as string[] };
+  const run = Number(card.print_run);
+  const serialRuns = [...title.matchAll(/(?:\b\d+\s*)?\/\s*(\d+)\b/g)].map(m => Number(m[1]));
+  if (run > 0 && !serialRuns.includes(run)) return { matched: false, score: 0, reasons: [] as string[] };
   if (parallel) {
     if (!phraseInTitle(title, parallel)) return { matched: false, score: 0, reasons: [] as string[] };
     score += 15;
@@ -288,7 +294,8 @@ function buildSearchQuery(card: Record<string, any>, playerName: string, setName
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
   const number = String(card.card_number ?? "").trim();
-  const parallel = String(card.parallel ?? "").trim();
+  const rawParallel = String(card.parallel ?? "").trim();
+  const parallel = /^(base|base card|regular|standard)$/i.test(rawParallel) ? "" : rawParallel;
 
   if (year) parts.push(year);
   if (brand) parts.push(brand);
@@ -308,7 +315,8 @@ function buildSearchQueries(card: Record<string, any>, playerName: string, setNa
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
   const number = String(card.card_number ?? "").trim();
-  const parallel = String(card.parallel ?? "").trim();
+  const rawParallel = String(card.parallel ?? "").trim();
+  const parallel = /^(base|base card|regular|standard)$/i.test(rawParallel) ? "" : rawParallel;
   const person = playerName || String(card.name ?? "");
   const candidates = [
     buildSearchQuery(card, person, setName),
@@ -722,7 +730,8 @@ Deno.serve(async (request: Request) => {
       const spread = q3 - q1;
       const lower = Math.max(0, q1 - 1.5 * spread);
       const upper = q3 + 1.5 * spread;
-      filtered = matches.filter((item) => item.price >= lower && item.price <= upper);
+      const trimmed = matches.filter((item) => item.price >= lower && item.price <= upper);
+      if (trimmed.length >= 3) filtered = trimmed;
     }
 
     const prices = filtered.map((item) => item.price);
