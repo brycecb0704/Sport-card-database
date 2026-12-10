@@ -2103,8 +2103,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 </style>
   <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
-  <link rel="stylesheet" href="assets/collector-game.css?v=1" />
-  <script src="assets/collector-game.js?v=1"></script>
+  <link rel="stylesheet" href="assets/collector-game.css?v=2" />
+  <script src="assets/collector-game.js?v=2"></script>
 </head>
 
 <body>
@@ -2438,7 +2438,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             onclick="showScreen('leaderboard')">
 
             <span class="nav-icon">🏆</span>
-            Leaderboard
+            Game Center
 
           </button>
 
@@ -2651,7 +2651,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
               </div>
 
               <div class="quick-title">
-                Leaderboard
+                Game Center
               </div>
 
             </button>
@@ -3061,7 +3061,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             <div>
 
               <h2>
-                Leaderboard
+                Game Center
               </h2>
 
             </div>
@@ -5955,7 +5955,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="card-tile-badges">
             ${(card.verified || getSupabaseCard(card.card_id)?.verified) ? '<span class="collector-verified-badge" title="Reviewed by an administrator">✓ Verified</span>' : ""}
             ${cardBadges(card)}
-            ${rewardXP ? `<span class="game-card-reward" title="First verified ownership reward">${rewardXP} XP</span>` : ""}
+            ${rewardXP ? `<span class="game-card-reward" title="First eligible ownership reward">${rewardXP} XP</span>` : ""}
           </div>
 
         </div>
@@ -6910,6 +6910,7 @@ function getCurrentUserOwnershipSummary() {
         <span class="collector-eyebrow">CATALOG OPERATIONS</span><h3>Review center</h3>
         <p>Manage reported bugs, pricing disputes, catalog corrections and newly submitted cards.</p>
         <button class="btn btn-primary" type="button" onclick="openCollectorAdminQueue()">Open review queue</button>
+        <div class="game-panel"><h3>Master catalog reward sync</h3><p>Confirm existing Google Sheets bridge cards against the master catalog. Mismatches remain pending.</p><button id="collectorSyncButton" type="button" class="btn btn-primary" onclick="CollectorGame.syncMaster()">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div>
         <h3>Database Status</h3>
 
         <p>
@@ -7211,6 +7212,9 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
+          <div class="game-card-meta">
+            ${(()=>{const c=getSupabaseCard(card.card_id),xp=CollectorGame.rarityXP(c);return xp?'<span class="game-card-reward">'+escapeHtml(CollectorGame.rarityLabel(xp))+' · '+xp+' XP for first eligible ownership</span>':c?.game_catalog_blocked?'<span class="muted">Excluded from competition</span>':'<span class="muted">XP pending catalog confirmation</span>';})()}
+          </div>
           <div class="badge-row">
 
             ${cardBadges(card)}
@@ -9038,7 +9042,10 @@ async function createIdentifiedCard() {
       body: {card: {
         name, sport, year_made:year, card_number:number, card_brand:brand,
         set_name:set, card_series:value("card_series","series") || set,
-        parallel:value("parallel","Parallel","variant_type","variant","Variant")
+        parallel:value("parallel","Parallel","variant_type","variant","Variant"),
+        variant_type:data.variant_type,print_run:data.print_run,numbered:data.numbered,rookie:data.rookie,
+        autographed:data.autographed,relic:data.relic,patch:data.patch,insert_card:data.insert_card,
+        short_print:data.short_print,variation:data.variation
       }}
     });
     if (result.error) {
