@@ -143,7 +143,9 @@ Fields to return (use "" for anything you cannot determine, never guess):
     // The old working Apps Script retried temporary Gemini busy/rate-limit errors.
     // Keep that resilience here without changing the website's API contract.
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const aiResponse = await fetch(
+      let aiResponse: Response;
+      try {
+        aiResponse = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
         {
           method: "POST",
@@ -172,6 +174,11 @@ Fields to return (use "" for anything you cannot determine, never guess):
         },
       );
 
+      } catch (error) {
+        if (attempt === 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        continue;
+      }
       lastStatus = aiResponse.status;
       const responseText = await aiResponse.text();
       try { aiResult = JSON.parse(responseText); } catch { aiResult = { raw_response: responseText.slice(0, 1000) }; }
@@ -190,7 +197,8 @@ Fields to return (use "" for anything you cannot determine, never guess):
     }
 
     const generatedText = aiResult?.candidates?.[0]?.content?.parts
-      ?.map((part: { text?: string }) => part.text || "")
+      ?.filter((part: { thought?: boolean }) => !part.thought)
+      .map((part: { text?: string }) => part.text || "")
       .join("")
       .replace(/```json/gi, "")
       .replace(/```/g, "")
@@ -205,6 +213,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
     let card: Record<string, unknown>;
     try {
       card = JSON.parse(generatedText);
+      if (!card || typeof card !== "object" || Array.isArray(card)) throw new Error("Expected a card object");
     } catch {
       console.error("Gemini returned non-JSON identification output:", generatedText.slice(0, 500));
       return jsonResponse({ error: "Gemini returned card details in an unreadable format. Please try again." }, 502);
@@ -232,7 +241,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
       card_series: textValue(card["Card Series"], card.card_series, card.series),
       card_brand: textValue(card["Card Brand"], card.card_brand, card.brand),
       year_made: textValue(card["Year Made"], card.year_made, card.year),
-      parallel: textValue(card["Parallel"], card.parallel),
+      parallel: textValue(card["Parallel"], card.parallel, card["Variant Type"], card.variant_type) || "Unknown",
       set_name: textValue(card["Set Name"], card.set_name, card.setName),
       barcode: textValue(card["Barcode"], card.barcode, card.barcode_text),
       variant_type: textValue(card["Variant Type"], card.variant_type, card.variant),
