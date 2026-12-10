@@ -8,6 +8,17 @@ grant update (username,display_name,bio,avatar_path) on public.profiles to authe
 -- The previous browser insert policy would allow counterfeit verified cards.
 drop policy if exists "Authenticated users can create catalog cards" on public.cards;
 drop policy if exists "Authenticated users can update catalog cards" on public.cards;
+-- Existing production policies also allowed creators to mutate or delete
+-- lightweight references. These rows are now shared catalog identities.
+drop policy if exists "Users can add lightweight catalog references" on public.cards;
+drop policy if exists "Users can update their lightweight card references" on public.cards;
+drop policy if exists "Users can delete their lightweight card references" on public.cards;
+drop policy if exists "Authenticated users can create catalog sets" on public.card_sets;
+drop policy if exists "Authenticated users can update catalog sets" on public.card_sets;
+-- Only server-owned Edge Functions / explicit admin RPCs create shared rows.
+revoke insert, delete on public.cards from public, anon, authenticated;
+revoke insert, update, delete on public.card_sets from public, anon, authenticated;
+
 
 -- The bridge may set this only after an exact server-side lookup against the
 -- fixed master sheet. It is separate from an administrator's verified emblem.
