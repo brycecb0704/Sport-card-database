@@ -101,19 +101,21 @@
     if(!target)return;
     target.textContent="Loading requests…";
     const {data,error}=await supabaseClient.from("support_requests")
-      .select("id,user_id,card_id,category,subject,details,status,admin_note,created_at")
+      .select("id,user_id,card_id,card_set_id,category,subject,details,status,admin_note,created_at")
       .order("created_at",{ascending:false}).limit(100);
     if(error){target.textContent="Admin queue unavailable. Check the database migration and permissions.";return;}
     target.innerHTML=(data||[]).map(item=>`<article class="collector-review-item">
       <div class="collector-review-top"><strong>${safe(item.subject)}</strong><span>${safe(item.status)}</span></div>
       <small>${safe(item.category)} · ${safe(new Date(item.created_at).toLocaleString())}</small>
       <p>${safe(item.details)}</p>
+      ${item.card_set_id&&item.category==="missing_set_review"?`<small>Set UUID: ${safe(item.card_set_id)}</small>`:""}
       ${item.card_id?`<small>Card UUID: ${safe(item.card_id)}</small>`:""}
       <label>Admin note<textarea data-note="${safe(item.id)}" rows="2">${safe(item.admin_note)}</textarea></label>
       <div class="collector-review-actions">
       <button class="btn" data-status="in_review" data-request="${safe(item.id)}">In review</button>
       <button class="btn" data-status="resolved" data-request="${safe(item.id)}">Resolve</button>
       <button class="btn" data-status="rejected" data-request="${safe(item.id)}">Reject</button>
+      ${item.card_set_id&&item.category==="missing_set_review"&&["open","in_review"].includes(item.status)?`<button type="button" class="btn btn-primary" data-import-set="${safe(item.card_set_id)}">Import full checklist</button>`:""}
       ${item.card_id?`<button class="btn" data-verify="${safe(item.card_id)}">Review rarity & verify</button><button class="btn" data-edit-card="${safe(item.card_id)}">Edit card</button><button class="btn" data-reprice="${safe(item.card_id)}">Refresh price</button>`:""}
       </div></article>`).join("") || "<p>No requests yet.</p>";
     target.querySelectorAll("[data-request]").forEach(button=>button.addEventListener("click",async()=>{
@@ -122,6 +124,9 @@
       const {error}=await supabaseClient.from("support_requests").update({status:button.dataset.status,admin_note:note,reviewed_by:currentUser.id,updated_at:new Date().toISOString()}).eq("id",id);
       if(error)return notify(error.message,"error");
       notify("Request updated.","success");void loadQueue();
+    }));
+    target.querySelectorAll("[data-import-set]").forEach(button=>button.addEventListener("click",async()=>{
+      button.disabled=true;try{await ChecklistImport.open(button.dataset.importSet,target);}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
     }));
     target.querySelectorAll("[data-reprice]").forEach(button=>button.addEventListener("click",async()=>{
       button.disabled=true;
