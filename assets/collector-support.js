@@ -114,7 +114,7 @@
       <button class="btn" data-status="in_review" data-request="${safe(item.id)}">In review</button>
       <button class="btn" data-status="resolved" data-request="${safe(item.id)}">Resolve</button>
       <button class="btn" data-status="rejected" data-request="${safe(item.id)}">Reject</button>
-      ${item.card_id?`<button class="btn" data-verify="${safe(item.card_id)}">Verify card</button><button class="btn" data-edit-card="${safe(item.card_id)}">Edit card</button><button class="btn" data-reprice="${safe(item.card_id)}">Refresh price</button>`:""}
+      ${item.card_id?`<button class="btn" data-verify="${safe(item.card_id)}">Review rarity & verify</button><button class="btn" data-edit-card="${safe(item.card_id)}">Edit card</button><button class="btn" data-reprice="${safe(item.card_id)}">Refresh price</button>`:""}
       </div></article>`).join("") || "<p>No requests yet.</p>";
     target.querySelectorAll("[data-request]").forEach(button=>button.addEventListener("click",async()=>{
       const id=button.dataset.request;
@@ -133,10 +133,41 @@
       finally {button.disabled=false;}
     }));
     target.querySelectorAll("[data-verify]").forEach(button=>button.addEventListener("click",async()=>{
-      if(!confirm("Mark this shared card as admin verified?"))return;
-      const {error}=await supabaseClient.rpc("admin_review_card",{p_card_id:button.dataset.verify,p_verified:true});
-      if(error)return notify(error.message,"error");
-      notify("Card verified. Badge will appear after catalog refresh.","success");
+      button.disabled=true;
+      try{
+        const {data:card,error}=await supabaseClient.from("cards").select("*").eq("id",button.dataset.verify).single();
+        if(error||!card)throw error||new Error("Card not found");
+        const old=byId("collectorRarityReview");if(old)old.remove();
+        const form=document.createElement("form");form.id="collectorRarityReview";form.className="game-panel collector-rarity-review";
+        const flags=[["numbered","Numbered"],["rookie","Rookie"],["insert_card","Insert"],["patch","Patch"],["relic","Relic"],["autographed","Autograph"],["short_print","Short print"],["variation","Variation"]];
+        form.innerHTML=`<div class="game-section-title"><h3>Review card rarity</h3><button class="btn" type="button" data-cancel>Cancel</button></div>
+          <strong>${safe(card.name)} · ${safe(card.year_made)} · #${safe(card.card_number)}</strong>
+          <p>${safe(card.card_brand)} · ${safe(card.card_series)}</p><p class="muted">Verify the exact parallel and features against the card/checklist before granting XP. An unverified AI identification is not proof of rarity.</p>
+          <label for="rarityParallel">Parallel (blank means base)</label><input class="field" id="rarityParallel" maxlength="80" value="${safe(card.parallel)}">
+          <label for="rarityRun">Print run (e.g. 25 for /25)</label><input class="field" id="rarityRun" type="number" min="1" max="2147483647" step="1" value="${safe(card.print_run)}">
+          <div class="collector-rarity-flags">${flags.map(([key,label])=>'<label><input type="checkbox" data-rarity="'+key+'" '+(card[key]?'checked':'')+'> '+safe(label)+'</label>').join("")}</div>
+          <div class="collector-review-actions"><button type="submit" class="btn btn-primary">Approve &amp; unlock XP</button><button type="button" class="btn btn-danger" data-block>Exclude from competition</button></div><p role="status" data-review-status></p>`;
+        target.prepend(form);
+        form.querySelector("[data-cancel]").onclick=()=>form.remove();
+        async function submit(approve){
+          if(!form.reportValidity())return;
+          if(!confirm(approve?"Confirm these catalog rarity facts and approve this card?":"Exclude this card from competitive XP and rankings? Its ownership will not be deleted."))return;
+          const status=form.querySelector("[data-review-status]");
+          const buttons=Array.from(form.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
+          try{
+            const run=form.querySelector("#rarityRun").value;
+            const payload={p_card_id:card.id,p_approve:approve,p_parallel:form.querySelector("#rarityParallel").value.trim(),p_print_run:run?Number(run):null};
+            for(const [key] of flags)payload["p_"+key]=form.querySelector('[data-rarity="'+key+'"]').checked;
+            const {error}=await supabaseClient.rpc("admin_review_card_rarity",payload);
+            if(error)throw error;
+            notify(approve?"Rarity reviewed and XP unlocked.":"Card excluded from competition.","success");
+            form.remove();if(typeof CollectorGame!=="undefined")void CollectorGame.refresh({force:true});void loadQueue();
+          }catch(error){status.textContent=String(error?.message||error);}finally{buttons.forEach(b=>b.disabled=false);}
+        }
+        form.onsubmit=event=>{event.preventDefault();void submit(true);};
+        form.querySelector("[data-block]").onclick=()=>submit(false);
+        form.scrollIntoView({block:"start"});
+      }catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
     }));
     target.querySelectorAll("[data-edit-card]").forEach(button=>button.addEventListener("click",async()=>{
       const id=button.dataset.editCard;
