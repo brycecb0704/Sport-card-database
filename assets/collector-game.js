@@ -25,7 +25,7 @@
   const html=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const num=v=>(Number(v)||0).toLocaleString();
   let state=null,ownerId=null,stateSeq=0,boardSeq=0,inFlight=null,lastFetch=0;
-  let mode="xp",period="all",subject="",subjectLabel="",query="",searchTimer=null;
+  let mode="xp",period="all",subject="",subjectLabel="",query="",searchTimer=null,view="progress",rewardNotice="";
   const modes=[["xp","XP"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
   const boardInfo={
     xp:["Competitive XP","Catalog-backed unique cards and milestone rewards. Weekly and monthly windows use UTC.","XP"],
@@ -38,7 +38,7 @@
   };
   function reset(){
     state=null;ownerId=null;lastFetch=0;inFlight=null;stateSeq++;boardSeq++;
-    mode="xp";period="all";subject="";subjectLabel="";query="";clearTimeout(searchTimer);
+    mode="xp";period="all";subject="";subjectLabel="";query="";view="progress";rewardNotice="";syncCursor=null;clearTimeout(searchTimer);
     ["collectorHomeProgress","collectorGameProgress","collectorBoardRows"].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML="";});
   }
   function levelFor(id){return state&&ownerId===String(id)?levelInfo(state.xp).level:"—";}
@@ -88,6 +88,7 @@
     if(inFlight&&!force)return inFlight;
     if(!force&&state&&Date.now()-lastFetch<20000){drawProgress();return state;}
     const seq=++stateSeq,previous=state;
+    if(notify)rewardNotice="";
     inFlight=(async()=>{
       try{
         const {data,error}=await supabaseClient.rpc("collector_game_state");
@@ -97,7 +98,7 @@
         state=data;lastFetch=Date.now();drawProgress();
         if(notify&&previous&&Number(data.xp)>Number(previous.xp)){
           const a=levelInfo(previous.xp),b=levelInfo(data.xp);
-          showToast(b.level>a.level?"Level up! Level "+b.level+" · "+b.title+" · +"+num(data.xp-previous.xp)+" XP":"+"+num(data.xp-previous.xp)+" XP earned","success");
+          rewardNotice=b.level>a.level?"Level up! Level "+b.level+" · "+b.title+" · +"+num(data.xp-previous.xp)+" XP":"+"+num(data.xp-previous.xp)+" XP earned";
         }
         return state;
       }catch(error){
@@ -115,18 +116,24 @@
   }
   function renderLeaderboard(){
     const el=document.getElementById("leaderboardResults");if(!el)return;
-    el.innerHTML=`<div id="collectorGameProgress" aria-live="polite">${fullMarkup()}</div>
-      <section class="game-panel game-rank-panel"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY COMPETITION</span><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
+    el.innerHTML=`<div class="game-view-tabs" role="group" aria-label="Game Center view"><button type="button" data-game-view="progress">My progress</button><button type="button" data-game-view="rankings">Leaderboards</button></div><div id="collectorGameProgress" aria-live="polite">${fullMarkup()}</div>
+      <section id="collectorRankingPanel" class="game-panel game-rank-panel"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY COMPETITION</span><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
       <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
       <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
       <div id="collectorBoardSearchWrap" class="game-board-search hidden"><label for="collectorBoardSearch">Find a card or player</label><input class="field" id="collectorBoardSearch" type="search" maxlength="100" placeholder="Search player, set, year, card number…"></div><div id="collectorBoardRows" aria-live="polite"></div></section>
       <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a card confirmed by the master catalog or approved by an administrator earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Weekly missions reward three unique cards (+20 XP), ten unique cards (+40 XP), and one Rare or better card (+15 XP), once per UTC week. Rarity is based on trusted catalog facts, not market price. Pending or excluded cards do not affect competitive rankings. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
+    el.querySelectorAll("[data-game-view]").forEach(b=>b.onclick=()=>{view=b.dataset.gameView;drawView();if(view==="rankings")loadBoard();});
     el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{clearTimeout(searchTimer);mode=b.dataset.gameMode;subject="";subjectLabel="";query="";document.getElementById("collectorBoardSearch").value="";loadBoard();});
     const searchInput=document.getElementById("collectorBoardSearch");searchInput.value=query;searchInput.oninput=()=>{query=searchInput.value.trim();clearTimeout(searchTimer);searchTimer=setTimeout(loadBoard,250);};
     document.getElementById("collectorPeriod").onchange=e=>{period=e.target.value;loadBoard();};
     document.getElementById("collectorBoardRefresh").onclick=()=>{refresh({force:true});loadBoard();};
     document.getElementById("collectorBoardBack").onclick=()=>{mode=mode==="card_collectors"?"cards":"players";subject="";subjectLabel="";loadBoard();};
-    refresh();loadBoard();
+    drawView();refresh();if(view==="rankings")loadBoard();
+  }
+  function drawView(){
+    document.getElementById("collectorGameProgress")?.classList.toggle("hidden",view!=="progress");
+    document.getElementById("collectorRankingPanel")?.classList.toggle("hidden",view!=="rankings");
+    document.querySelectorAll("[data-game-view]").forEach(b=>{const active=b.dataset.gameView===view;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
   }
   async function loadBoard(){
     const el=document.getElementById("collectorBoardRows");if(!el||!currentUser)return;
@@ -163,7 +170,7 @@
   }
   function openCardBoard(id,label){
     if(!id)return;
-    mode="card_collectors";subject=String(id);subjectLabel=String(label||"Card collectors");
+    view="rankings";mode="card_collectors";subject=String(id);subjectLabel=String(label||"Card collectors");
     closeModal("cardDetailModal");showScreen("leaderboard");
   }
   let syncCursor=null,syncRunning=false;
@@ -171,16 +178,18 @@
     if(syncRunning||currentProfile?.role!=="admin")return;
     const status=document.getElementById("collectorSyncStatus"),button=document.getElementById("collectorSyncButton");
     if(!status||!button)return;
-    syncRunning=true;button.disabled=true;
+    const userId=String(currentUser?.id||"");syncRunning=true;button.disabled=true;
     let processed=0,trusted=0,skipped=0,failed=0;
     try{
       for(let page=0;page<20;page++){
+        if(String(currentUser?.id||"")!==userId||currentProfile?.role!=="admin")throw new Error("Session changed");
         const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{mode:"sync-game-catalog",cursor:syncCursor}});
         if(error||!data?.success){
           let message=data?.error||error?.message||"Sync unavailable";
           try{message=(await error?.context?.clone()?.json())?.error||message;}catch{}
           throw new Error(message);
         }
+        if(String(currentUser?.id||"")!==userId)throw new Error("Session changed");
         processed+=Number(data.processed)||0;trusted+=Number(data.trusted)||0;skipped+=Number(data.skipped)||0;failed+=Number(data.failed)||0;
         syncCursor=data.next_cursor||null;
         status.textContent="Checked "+processed+" · Confirmed "+trusted+" · Needs review "+skipped+" · Failed "+failed;
@@ -194,5 +203,6 @@
       button.textContent="Retry sync";
     }finally{syncRunning=false;button.disabled=false;}
   }
-  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,syncMaster};
+  function takeRewardNotice(){const notice=rewardNotice;rewardNotice="";return notice;}
+  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,syncMaster,takeRewardNotice};
 })(globalThis);
