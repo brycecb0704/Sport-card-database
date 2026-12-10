@@ -33,6 +33,12 @@ jobs:
         run: node scripts/test-ai-shared-set-identity.js
       - name: Test pricing cache eligibility
         run: node scripts/test-pricing-cache.js
+      - name: Test catalog explorer
+        run: node scripts/test-catalog-explorer.js
+      - name: Test checklist input parsing
+        run: node scripts/test-checklist-import.js
+      - name: Test collector game progression
+        run: node scripts/test-collector-game.js
       - name: Set up Deno for Edge Function checks
         uses: denoland/setup-deno@v2
         with:
@@ -42,3 +48,36 @@ jobs:
           deno check supabase/functions/identify-card/index.ts
           deno check supabase/functions/create-identified-card/index.ts
           deno check supabase/functions/refresh-card-price/index.ts
+      - name: Test trusted master catalog matching
+        run: deno test supabase/functions/create-identified-card/trusted-sheet_test.ts
+
+  validate-collector-database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: collector_test
+          POSTGRES_DB: collector_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d collector_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run collector database regression tests
+        env:
+          PGPASSWORD: collector_test
+        run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-collector-game.sql
+      - name: Run admin checklist import database tests
+        env:
+          PGPASSWORD: collector_test
+        run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-set-checklist.sql
+
+      - name: Test admin mode session isolation
+        env:
+          PGPASSWORD: collector_test
+        run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-admin-mode.sql

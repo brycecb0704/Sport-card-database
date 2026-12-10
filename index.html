@@ -2102,7 +2102,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 @media(prefers-reduced-motion:reduce) { .btn,.icon-btn,.account-button {transition:none;} }
 
 </style>
-  <link rel="stylesheet" href="assets/collector-edition.css?v=20261025" />
+  <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
+  <link rel="stylesheet" href="assets/collector-game.css?v=3" />
+  <script src="assets/collector-game.js?v=4"></script>
+  <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
+  <script src="assets/catalog-explorer.js?v=4"></script>
+  <script src="assets/checklist-import.js?v=2"></script>
+  <script src="assets/admin-mode.js?v=1"></script>
 </head>
 
 <body>
@@ -2410,6 +2416,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             Explore
           </div>
 
+          <button id="navPlayers" class="nav-btn" onclick="showScreen('players')"><span class="nav-icon">👤</span>Players</button>
           <button
             id="navSets"
             class="nav-btn"
@@ -2436,7 +2443,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             onclick="showScreen('leaderboard')">
 
             <span class="nav-icon">🏆</span>
-            Leaderboard
+            Game Center
 
           </button>
 
@@ -2479,32 +2486,15 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           id="screen-home"
           class="screen">
 
-          <div class="hero">
-
-            <h1>
-              Your Sports Card Database
-            </h1>
-
-            <div class="hero-search">
-
-              <input
-                id="homeSearchInput"
-                type="search"
-                placeholder="Search the card catalog..."
-                oninput="homeSearch()">
-
-              <button
-                class="btn btn-primary"
-                onclick="showScreen('catalog')">
-
-                Browse Catalog
-
-              </button>
-
+          <div class="hero collector-hero">
+            <div class="collector-hero-copy"><span class="collector-eyebrow">YOUR COLLECTION HQ</span>
+              <h1>Collect what you love.</h1>
+              <p>Discover cards, track your collection and research values in one place.</p>
+              <div class="collector-hero-actions"><button class="btn btn-primary" onclick="openAddCardModal()">＋ Scan or add a card</button><button class="btn" onclick="showScreen('collection')">View collection</button></div>
             </div>
-
+            <div class="collector-hero-art" aria-hidden="true"><span></span><span></span><span>SC<br><small>COLLECTOR</small></span></div>
+            <div class="hero-search"><input id="homeSearchInput" type="search" placeholder="Search players, sets or card numbers…" oninput="homeSearch()"><button class="btn" onclick="showScreen('catalog')">Explore catalog</button></div>
           </div>
-
 
           <div class="stats-grid">
 
@@ -2570,6 +2560,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
 
 
+          <section id="collectorHomeProgress" aria-label="Collector level and progress" aria-live="polite"><div class="game-empty">Loading collector progress…</div></section>
+
           <div
             id="homeSearchResults"
             class="card-grid"
@@ -2577,7 +2569,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
 
 
+          <div class="collector-section-heading"><h2>Explore your collection</h2><p>Everything you need to collect, organize and discover.</p></div>
           <div class="quick-grid">
+            <button class="quick-card" onclick="showScreen('players')"><div class="quick-icon">👤</div><div class="quick-title">Browse Players</div></button>
 
             <button
               class="quick-card"
@@ -2663,7 +2657,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
               </div>
 
               <div class="quick-title">
-                Leaderboard
+                Game Center
               </div>
 
             </button>
@@ -2714,6 +2708,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
 
 
+          <div class="catalog-discovery-links"><button type="button" class="btn" onclick="showScreen('players')">Browse players →</button><button type="button" class="btn" onclick="showScreen('sets')">Browse sets →</button></div>
           <div class="search-filter-bar">
 
             <input
@@ -2745,20 +2740,16 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
             </select>
 
-            <select
-              id="catalogSet"
-              class="field"
-              onchange="renderCatalog()">
-
-              <option value="">
-                All Sets
-              </option>
-
-            </select>
+            <select id="catalogSet" class="field" onchange="renderCatalog()" aria-label="Set"><option value="">All sets</option></select>
+            <select id="catalogBrand" class="field" onchange="renderCatalog()" aria-label="Brand"><option value="">All brands</option></select>
+            <select id="catalogType" class="field" onchange="renderCatalog()" aria-label="Card type"><option value="">All card types</option></select>
+            <select id="catalogOwned" class="field" onchange="renderCatalog()" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option></select>
+            <select id="catalogSort" class="field" onchange="renderCatalog()" aria-label="Sort cards"><option value="name">Name A–Z</option><option value="year">Newest year</option><option value="number">Card number</option><option value="value">Highest cached value</option></select>
 
           </div>
 
 
+          <div class="browse-result-heading"><strong id="catalogResultCount" aria-live="polite">0 cards</strong><button type="button" class="btn" onclick="clearCatalogFilters()">Clear filters</button></div>
           <div
             id="catalogResults"
             class="card-grid">
@@ -3024,39 +3015,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
              SETS
              ============================== -->
 
-        <section
-          id="screen-sets"
-          class="screen hidden">
-
-          <div class="page-header">
-
-            <div>
-
-              <h2>
-                Card Sets
-              </h2>
-
-            </div>
-
-          </div>
-
-
-          <div class="panel">
-
-            <input
-              id="setSearch"
-              class="search-field"
-              type="search"
-              placeholder="Search sets..."
-              oninput="renderSets()">
-
-          </div>
-
-
-          <div
-            id="setsResults">
-          </div>
-
+        <section id="screen-players" class="screen hidden">
+          <div class="page-header"><div><h2>Players</h2><p>Explore player collections and find the cards you are missing.</p></div><button class="btn" onclick="showScreen('sets')">Browse sets</button></div>
+          <div id="playersResults"></div>
+        </section>
+        <section id="screen-sets" class="screen hidden">
+          <div class="page-header"><div><h2>Card Sets</h2><p>Explore checklists and track your progress across years, brands and variants.</p></div><button class="btn" onclick="showScreen('players')">Browse players</button></div>
+          <div id="setsResults"></div>
         </section>
 
 
@@ -3073,7 +3038,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             <div>
 
               <h2>
-                Leaderboard
+                Game Center
               </h2>
 
             </div>
@@ -3364,7 +3329,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
         <div class="modal-body">
 
           <!-- CHOICE SCREEN -->
-          <div id="addCardChoiceMode">
+          <div id="addCardChoiceMode"><div class="collector-section-heading"><span class="collector-eyebrow">BUILD YOUR COLLECTION</span><h2>Find your next card</h2><p>Scan a photo or search the shared catalog.</p></div>
 
             
 
@@ -3372,18 +3337,18 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('photo')">
                 <div class="simple-add-option-icon">📷</div>
-                <div class="simple-add-option-title">Identify With AI</div>
+                <div class="simple-add-option-title">Scan with AI</div><span class="collector-option-description">Photograph your card to identify its exact version.</span>
                 
               </button>
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('library')">
                 <div class="simple-add-option-icon">📚</div>
-                <div class="simple-add-option-title">Search Card Library</div>
+                <div class="simple-add-option-title">Browse catalog</div><span class="collector-option-description">Find a card already in the shared library.</span>
               </button>
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('manual')">
                 <div class="simple-add-option-icon">✏️</div>
-                <div class="simple-add-option-title">Search Cards</div>
+                <div class="simple-add-option-title">Search by details</div><span class="collector-option-description">Use player, year, set or card number.</span>
               </button>
 
             </div>
@@ -3397,10 +3362,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             </button>
 
             <div class="simple-add-photo-box" style="margin-top:14px;">
-              <div style="font-size:34px;">📷</div>
-              <strong>Take or choose a card photo</strong>
+              <div class="collector-scan-frame" aria-hidden="true"><span>▣</span></div>
+              <strong>Step 1 · Photograph the front</strong>
               <div style="font-size:12px;color:var(--muted);margin:6px 0 14px;">
-                A clear photo of the front works best.
+                Keep the entire card in frame, with even lighting and minimal glare.
               </div>
 
               <input
@@ -3411,7 +3376,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
                 capture="environment"
                 onchange="previewAddCardPhoto(event)">
 
-              <label class="form-label" for="addCardBackPhoto" style="display:block;margin-top:12px;">Back of card (optional, improves identification)</label>
+              <label class="form-label" for="addCardBackPhoto" style="display:block;margin-top:12px;">Step 2 · Back of card (optional)</label>
               <input
                 id="addCardBackPhoto"
                 class="field"
@@ -3588,11 +3553,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
         </div>
 
+        <div id="adminModePanel" class="account-section hidden"><h4>Account mode</h4><p id="adminModeStatus" role="status"></p><button id="adminModeToggle" type="button" class="btn btn-primary" onclick="AdminMode.toggle()" aria-pressed="false">Enable Admin Mode</button></div>
         <div class="account-stat-grid">
           <div class="account-stat-card"><span>Cards</span><strong id="accountCardCount">0</strong></div>
           <div class="account-stat-card"><span>Copies</span><strong id="accountQuantityCount">0</strong></div>
           <div class="account-stat-card"><span>Collection Value</span><strong id="accountXP">$0</strong></div>
-          <div class="account-stat-card"><span>Level</span><strong id="accountLevel">1</strong></div>
+          <div class="account-stat-card"><span>Level</span><strong id="accountLevel">—</strong></div>
+          <div class="account-stat-card"><span>Collector XP</span><strong id="accountGameXP">—</strong></div>
         </div>
 
         <div class="account-section">
@@ -4180,10 +4147,15 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
   async function logout() {
 
+    await AdminMode.disable();
     await supabaseClient.auth.signOut();
+    AdminMode.reset();
 
     currentUser = null;
     currentProfile = null;
+    cardDetailRequest++;
+    CollectorGame.reset();
+    CatalogExplorer.reset();
 
     allCards = [];
     allSets = [];
@@ -4546,14 +4518,20 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     return matching;
   }
 
+  let indexedPriceRows=null,indexedPriceLength=-1,priceRowsByCard=new Map();
   function getPrice(cardId) {
     if (!cardId) return null;
+    if(indexedPriceRows!==allPrices||indexedPriceLength!==allPrices.length){
+      indexedPriceRows=allPrices;indexedPriceLength=allPrices.length;priceRowsByCard=new Map();
+      for(const price of allPrices){const key=String(price.card_id);if(!priceRowsByCard.has(key))priceRowsByCard.set(key,[]);priceRowsByCard.get(key).push(price);}
+    }
     const resolvedCardId = resolveSupabaseCardId(cardId);
     const matchesCard = price =>
       String(price.card_id) === String(resolvedCardId) ||
       String(price.card_id) === String(cardId);
     const supported = ["cardpricer_reference", "ebay_active_asking"];
-    const recent = allPrices.filter(price =>
+    const rows=String(resolvedCardId)===String(cardId)?(priceRowsByCard.get(String(cardId))||[]):[...(priceRowsByCard.get(String(resolvedCardId))||[]),...(priceRowsByCard.get(String(cardId))||[])];
+    const recent = rows.filter(price =>
       matchesCard(price) &&
       supported.includes(String(price.source || "")) &&
       Number.isFinite(Date.parse(String(price.fetched_at || ""))) &&
@@ -4592,9 +4570,14 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     } else if (card.team) {
       fields.push({ label: "Team", value: card.team });
     }
+    fields.push({ label: "Year", value: card.year_made });
+    fields.push({ label: "Brand", value: card.card_brand });
     fields.push({ label: "Card Number", value: card.card_number });
     fields.push({ label: "Set", value: getSetName(card) });
+    if (card.card_series && card.card_series!==getSetName(card)) fields.push({ label: "Series", value: card.card_series });
     if (card.parallel) fields.push({ label: "Parallel", value: card.parallel });
+    if (card.print_run) fields.push({ label: "Print Run", value: "/" + card.print_run });
+    if (card.variant_type || card.variant) fields.push({ label: "Variant", value: card.variant_type || card.variant });
     if (!isWeightDivisionSport(card.sport) && card.position) fields.push({ label: "Position", value: card.position });
     if (card.barcode) fields.push({ label: "Barcode", value: card.barcode });
     return fields.filter(field => clean(field.value)).map(field =>
@@ -5136,6 +5119,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           ...card,
           card_id: String(card.card_id),
           name: card.name || player?.name || "Unknown Card",
+          player_name: player?.name || card.name || "",
           card_number: card.card_number || "",
           sport: sportsById.get(String(card.sport_id || ""))?.name || "",
           team: team?.name || "",
@@ -5164,10 +5148,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
         card_set_id: set.id,
         year_made: set.year,
         card_brand: set.brand,
-        card_series: set.series
+        card_series: set.series,
+        sport: sportsById.get(String(set.sport_id || ""))?.name || ""
       });
     });
     allSets.sort((a, b) => clean(a.name).localeCompare(clean(b.name)));
+    CatalogExplorer.invalidate();
 
     // Build lookup indexes once after loading instead of doing
     // repeated Array.find/filter scans throughout the UI.
@@ -5293,7 +5279,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     showScreen(activeScreen || "home");
 
     await loadDatabase();
-
+    await AdminMode.refresh();
     showScreen(activeScreen || "home");
   }
 
@@ -5362,36 +5348,7 @@ function getCurrentUserOwnershipSummary() {
   const quantity = activeOwnership.reduce(
     (total, item) => total + numberValue(item.quantity), 0
   );
-  const collectionValue = activeOwnership.reduce((total, item) => {
-    const savedUnitValue = numberValue(item.value);
-    const card = getCard(item.card_id);
-
-    // Ownership rows may reference a Supabase UUID while the master catalog
-    // uses a separate catalog ID. Check both IDs for the saved market price.
-    const price =
-      getPrice(item.card_id) ||
-      (card ? getPrice(card.card_id) : null);
-    const marketUnitValue = Number(price?.estimated_value);
-    const catalogUnitValue =
-      savedUnitValue > 0
-        ? savedUnitValue
-        : (
-            Number.isFinite(marketUnitValue) &&
-            marketUnitValue > 0
-              ? marketUnitValue
-              : numberValue(getDisplayValue(card))
-          );
-    const totalValue = numberValue(item.total_value);
-    const quantity = numberValue(item.quantity);
-
-    return total + (
-      catalogUnitValue > 0
-        ? catalogUnitValue * quantity
-        : totalValue > 0
-          ? totalValue
-          : 0
-    );
-  }, 0);
+  const collectionValue=activeOwnership.reduce((total,item)=>total+getDisplayValue({card_id:item.card_id})*numberValue(item.quantity),0);
 
   return {
     allOwnership: normalized,
@@ -5471,7 +5428,7 @@ function getCurrentUserOwnershipSummary() {
     if (accountProfileHandle) accountProfileHandle.textContent = "@" + (currentProfile?.username || username);
 
     const accountProfileRole = document.getElementById("accountProfileRole");
-    if (accountProfileRole) accountProfileRole.textContent = currentProfile?.role === "admin" ? "Administrator" : "Member";
+    if (accountProfileRole) accountProfileRole.textContent = AdminMode.isActive() ? "Administrator" : "Member";
 
     const myOwnership =
       getCurrentUserOwnershipSummary().activeOwnership;
@@ -5499,16 +5456,17 @@ function getCurrentUserOwnershipSummary() {
 
     if (accountLevel) {
       accountLevel.textContent =
-        numberValue(currentProfile?.level) || 1;
+        CollectorGame.levelFor(currentUser?.id);
     }
 
+    AdminMode.render();
     const adminNav =
       document.getElementById("adminNavSection");
 
     if (adminNav) {
 
       const isAdmin =
-        currentProfile?.role === "admin";
+        AdminMode.isActive();
 
       adminNav.style.display =
         isAdmin ? "" : "none";
@@ -5521,7 +5479,7 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function showScreen(screenName) {
-
+    if(screenName==="admin"&&!AdminMode.isActive())screenName="home";
     activeScreen =
       screenName;
 
@@ -5635,6 +5593,10 @@ function getCurrentUserOwnershipSummary() {
 
       case "traded":
         renderTraded();
+        break;
+
+      case "players":
+        CatalogExplorer.draw("players");
         break;
 
       case "sets":
@@ -5761,11 +5723,10 @@ function getCurrentUserOwnershipSummary() {
       "All Years"
     );
 
-    setSelectOptions(
-      "catalogSet",
-      sets,
-      "All Sets"
-    );
+    const setSelect=document.getElementById("catalogSet");
+    if(setSelect){const previous=setSelect.value;setSelect.replaceChildren(new Option("All sets",""));for(const [key,label] of CatalogExplorer.catalogSetOptions())setSelect.add(new Option(label,key));if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;}
+    setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
+    setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
 
     setSelectOptions(
       "collectionSport",
@@ -5804,73 +5765,17 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function getDisplayValue(card) {
-
-    if (!card) {
-      return 0;
-    }
-
-    const ownership =
-      getOwnership(card.card_id);
-
-    if (
-      ownership &&
-      Number.isFinite(
-        Number(ownership.value)
-      ) &&
-      Number(ownership.value) > 0
-    ) {
-      return Number(ownership.value);
-    }
-
-    const price =
-      getPrice(card.card_id);
-
-    if (
-      price &&
-      price.estimated_value !== null &&
-      price.estimated_value !== undefined &&
-      Number.isFinite(Number(price.estimated_value)) &&
-      Number(price.estimated_value) > 0
-    ) {
-      return Number(price.estimated_value);
-    }
-
-    return 0;
+    if (!card) return 0;
+    const price = getPrice(card.card_id);
+    const value = Number(price?.estimated_value);
+    return Number.isFinite(value) && value > 0 ? value : 0;
   }
-
 
   function getTotalCollectionValue() {
-
-    return allOwnership
-      .filter(
-        ownership =>
-          String(ownership.user_id) ===
-          String(currentUser?.id)
-      )
-      .filter(
-        ownership =>
-          ownership.possession !== "Sold" &&
-          ownership.possession !== "Traded"
-      )
-      .reduce(
-        (total, ownership) =>
-          total +
-          numberValue(
-            ownership.total_value
-          ) ||
-          total +
-          (
-            numberValue(
-              ownership.value
-            ) *
-            numberValue(
-              ownership.quantity
-            )
-          ),
-        0
-      );
+    return allOwnership.filter(o => String(o.user_id) === String(currentUser?.id) &&
+      o.possession !== "Sold" && o.possession !== "Traded")
+      .reduce((total,o) => total + getDisplayValue({card_id:o.card_id}) * numberValue(o.quantity),0);
   }
-
 
   // ============================================================
   // CARD BADGES
@@ -5956,14 +5861,7 @@ function getCurrentUserOwnershipSummary() {
         : getCardImage(card, "front");
 
     const value =
-      options.value ??
-      (
-        ownership &&
-        Number.isFinite(Number(ownership.value)) &&
-        Number(ownership.value) > 0
-          ? Number(ownership.value)
-          : getDisplayValue(card)
-      );
+      getDisplayValue(card);
 
     // Never show active listing asking prices as card values.
     const displayPriceText =
@@ -5973,21 +5871,16 @@ function getCurrentUserOwnershipSummary() {
           ? money(price.estimated_value)
           : "No reliable value";
 
+    const rewardCard = getSupabaseCard(card.card_id);
+    const rewardXP = CollectorGame.rarityXP(rewardCard);
     const owners =
       getOwnershipsForCard(
         card.card_id
       );
 
-    const ownerCount =
-      owners.filter(
-        owner =>
-          numberValue(owner.quantity) > 0
-      ).length;
+    const ownerCount = owners.filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession)).length;
 
-    const quantity =
-      numberValue(
-        ownership?.quantity
-      );
+    const quantity = ownership && ["Collection","For Sale"].includes(ownership.possession) ? numberValue(ownership.quantity) : 0;
 
     return `
       <article
@@ -6026,6 +5919,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="card-tile-badges">
             ${(card.verified || getSupabaseCard(card.card_id)?.verified) ? '<span class="collector-verified-badge" title="Reviewed by an administrator">✓ Verified</span>' : ""}
             ${cardBadges(card)}
+            ${rewardXP ? `<span class="game-card-reward" title="First eligible ownership reward">${rewardXP} XP</span>` : ""}
           </div>
 
         </div>
@@ -6037,7 +5931,7 @@ function getCurrentUserOwnershipSummary() {
           </h3>
 
           <div class="card-subtitle">
-            ${card.card_number ? "#" + escapeHtml(card.card_number) + " • " : ""}${escapeHtml(getSetName(card))}
+            ${escapeHtml([card.year_made,card.card_brand,getSetName(card)].filter(Boolean).join(" · "))}<br>${escapeHtml([card.card_number ? "#" + String(card.card_number).replace(/^#/,"") : "",card.parallel || "",card.print_run ? "/" + card.print_run : ""].filter(Boolean).join(" · "))}
           </div>
 
           <div class="card-tile-bottom">
@@ -6047,10 +5941,10 @@ function getCurrentUserOwnershipSummary() {
             </strong>
 
             ${
-              ownership
+              quantity>0
                 ? `
                   <span class="quantity-pill">
-                    Qty: ${quantity}
+                    Owned: ${quantity}
                   </span>
                 `
                 : ""
@@ -6072,6 +5966,7 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderHome() {
+    void CollectorGame.refresh({force:true});
 
     const cardsCount =
       document.getElementById(
@@ -6158,93 +6053,33 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function getCatalogFilteredCards() {
-
-    const search =
-      clean(
-        document.getElementById(
-          "catalogSearch"
-        )?.value
-      ).toLowerCase();
-
-    const sport =
-      clean(
-        document.getElementById(
-          "catalogSport"
-        )?.value
-      );
-
-    const year =
-      clean(
-        document.getElementById(
-          "catalogYear"
-        )?.value
-      );
-
-    const set =
-      clean(
-        document.getElementById(
-          "catalogSet"
-        )?.value
-      );
-
-    return allCards.filter(card => {
-
-      const setName =
-        getSetName(card);
-
-      const searchable = [
-        card.name,
-        card.sport,
-        card.team,
-        card.card_number,
-        card.card_series,
-        card.card_brand,
-        card.parallel,
-        card.year_made,
-        setName,
-        card.barcode
-      ]
-        .map(clean)
-        .join(" ")
-        .toLowerCase();
-
-      if (
-        search &&
-        !searchable.includes(search)
-      ) {
-        return false;
-      }
-
-      if (
-        sport &&
-        clean(card.sport) !== sport
-      ) {
-        return false;
-      }
-
-      if (
-        year &&
-        String(card.year_made) !==
-        String(year)
-      ) {
-        return false;
-      }
-
-      if (
-        set &&
-        setName !== set
-      ) {
-        return false;
-      }
-
-      return true;
+    const value=id=>clean(document.getElementById(id)?.value);
+    const q=value("catalogSearch"),sport=value("catalogSport"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
+    const cards=allCards.filter(card=>{
+      if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
+      if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&!CatalogExplorer.cardTypes(card).includes(kind))return false;
+      if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
+      return CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
     });
+    const priceCache=new Map(),price=c=>{if(!priceCache.has(c.card_id))priceCache.set(c.card_id,getDisplayValue(c));return priceCache.get(c.card_id);};
+    const byName=(a,b)=>clean(a.name).localeCompare(clean(b.name));
+    if(sort==="year")cards.sort((a,b)=>Number(b.year_made||0)-Number(a.year_made||0)||byName(a,b));
+    else if(sort==="number")cards.sort((a,b)=>clean(a.card_number).localeCompare(clean(b.card_number),undefined,{numeric:true})||byName(a,b));
+    else if(sort==="value")cards.sort((a,b)=>price(b)-price(a)||byName(a,b));
+    return cards;
+  }
+  function clearCatalogFilters(){
+    for(const id of ["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"]){const el=document.getElementById(id);if(el)el.value="";}
+    const sort=document.getElementById("catalogSort");if(sort)sort.value="name";
+    catalogDisplayLimit=100;renderCatalog();
   }
 
-
   let catalogDisplayLimit = 100;
+  let catalogFilterSignature="";
 
   function renderCatalog() {
+    const signature=JSON.stringify(["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned","catalogSort"].map(id=>document.getElementById(id)?.value||""));
+    if(signature!==catalogFilterSignature){catalogFilterSignature=signature;catalogDisplayLimit=100;}
 
     const cards =
       getCatalogFilteredCards();
@@ -6256,7 +6091,7 @@ function getCurrentUserOwnershipSummary() {
 
     if (count) {
       count.textContent =
-        cards.length.toLocaleString();
+        cards.length.toLocaleString() + (cards.length===1?" card":" cards");
     }
 
     const container =
@@ -6293,10 +6128,10 @@ function getCurrentUserOwnershipSummary() {
 
     if (visibleCards.length < cards.length) {
       container.innerHTML += `
-        <div style="text-align:center; padding:20px;">
+        <div style="text-align:center; padding:20px;grid-column:1/-1;">
           <button
             type="button"
-            class="primary-btn"
+            class="btn btn-primary"
             onclick="loadMoreCatalogCards()"
           >
             Load More Cards
@@ -6662,196 +6497,12 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderSets() {
-
-    const container =
-      document.getElementById(
-        "setsResults"
-      );
-
-    if (!container) {
-      return;
-    }
-
-    const cardCountsBySet = new Map();
-
-    allCards.forEach(card => {
-      const setId = String(card.card_set_id || "");
-      if (!setId) return;
-      cardCountsBySet.set(
-        setId,
-        (cardCountsBySet.get(setId) || 0) + 1
-      );
-    });
-
-    container.innerHTML =
-      allSets.length
-        ? allSets
-            .map(set => {
-
-              const cardCount =
-                cardCountsBySet.get(
-                  String(set.card_set_id)
-                ) || 0;
-
-              const image =
-                set.front_image_path
-                  ? (
-                      String(
-                        set.front_image_path
-                      ).startsWith("http")
-                        ? set.front_image_path
-                        : catalogSupabase.storage
-                            .from("catalog-images")
-                            .getPublicUrl(
-                              set.front_image_path
-                            )
-                            .data?.publicUrl || ""
-                    )
-                  : "";
-
-              return `
-                <article
-                  class="set-card"
-                  onclick="openSetDetail(${escapeHtml(JSON.stringify(String(set.card_set_id)))})"
-                >
-
-                  <div class="set-card-image">
-
-                    ${
-                      image
-                        ? `
-                          <img
-                            src="${escapeHtml(image)}"
-                            alt="${escapeHtml(set.name)}"
-                            loading="lazy"
-                          >
-                        `
-                        : `
-                          <div class="card-placeholder">
-                            <div>📚</div>
-                          </div>
-                        `
-                    }
-
-                  </div>
-
-                  <div class="set-card-body">
-
-                    <h3>
-                      ${escapeHtml(set.name || "Unnamed Set")}
-                    </h3>
-
-                    <div>
-                      ${escapeHtml(set.year || "")}
-                      ${
-                        set.brand
-                          ? " • " +
-                            escapeHtml(set.brand)
-                          : ""
-                      }
-                    </div>
-
-                    <div class="set-card-count">
-                      ${cardCount.toLocaleString()} catalog card${cardCount === 1 ? "" : "s"}
-                    </div>
-
-                  </div>
-
-                </article>
-              `;
-            })
-            .join("")
-        : `
-            <div class="empty-state">
-              <div class="empty-icon">📚</div>
-              <h3>No sets yet</h3>
-              <p>
-                Card sets will appear here as they are added.
-              </p>
-            </div>
-          `;
+    CatalogExplorer.draw("sets");
   }
-
 
   function openSetDetail(setId) {
-
-    const set =
-      getSet(setId);
-
-    if (!set) {
-      return;
-    }
-
-    const cards =
-      allCards.filter(
-        card =>
-          String(card.card_set_id) ===
-          String(setId)
-      );
-
-    const body =
-      document.getElementById(
-        "setDetailBody"
-      );
-
-    if (!body) {
-      showScreen("catalog");
-      const filter = document.getElementById("catalogSet");
-      if (filter) filter.value = set.name || "";
-      renderCatalog();
-      return;
-    }
-
-    body.innerHTML = `
-
-      <div class="detail-header">
-
-        <div>
-
-          <h2>
-            ${escapeHtml(set.name)}
-          </h2>
-
-        </div>
-
-      </div>
-
-      <div class="detail-stats">
-
-        <div class="detail-stat">
-          <strong>${cards.length}</strong>
-          <span>Catalog Cards</span>
-        </div>
-
-        <div class="detail-stat">
-          <strong>
-            ${escapeHtml(set.total_cards || cards.length)}
-          </strong>
-          <span>Set Size</span>
-        </div>
-
-      </div>
-
-      <div class="detail-card-grid">
-
-        ${
-          cards.length
-            ? cards
-                .map(card => cardTile(card))
-                .join("")
-            : `
-                <div class="empty-state">
-                  No cards have been added to this set.
-                </div>
-              `
-        }
-
-      </div>
-    `;
-
-    openModal("setDetailModal");
+    CatalogExplorer.openSet(setId);
   }
-
 
   // ============================================================
   // COMMUNITY
@@ -6905,74 +6556,8 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderLeaderboard() {
-
-    const container =
-      document.getElementById(
-        "leaderboardResults"
-      );
-
-    if (!container) {
-      return;
-    }
-
-    const profiles =
-      [...allProfiles]
-        .sort(
-          (a, b) =>
-            numberValue(b.xp) -
-            numberValue(a.xp)
-        );
-
-    container.innerHTML =
-      profiles.length
-        ? profiles
-            .map(
-              (profile, index) => `
-                <div class="leaderboard-row">
-
-                  <div class="leaderboard-rank">
-                    #${index + 1}
-                  </div>
-
-                  <div class="leaderboard-avatar">
-                    ${initials(
-                      profile.display_name ||
-                      profile.username
-                    )}
-                  </div>
-
-                  <div class="leaderboard-user">
-
-                    <strong>
-                      ${escapeHtml(
-                        profile.display_name ||
-                        profile.username ||
-                        "User"
-                      )}
-                    </strong>
-
-                    <span>
-                      Level
-                      ${numberValue(profile.level) || 1}
-                    </span>
-
-                  </div>
-
-                  <div class="leaderboard-xp">
-                    ${numberValue(profile.xp).toLocaleString()} XP
-                  </div>
-
-                </div>
-              `
-            )
-            .join("")
-        : `
-            <div class="empty-state">
-              No leaderboard data yet.
-            </div>
-          `;
+    CollectorGame.renderLeaderboard();
   }
-
 
   // ============================================================
   // ADMIN
@@ -6990,7 +6575,7 @@ function getCurrentUserOwnershipSummary() {
     }
 
     if (
-      currentProfile?.role !== "admin"
+      !AdminMode.isActive()
     ) {
 
       container.innerHTML = `
@@ -7042,9 +6627,10 @@ function getCurrentUserOwnershipSummary() {
 
       <div class="admin-panel">
 
-        <h3>Admin moderation</h3>
-        <p>Review reported bugs, pricing disputes, and newly submitted cards.</p>
+        <span class="collector-eyebrow">CATALOG OPERATIONS</span><h3>Review center</h3>
+        <p>Manage reported bugs, pricing disputes, catalog corrections and newly submitted cards.</p>
         <button class="btn btn-primary" type="button" onclick="openCollectorAdminQueue()">Open review queue</button>
+        <div class="game-panel"><h3>Master catalog reward sync</h3><p>Confirm existing Google Sheets bridge cards against the master catalog. Mismatches remain pending.</p><button id="collectorSyncButton" type="button" class="btn btn-primary" onclick="CollectorGame.syncMaster()">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div>
         <h3>Database Status</h3>
 
         <p>
@@ -7182,7 +6768,9 @@ function getCurrentUserOwnershipSummary() {
     openModal("cardDataModal");
   }
 
+  let cardDetailRequest=0;
   async function openCardDetail(cardOrId) {
+    const request=++cardDetailRequest,userId=String(currentUser?.id||"");
 
     // Card tiles pass the already-resolved catalog object.
     // Other callers may still pass a card ID.
@@ -7208,11 +6796,11 @@ function getCurrentUserOwnershipSummary() {
     
     // Verify ownership directly against Supabase so a stale browser
     // index cannot report a false unowned state.
-    const resolvedOwnershipCardId =
-      await resolveOwnershipCardId(card.card_id);
+    // Browsing does not need to create a bridge. The explicit ownership/pricing paths handle it.
+    const resolvedOwnershipCardId=getSupabaseCard(card.card_id)?.id||null;
 
     let liveOwnership = null;
-    let liveOwners = [];
+    let liveOwners = null;
 
     if (resolvedOwnershipCardId) {
       const ownershipQuery =
@@ -7232,17 +6820,13 @@ function getCurrentUserOwnershipSummary() {
       }
     }
 
-    selectedOwnership =
-      liveOwnership ||
-      getOwnership(card.card_id);
+    if(request!==cardDetailRequest||String(currentUser?.id||"")!==userId||String(selectedCard?.card_id)!==String(card.card_id))return;
+    selectedOwnership = liveOwners!==null ? liveOwnership : getOwnership(card.card_id);
 
     const price =
       getPrice(card.card_id);
 
-    const owners =
-      liveOwners.length
-        ? liveOwners
-        : getOwnershipsForCard(card.card_id);
+    const owners = (liveOwners!==null ? liveOwners : getOwnershipsForCard(card.card_id)).filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession));
 
     const frontImage =
       getOwnedPhoto(selectedOwnership, "front") ||
@@ -7334,9 +6918,7 @@ function getCurrentUserOwnershipSummary() {
                   price && Number.isFinite(Number(price.estimated_value)) && Number(price.estimated_value) > 0
                     ? money(price.estimated_value)
                     : (
-                        selectedOwnership && Number(selectedOwnership.value) > 0
-                          ? money(selectedOwnership.value)
-                          : "Not available"
+                        "No reliable value"
                       )
                 }
               </strong>
@@ -7346,6 +6928,9 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
+          <div class="game-card-meta">
+            ${(()=>{const c=getSupabaseCard(card.card_id),xp=CollectorGame.rarityXP(c);return xp?'<span class="game-card-reward">'+escapeHtml(CollectorGame.rarityLabel(xp))+' · '+xp+' XP for first eligible ownership</span>':c?.game_catalog_blocked?'<span class="muted">Excluded from competition</span>':'<span class="muted">XP pending catalog confirmation</span>';})()}
+          </div>
           <div class="badge-row">
 
             ${cardBadges(card)}
@@ -7353,6 +6938,7 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
+          <div class="browse-card-links">${CatalogExplorer.cardLinks(card)}</div>
           <div class="detail-fields">
             ${buildCardDetailFields(card)}
           </div>
@@ -7398,9 +6984,7 @@ function getCurrentUserOwnershipSummary() {
                     <div>
                       <span>Value</span>
                       <strong>
-                        ${money(
-                          selectedOwnership.value
-                        )}
+                        ${getDisplayValue(card)>0 ? money(getDisplayValue(card)) : "No reliable value"}
                       </strong>
                     </div>
 
@@ -7419,6 +7003,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="detail-section">
 
             <h3>Community Ownership</h3>
+            ${resolvedOwnershipCardId ? `<button type="button" class="btn game-link" id="cardCollectorsRankButton">View card collectors ranking →</button>` : ""}
 
             ${
               owners.length
@@ -7429,9 +7014,7 @@ function getCurrentUserOwnershipSummary() {
                       owners
                         .filter(
                           owner =>
-                            numberValue(
-                              owner.quantity
-                            ) > 0
+                            numberValue(owner.quantity) > 0 && ["Collection","For Sale"].includes(owner.possession)
                         )
                         .map(owner => {
 
@@ -7601,7 +7184,7 @@ function getCurrentUserOwnershipSummary() {
             </button>
 
             ${
-              currentProfile?.role === "admin"
+              AdminMode.isActive()
                 ? `
                   <button
                     class="btn btn-warning"
@@ -7671,6 +7254,11 @@ function getCurrentUserOwnershipSummary() {
       </div>
     `;
 
+    const playerLink=document.getElementById("browseCardPlayer"),setLink=document.getElementById("browseCardSet");
+    if(playerLink)playerLink.onclick=()=>CatalogExplorer.openCardPlayer(card);
+    if(setLink)setLink.onclick=()=>CatalogExplorer.openCardSet(card);
+    const rankButton = document.getElementById("cardCollectorsRankButton");
+    if(rankButton) rankButton.onclick = () => CollectorGame.openCardBoard(resolvedOwnershipCardId,card.name);
     openModal("cardDetailModal");
 
     // Automatically start a price lookup when a signed-in user opens a card
@@ -7748,10 +7336,11 @@ function getCurrentUserOwnershipSummary() {
           .join(" ")
           .toLowerCase();
 
-        return text.includes(search);
+        return CatalogExplorer.matches(search,text);
       });
 
     showScreen("catalog");
+    clearCatalogFilters();
 
     const catalogSearch =
       document.getElementById(
@@ -8109,6 +7698,8 @@ function getCurrentUserOwnershipSummary() {
   function openAccountModal() {
 
     updateUserInterface();
+    void CollectorGame.refresh();
+    void AdminMode.refresh();
 
     openModal(
       "accountModal"
@@ -8525,29 +8116,18 @@ function getCurrentUserOwnershipSummary() {
     }
 
 
-    supabaseClient.auth.onAuthStateChange(
-      async (
-        event,
-        session
-      ) => {
-
-        currentUser =
-          session?.user || null;
-
-        if (
-          currentUser
-        ) {
-
-          await initializeApp();
-
-        } else {
-
-          showAuthScreen();
-
-        }
-
+    supabaseClient.auth.onAuthStateChange((event,session)=>{
+      const previous=String(currentUser?.id||"");
+      currentUser=session?.user||null;
+      if(!currentUser){AdminMode.reset();showAuthScreen();return;}
+      // Do not await an authenticated RPC inside Supabase's auth callback.
+      if(previous!==String(currentUser.id)){
+        AdminMode.reset();
+        setTimeout(()=>{if(currentUser)void initializeApp();},0);
+      }else if(event==="TOKEN_REFRESHED"){
+        setTimeout(()=>{if(currentUser)void AdminMode.refresh();},0);
       }
-    );
+    });
 
   }
 
@@ -9155,7 +8735,7 @@ async function createIdentifiedCard() {
     return;
   }
   const candidates = findAIInCatalog(data);
-  if (candidates.exact.length || candidates.possible.length) {
+  if (!candidates.complete || candidates.exact.length || (candidates.blocking || candidates.possible).length) {
     showAutomaticCatalogMatch(data);
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
@@ -9169,7 +8749,10 @@ async function createIdentifiedCard() {
       body: {card: {
         name, sport, year_made:year, card_number:number, card_brand:brand,
         set_name:set, card_series:value("card_series","series") || set,
-        parallel:value("parallel","Parallel","variant_type","variant","Variant")
+        parallel:value("parallel","Parallel","variant_type","variant","Variant"),
+        variant_type:data.variant_type,print_run:data.print_run,numbered:data.numbered,rookie:data.rookie,
+        autographed:data.autographed,relic:data.relic,patch:data.patch,insert_card:data.insert_card,
+        short_print:data.short_print,variation:data.variation
       }}
     });
     if (result.error) {
@@ -9215,34 +8798,37 @@ function findAIInCatalog(data) {
   const number = norm(field("card_number","Card Number","cardNumber","number","card_no"));
   const brand = norm(field("card_brand","Card Brand","cardBrand","brand","manufacturer"));
   const set = norm(field("set_name","Set Name","setName","product_name","set","card_series","series"));
-  const parallel = norm(field("parallel","Parallel","variant_type","variant","Variant"));
+  const variant = value => {const n=norm(value);return ["base","base card","regular","standard"].includes(n) ? "" : n;};
+  const parallel = variant(field("parallel","Parallel","variant_type","variant","Variant"));
+  const uncertain = /\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(parallel) || field("variant_uncertain") === "true";
+  const cardNumber = value => norm(String(value ?? "").replace(/^\s*#\s*/, ""));
   const sport = norm(field("sport","Sport","sport_name"));
   if (!name || !year || !number) return {exact:[],possible:[],complete:false};
   const base = getAddCardLibraryCards().filter(card =>
     [card.name,card.player_name].some(n => norm(n) === name) &&
-    norm(card.year_made) === year && norm(card.card_number) === number &&
+    norm(card.year_made) === year && cardNumber(card.card_number) === number &&
     (!sport || !card.sport || norm(card.sport) === sport)
   );
   const setMatches = candidate => {
     const actual = norm(candidate);
     if (!set || !actual) return false;
     if (set === actual) return true;
-    const tokens = str => str.split(" ").filter(word => word.length > 1 && !/^\d{4}$/.test(word));
-    const a=tokens(set),b=tokens(actual);
-    return a.length >= 2 && b.length >= 2 &&
-      (a.every(word => b.includes(word)) || b.every(word => a.includes(word)));
+    const tokens = str => str.split(" ").filter(word => !/^\d{4}$/.test(word) && !["baseball","football","basketball","hockey","soccer",brand].includes(word)).join(" ");
+    return Boolean(tokens(set)) && tokens(set) === tokens(actual);
   };
-  const complete = Boolean(brand && set && sport);
+  const complete = Boolean(brand && set && sport && !uncertain && !/^(low|medium)$/i.test(field("confidence","Confidence")));
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     [getSetName(card),card.card_series].some(setMatches) &&
-    norm(card.parallel) === parallel
+    variant(card.parallel || card.variant_type) === parallel &&
+    (!Number(data.print_run) || Number(card.print_run) === Number(data.print_run))
   ) : [];
   // Similar cards are never treated as confirmed matches. They block
   // speculative shared-record creation and prompt a closer review.
   const possible = base.filter(card => !exact.some(match => match.card_id === card.card_id))
     .slice(0,8);
-  return {exact,possible,complete};
+  const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && [getSetName(card),card.card_series].some(setMatches) && variant(card.parallel || card.variant_type) === parallel));
+  return {exact,possible,complete,blocking};
 }
 
 function showAutomaticCatalogMatch(data) {
@@ -9259,7 +8845,7 @@ function showAutomaticCatalogMatch(data) {
     section.innerHTML = '<strong>✓ Exact catalog match found automatically</strong><p>'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</p><button type="button" class="btn btn-primary" id="aiAddMatchedCard">Add this card to my collection</button>';
     panel.appendChild(section);
     section.querySelector("#aiAddMatchedCard").addEventListener("click",()=>chooseCardFromLibrary(card.card_id));
-  } else if (result.exact.length > 1 || result.possible.length) {
+  } else if (result.exact.length > 1 || (result.blocking || result.possible).length) {
     const candidates = [...result.exact,...result.possible].slice(0,6);
     section.innerHTML = '<strong>Possible catalog entries — exact variant not confirmed</strong><p>The AI found similar cards, but cannot safely choose one. No duplicate will be created automatically.</p>'+
       candidates.map((card,i)=>'<button type="button" class="ai-candidate btn btn-secondary" data-candidate="'+i+'">'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</button>').join("");
@@ -9273,7 +8859,7 @@ function showAutomaticCatalogMatch(data) {
     panel.appendChild(section);
   }
   const createButton = document.getElementById("createIdentifiedCardButton");
-  if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || result.possible.length>0);
+  if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || (result.blocking || result.possible).length>0);
   return result;
 }
 
@@ -9329,7 +8915,7 @@ async function priceIdentifiedCatalogMatch(data) {
   const catalogResult = findAIInCatalog(data);
   const matches = catalogResult.exact;
   const createButton = document.getElementById("createIdentifiedCardButton");
-  if (createButton) createButton.classList.toggle("hidden",!catalogResult.complete || matches.length || catalogResult.possible.length);
+  if (createButton) createButton.classList.toggle("hidden",!catalogResult.complete || matches.length || (catalogResult.blocking || catalogResult.possible).length);
   if (matches.length !== 1) {
     say(matches.length > 1 || catalogResult.possible.length
       ? "Similar catalog cards exist. The exact variant is not confirmed, so no automatic match or new card was selected."
@@ -9345,11 +8931,8 @@ async function priceIdentifiedCatalogMatch(data) {
     if (!(Number(cached?.estimated_value) > 0)) say("Price unavailable. You can still add this card.");
     return;
   }
-  const uuid = resolveSupabaseCardId(card.card_id);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(uuid || ""))) {
-    if (!(Number(cached?.estimated_value) > 0)) say("Price pending until this catalog card is linked to the database.");
-    return;
-  }
+  const uuid = String(resolveSupabaseCardId(card.card_id) || card.card_id);
+  // refreshCardPrice resolves and bridges legacy catalog IDs before calling pricing.
   if (identificationPriceRequests.has(uuid)) return;
   identificationPriceRequests.add(uuid);
   if (!(Number(cached?.estimated_value) > 0)) say("Checking estimated value…");
@@ -9859,7 +9442,7 @@ async function populateAddCardForm(card, ownership = null) {
 // ============================================================
 
 async function openEditCard(cardId) {
-  if (currentProfile?.role !== "admin") {
+  if (!AdminMode.isActive()) {
     showToast("Only administrators can edit catalog cards.", "error");
     return;
   }
@@ -10515,6 +10098,8 @@ async function saveOwnershipRecord(
     allOwnership.push(localRow);
   }
 
+  CatalogExplorer.invalidateOwnership();
+  await CollectorGame.refresh({force:true,notify:true});
   return localRow;
 }
 
@@ -10888,9 +10473,7 @@ async function saveCardFromForm(event) {
     // XP
     // --------------------------------------------------------
 
-    if (createdNewCatalogCard || usingMasterCatalogCard) {
-      await awardXP(25);
-    }
+    // XP is earned by the database ownership trigger, never client-written.
 
     // --------------------------------------------------------
     // REFRESH DATA
@@ -10917,11 +10500,11 @@ async function saveCardFromForm(event) {
     }
 
     showToast(
-      wasEditingExistingCard
+      CollectorGame.takeRewardNotice() || (wasEditingExistingCard
         ? "Card saved successfully."
         : usingMasterCatalogCard
           ? "Card added to your collection."
-          : "Card added successfully.",
+          : "Card added successfully."),
       "success"
     );
 
@@ -11363,7 +10946,7 @@ async function saveOwnershipFromModal(
     }
 
     showToast(
-      "Collection information saved.",
+      CollectorGame.takeRewardNotice() || "Collection information saved.",
       "success"
     );
 
@@ -11650,67 +11233,7 @@ async function saveAccountProfile(
 // XP / LEVEL
 // ============================================================
 
-async function awardXP(amount) {
-  if (
-    !currentUser ||
-    !currentProfile ||
-    !amount
-  ) {
-    return;
-  }
-
-  const currentXP =
-    Number(
-      currentProfile.xp || 0
-    );
-
-  const newXP =
-    currentXP +
-    Number(amount);
-
-  const newLevel =
-    Math.floor(
-      newXP / 100
-    ) + 1;
-
-  const result =
-    await supabaseClient
-      .from("profiles")
-      .update({
-        xp: newXP,
-        level: newLevel
-      })
-      .eq(
-        "id",
-        currentUser.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (result.error) {
-    console.warn(
-      "Could not award XP:",
-      result.error
-    );
-    return;
-  }
-
-  currentProfile =
-    result.data;
-
-  const index =
-    allProfiles.findIndex(
-      profile =>
-        profile.id ===
-        currentUser.id
-    );
-
-  if (index >= 0) {
-    allProfiles[index] =
-      result.data;
-  }
-}
-
+// Competitive XP is calculated exclusively by collector_game_state and the database reward ledger.
 
 // ============================================================
 // BARCODE GENERATION
@@ -11944,6 +11467,7 @@ async function refreshCardPrice(
 
     if (
       selectedCard &&
+      !document.getElementById("cardDetailModal")?.classList.contains("hidden") &&
       (
         String(selectedCard.card_id) === String(cardId) ||
         String(resolveSupabaseCardId(selectedCard.card_id)) === String(resolvedPriceCardId)
@@ -12434,12 +11958,7 @@ async function deleteCatalogCard(
     return;
   }
 
-  const role =
-    currentProfile?.role;
-
-  if (
-    role !== "admin"
-  ) {
+  if (!AdminMode.isActive()) {
     showToast(
       "Only administrators can delete catalog cards.",
       "error"
@@ -12552,13 +12071,13 @@ function populateAccountModal() {
   );
 
   setTextIfExists(
-    currentProfile.xp || 0,
-    "accountXP",
+    CollectorGame.xpFor(currentUser?.id),
+    "accountGameXP",
     "profileXP"
   );
 
   setTextIfExists(
-    currentProfile.level || 1,
+    CollectorGame.levelFor(currentUser?.id),
     "accountLevel",
     "profileLevel"
   );

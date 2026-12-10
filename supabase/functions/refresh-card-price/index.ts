@@ -52,7 +52,8 @@ function numberInTitle(title: string, cardNumber: string): boolean {
 
   // Some sellers omit punctuation or a leading '#'. Require digit boundaries
   // so card #12 does not accidentally match #123.
-  const digits = number.match(/[a-z]*\d+[a-z]*/i)?.[0];
+  const digits = number.replace(/^#\s*/, "");
+  if (!/^[a-z]*\d+[a-z]*$/i.test(digits)) return false;
   if (!digits) return false;
   const escaped = digits.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("(^|[^a-z0-9])#?\\s*" + escaped + "($|[^a-z0-9])", "i").test(title);
@@ -77,7 +78,8 @@ function listingTotalPrice(item: Record<string, any>): number | null {
   const shipping = Array.isArray(item.shippingOptions)
     ? item.shippingOptions
         .map((option: Record<string, any>) => {
-          const cost = parseMoney(option?.shippingCost?.value);
+          const rawCost = option?.shippingCost?.value;
+          const cost = rawCost !== null && rawCost !== undefined && String(rawCost).trim() !== "" && Number(rawCost) === 0 ? 0 : parseMoney(rawCost);
           const shippingCurrency = String(option?.shippingCost?.currency ?? currency).toUpperCase();
           return cost !== null && shippingCurrency === "USD" ? cost : null;
         })
@@ -162,11 +164,17 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
     reasons.push("card number");
   }
 
-  const parallel = String(card.parallel ?? "").trim();
+  const rawParallel = String(card.parallel ?? "").trim();
+  const parallel = /^(base|base card|regular|standard)$/i.test(rawParallel) ? "" : rawParallel;
   // Resolve brand before the parallel checks because the matcher uses it to
   // distinguish the target product from unrelated variations.
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
+  if (/^(unknown|uncertain|unconfirmed)$/i.test(parallel)) return { matched: false, score: 0, reasons: [] as string[] };
+  const run = Number(card.print_run);
+  const serialRuns = [...title.matchAll(/(?:\b\d+\s*)?\/\s*(\d+)\b/g)].map(m => Number(m[1]));
+  if (run > 0 && !serialRuns.includes(run)) return { matched: false, score: 0, reasons: [] as string[] };
   if (parallel) {
+    if (normalize(parallel) === "gold" && /\bgold\s+(wave|foil|refractor|shimmer|mojo|vinyl|laser|sparkle)\b/i.test(title)) return { matched: false, score: 0, reasons: [] as string[] };
     if (!phraseInTitle(title, parallel)) return { matched: false, score: 0, reasons: [] as string[] };
     score += 15;
     reasons.push("parallel");
@@ -178,7 +186,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
       String(card.card_series ?? card.card_sets?.series ?? ""),
       setName,
     ].join(" "));
-    const parallelTerms = /\b(refractor|foilfractor|rainbow foil|gold(?:\s+foil|\s+stars)?|vintage stock|independence day|advanced stats|mother'?s day|father'?s day|memorial day|clear variation|printing plate|platinum|superfractor|orange(?:\s+border)?|purple(?:\s+border)?|yellow border|blue(?:\s+border)?|black(?:\s+border)?|pink(?:\s+parallel)?|sapphire|parallel|variation|image variation|photo variation|short print)\b/i;
+    const parallelTerms = /\b(refractor|foilfractor|rainbow foil|gold(?:\s+foil|\s+stars)?|vintage stock|independence day|advanced stats|mother'?s day|father'?s day|memorial day|clear variation|printing plate|platinum|superfractor|orange(?:\s+border)?|purple(?:\s+border)?|yellow border|blue(?:\s+border)?|black(?:\s+border)?|pink(?:\s+parallel)?|silver|parallel|variation|image variation|photo variation|short print)\b/i;
     const chromeIsTargetProduct = /\bchrome\b/i.test(productIdentity);
     const chromeMismatch = !chromeIsTargetProduct && /\bchrome\b/i.test(title);
     if (!card.numbered && !card.print_run &&
@@ -187,7 +195,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
     }
 
     // Do not mix serial-numbered parallels into a base-card estimate.
-    const serialMentioned = /\b\d+\s*\/\s*\d+\b/.test(title);
+    const serialMentioned = serialRuns.length > 0;
     if ((card.numbered || card.print_run) && !serialMentioned) {
       return { matched: false, score: 0, reasons: [] as string[] };
     }
@@ -219,6 +227,19 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
   const setMatched = Boolean(setName && phraseInTitle(title, setName));
   const seriesMatched = Boolean(series && phraseInTitle(title, series));
+  const targetIdentity = normalize([brand, series, setName].filter(Boolean).join(" "));
+  const alternateProducts = [
+    "chrome", "update", "heritage", "opening day", "big league", "archives",
+    "fire", "gallery", "stadium club", "bowman", "donruss", "prizm",
+    "select", "optic", "mosaic", "finest", "gypsy queen", "allen and ginter",
+    "allen & ginter", "pro debut", "living set", "heritage minor league",
+  ];
+  const conflictingProduct = alternateProducts.some((term) =>
+    phraseInTitle(title, term) && !phraseInTitle(targetIdentity, term)
+  );
+  if (conflictingProduct) {
+    return { matched: false, score: 0, reasons: [] as string[] };
+  }
   if (setName || series) {
     if (setMatched || seriesMatched) {
       score += setMatched ? 10 : 8;
@@ -229,19 +250,6 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
       // Without that anchor, same-player inserts and memorabilia cards can be
       // mistaken for one another.
       if (!cardNumber) {
-        return { matched: false, score: 0, reasons: [] as string[] };
-      }
-      const targetIdentity = normalize([brand, series, setName].filter(Boolean).join(" "));
-      const alternateProducts = [
-        "chrome", "update", "heritage", "opening day", "big league", "archives",
-        "fire", "gallery", "stadium club", "bowman", "donruss", "prizm",
-        "select", "optic", "mosaic", "finest", "gypsy queen", "allen and ginter",
-        "allen & ginter", "pro debut", "living set", "heritage minor league",
-      ];
-      const conflictingProduct = alternateProducts.some((term) =>
-        phraseInTitle(title, term) && !phraseInTitle(targetIdentity, term)
-      );
-      if (conflictingProduct) {
         return { matched: false, score: 0, reasons: [] as string[] };
       }
       // The prior checks guarantee the title contains the exact player, year,
@@ -288,7 +296,8 @@ function buildSearchQuery(card: Record<string, any>, playerName: string, setName
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
   const number = String(card.card_number ?? "").trim();
-  const parallel = String(card.parallel ?? "").trim();
+  const rawParallel = String(card.parallel ?? "").trim();
+  const parallel = /^(base|base card|regular|standard)$/i.test(rawParallel) ? "" : rawParallel;
 
   if (year) parts.push(year);
   if (brand) parts.push(brand);
@@ -308,10 +317,12 @@ function buildSearchQueries(card: Record<string, any>, playerName: string, setNa
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
   const number = String(card.card_number ?? "").trim();
-  const parallel = String(card.parallel ?? "").trim();
+  const rawParallel = String(card.parallel ?? "").trim();
+  const parallel = /^(base|base card|regular|standard)$/i.test(rawParallel) ? "" : rawParallel;
   const person = playerName || String(card.name ?? "");
   const candidates = [
     buildSearchQuery(card, person, setName),
+    [year, brand, series, person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
     [year, person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
     [person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
     [year, brand, person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
@@ -722,7 +733,8 @@ Deno.serve(async (request: Request) => {
       const spread = q3 - q1;
       const lower = Math.max(0, q1 - 1.5 * spread);
       const upper = q3 + 1.5 * spread;
-      filtered = matches.filter((item) => item.price >= lower && item.price <= upper);
+      const trimmed = matches.filter((item) => item.price >= lower && item.price <= upper);
+      if (trimmed.length >= 3) filtered = trimmed;
     }
 
     const prices = filtered.map((item) => item.price);
