@@ -2758,7 +2758,7 @@
     class="modal-backdrop hidden"
     onclick="closeModalOnBackdrop(event, 'cardDetailModal')">
 
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Card details">
 
       <div class="modal-header">
 
@@ -5683,6 +5683,7 @@ function getCurrentUserOwnershipSummary() {
     const cards =
       getCatalogFilteredCards();
 
+    const filterCount=document.getElementById("catalogFilterCount");if(filterCount){const n=["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
     const count =
       document.getElementById(
         "catalogResultCount"
@@ -5871,6 +5872,7 @@ function getCurrentUserOwnershipSummary() {
     const cards =
       getCollectionFilteredCards();
 
+    const filterCount=document.getElementById("collectionFilterCount");if(filterCount){const n=["collectionSearch","collectionSport","collectionPossession","collectionGrade"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
     const summary = document.getElementById("collectionSummary");
     const toolbar = document.getElementById("collectionBulkToolbar");
     const visibleIds = new Set(cards.map(card => String(card.card_id)));
@@ -6125,15 +6127,16 @@ function getCurrentUserOwnershipSummary() {
     const communityCardIds = new Set();
 
     allOwnership.forEach(ownership => {
-      if (numberValue(ownership.quantity) <= 0) return;
+      if (numberValue(ownership.quantity) <= 0||!["Collection","For Sale"].includes(ownership.possession)) return;
       const catalogCardId = resolveCatalogCardId(ownership.card_id);
       if (catalogCardId) communityCardIds.add(String(catalogCardId));
     });
 
+    const search=clean(document.getElementById("communitySearch")?.value);
     const cardsWithOwners = [];
     for (const cardId of communityCardIds) {
       const card = getCard(cardId);
-      if (card) cardsWithOwners.push(card);
+      if (card&&CatalogExplorer.matches(search,[card.name,card.year_made,card.card_brand,card.card_series,card.card_number,card.parallel,card.team,card.sport].join(" "))) cardsWithOwners.push(card);
       if (cardsWithOwners.length >= 60) break;
     }
 
