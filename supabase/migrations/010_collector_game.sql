@@ -52,6 +52,33 @@ returns bigint language sql immutable set search_path=public as $$
         + case when n>=1000 then 3000 else 0 end)::bigint;
 $$;
 
+-- A weekly mission is a deterministic milestone in first-time reward events,
+-- not a client claim. Its award belongs to the UTC time the requirement was met.
+create or replace function public.collector_weekly_rewards(p_user_id uuid default null)
+returns table(user_id uuid,award_key text,xp integer,earned_at timestamptz)
+language sql stable set search_path=public as $
+  with ordered as (
+    select l.user_id,l.xp,l.earned_at,
+      date_trunc('week',l.earned_at at time zone 'UTC') as week_start,
+      row_number() over(partition by l.user_id,date_trunc('week',l.earned_at at time zone 'UTC')
+        order by l.earned_at,l.card_id) as n
+    from public.collector_card_rewards l
+    where p_user_id is null or l.user_id=p_user_id
+  ), weekly as (
+    select o.user_id,o.week_start,
+      min(o.earned_at) filter(where o.n=3) as three_at,
+      min(o.earned_at) filter(where o.n=10) as ten_at,
+      min(o.earned_at) filter(where o.xp>=40) as rare_at
+    from ordered o group by o.user_id,o.week_start
+  )
+  select w.user_id,v.award_key,v.xp,v.completed_at
+  from weekly w cross join lateral (values
+    ('three_cards'::text,20,w.three_at),('ten_cards'::text,40,w.ten_at),('rare_find'::text,15,w.rare_at)
+  ) v(award_key,xp,completed_at)
+  where v.completed_at is not null;
+$;
+revoke all on function public.collector_weekly_rewards(uuid) from public, anon, authenticated;
+
 -- Once per unique card per collector. Removing, selling, re-adding, increasing quantity,
 -- changing grade, opening a profile, or refreshing its price cannot re-award XP.
 create or replace function public.collector_reward_ownership()
@@ -93,8 +120,8 @@ create trigger collector_reward_review_trigger after update of verified,parallel
 on public.cards for each row execute function public.collector_reward_review();
 
 -- Backfill currently owned verified cards once. This does not trust historical client-written XP.
-insert into public.collector_card_rewards(user_id,card_id,xp)
-select o.user_id,c.id,public.collector_card_xp(c)
+insert into public.collector_card_rewards(user_id,card_id,xp,earned_at)
+select o.user_id,c.id,public.collector_card_xp(c),least(o.created_at,now())
 from public.card_ownership o join public.cards c on c.id=o.card_id
 where c.verified and o.quantity>0 and o.possession in ('Collection','For Sale')
 on conflict(user_id,card_id) do nothing;
@@ -102,14 +129,23 @@ on conflict(user_id,card_id) do nothing;
 create or replace function public.collector_game_state()
 returns jsonb language sql stable security definer set search_path=public as $$
   with earned as (
-    select count(*) as n,coalesce(sum(xp),0) as base_xp,count(*) filter(where xp>=40) as rare_count
+    select count(*) as n,coalesce(sum(xp),0) as base_xp,count(*) filter(where xp>=40) as rare_count,
+      count(*) filter(where earned_at>=date_trunc('week',now() at time zone 'UTC') at time zone 'UTC') as weekly_count,
+      count(*) filter(where xp>=40 and earned_at>=date_trunc('week',now() at time zone 'UTC') at time zone 'UTC') as weekly_rare_count
     from public.collector_card_rewards where user_id=auth.uid()
   ), active as (
     select count(*) as n,count(*) filter(where not c.verified) as pending
     from public.card_ownership o join public.cards c on c.id=o.card_id
     where o.user_id=auth.uid() and o.quantity>0 and o.possession in ('Collection','For Sale')
+  ), weekly as (
+    select coalesce(sum(w.xp),0) as bonus,
+      coalesce(sum(w.xp) filter(where w.earned_at>=date_trunc('week',now() at time zone 'UTC') at time zone 'UTC'),0) as current_bonus
+    from public.collector_weekly_rewards(auth.uid()) w
   )
-  select jsonb_build_object('xp',earned.base_xp+public.collector_milestone_xp(earned.n),
+  select jsonb_build_object('xp',earned.base_xp+public.collector_milestone_xp(earned.n)+weekly.bonus,
+    'weekly_bonus',weekly.bonus,'weekly_current_bonus',weekly.current_bonus,
+    'weekly_count',earned.weekly_count,'weekly_rare_count',earned.weekly_rare_count,
+    'week_ends_at',(date_trunc('week',now() at time zone 'UTC')+interval '7 days') at time zone 'UTC',
     'earned_count',earned.n,'milestone_xp',public.collector_milestone_xp(earned.n),
     'rare_count',earned.rare_count,'active_count',active.n,'pending_count',active.pending,
     'recent',coalesce((select jsonb_agg(to_jsonb(r) order by r.earned_at desc) from (
@@ -117,7 +153,7 @@ returns jsonb language sql stable security definer set search_path=public as $$
       from public.collector_card_rewards l join public.cards c on c.id=l.card_id
       where l.user_id=auth.uid() order by l.earned_at desc,l.card_id limit 8
     ) r),'[]'::jsonb))
-  from earned cross join active where auth.uid() is not null;
+  from earned cross join active cross join weekly where auth.uid() is not null;
 $$;
 revoke all on function public.collector_game_state() from public, anon;
 grant execute on function public.collector_game_state() to authenticated;
@@ -126,7 +162,7 @@ grant execute on function public.collector_game_state() to authenticated;
 -- XP windows are UTC; current collection boards exclude sold/traded/zero-quantity rows.
 -- Popularity counts distinct collectors, not quantities.
 create or replace function public.collector_game_leaderboard(
-  p_mode text default 'xp', p_subject text default '', p_period text default 'all'
+  p_mode text default 'xp', p_subject text default '', p_period text default 'all', p_query text default ''
 ) returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare
   cutoff timestamptz;
@@ -137,6 +173,7 @@ begin
     raise exception 'Invalid leaderboard';
   end if;
   if p_period not in ('all','week','month') then raise exception 'Invalid period'; end if;
+  if length(coalesce(p_query,''))>100 then raise exception 'Search too long'; end if;
   cutoff := case p_period
     when 'week' then date_trunc('week',now() at time zone 'UTC') at time zone 'UTC'
     when 'month' then date_trunc('month',now() at time zone 'UTC') at time zone 'UTC'
@@ -157,8 +194,13 @@ begin
         public.collector_milestone_xp(count(*) filter(where earned_at<cutoff)) as score,
       count(*) filter(where earned_at>=cutoff) as n
     from public.collector_card_rewards where p_mode='xp' group by user_id
+  ), weekly_scores as (
+    select w.user_id,coalesce(sum(w.xp) filter(where w.earned_at>=cutoff),0) as score
+    from public.collector_weekly_rewards(null) w where p_mode='xp' group by w.user_id
   ), user_scores as (
-    select user_id,score,n||' rewarded cards' as detail from xp_scores where score>0
+    select x.user_id,x.score+coalesce(w.score,0) as score,x.n||' rewarded cards' as detail
+    from xp_scores x left join weekly_scores w on w.user_id=x.user_id
+    where x.score+coalesce(w.score,0)>0
     union all
     select user_id,case when p_mode='collection' then count(*) else sum(quantity) end,
       count(*)||' unique cards' from active where p_mode in ('collection','copies') group by user_id
@@ -187,11 +229,16 @@ begin
   ), ranked as (
     select *,dense_rank() over(order by score desc) as rank,
       row_number() over(order by score desc,label,key) as row_no from results
+  ), matching as (
+    select *,row_number() over(order by row_no) as match_no
+    from ranked
+    where p_mode not in ('cards','players') or trim(coalesce(p_query,''))=''
+      or position(lower(trim(p_query)) in lower(label||' '||detail))>0
   )
   select coalesce(jsonb_agg(jsonb_build_object('key',key,'label',label,'detail',detail,'score',score,
       'is_me',is_me,'rank',rank) order by row_no),'[]'::jsonb)
-  into output from ranked where row_no<=100 or is_me;
+  into output from matching where match_no<=100 or is_me;
   return output;
 end $$;
-revoke all on function public.collector_game_leaderboard(text,text,text) from public, anon;
-grant execute on function public.collector_game_leaderboard(text,text,text) to authenticated;
+revoke all on function public.collector_game_leaderboard(text,text,text,text) from public, anon;
+grant execute on function public.collector_game_leaderboard(text,text,text,text) to authenticated;
