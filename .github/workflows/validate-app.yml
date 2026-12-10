@@ -48,6 +48,8 @@ jobs:
           deno check supabase/functions/identify-card/index.ts
           deno check supabase/functions/create-identified-card/index.ts
           deno check supabase/functions/refresh-card-price/index.ts
+      - name: Test pricing identity and reconciliation
+        run: deno test --allow-read --allow-write supabase/functions/refresh-card-price/pricing_test.ts
       - name: Test trusted master catalog matching
         run: deno test supabase/functions/create-identified-card/trusted-sheet_test.ts
 
