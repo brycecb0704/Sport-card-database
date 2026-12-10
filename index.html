@@ -2102,7 +2102,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 @media(prefers-reduced-motion:reduce) { .btn,.icon-btn,.account-button {transition:none;} }
 
 </style>
-  <link rel="stylesheet" href="assets/collector-edition.css?v=20261025" />
+  <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
 </head>
 
 <body>
@@ -2479,32 +2479,15 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           id="screen-home"
           class="screen">
 
-          <div class="hero">
-
-            <h1>
-              Your Sports Card Database
-            </h1>
-
-            <div class="hero-search">
-
-              <input
-                id="homeSearchInput"
-                type="search"
-                placeholder="Search the card catalog..."
-                oninput="homeSearch()">
-
-              <button
-                class="btn btn-primary"
-                onclick="showScreen('catalog')">
-
-                Browse Catalog
-
-              </button>
-
+          <div class="hero collector-hero">
+            <div class="collector-hero-copy"><span class="collector-eyebrow">YOUR COLLECTION HQ</span>
+              <h1>Collect what you love.</h1>
+              <p>Discover cards, track your collection and research values in one place.</p>
+              <div class="collector-hero-actions"><button class="btn btn-primary" onclick="openAddCardModal()">＋ Scan or add a card</button><button class="btn" onclick="showScreen('collection')">View collection</button></div>
             </div>
-
+            <div class="collector-hero-art" aria-hidden="true"><span></span><span></span><span>SC<br><small>COLLECTOR</small></span></div>
+            <div class="hero-search"><input id="homeSearchInput" type="search" placeholder="Search players, sets or card numbers…" oninput="homeSearch()"><button class="btn" onclick="showScreen('catalog')">Explore catalog</button></div>
           </div>
-
 
           <div class="stats-grid">
 
@@ -2577,6 +2560,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
 
 
+          <div class="collector-section-heading"><h2>Explore your collection</h2><p>Everything you need to collect, organize and discover.</p></div>
           <div class="quick-grid">
 
             <button
