@@ -33,6 +33,8 @@ jobs:
         run: node scripts/test-ai-shared-set-identity.js
       - name: Test pricing cache eligibility
         run: node scripts/test-pricing-cache.js
+      - name: Test catalog explorer
+        run: node scripts/test-catalog-explorer.js
       - name: Test collector game progression
         run: node scripts/test-collector-game.js
       - name: Set up Deno for Edge Function checks
