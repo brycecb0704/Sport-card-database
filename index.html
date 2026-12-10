@@ -4148,6 +4148,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
     currentUser = null;
     currentProfile = null;
+    cardDetailRequest++;
     CollectorGame.reset();
     CatalogExplorer.reset();
 
@@ -4512,14 +4513,20 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     return matching;
   }
 
+  let indexedPriceRows=null,indexedPriceLength=-1,priceRowsByCard=new Map();
   function getPrice(cardId) {
     if (!cardId) return null;
+    if(indexedPriceRows!==allPrices||indexedPriceLength!==allPrices.length){
+      indexedPriceRows=allPrices;indexedPriceLength=allPrices.length;priceRowsByCard=new Map();
+      for(const price of allPrices){const key=String(price.card_id);if(!priceRowsByCard.has(key))priceRowsByCard.set(key,[]);priceRowsByCard.get(key).push(price);}
+    }
     const resolvedCardId = resolveSupabaseCardId(cardId);
     const matchesCard = price =>
       String(price.card_id) === String(resolvedCardId) ||
       String(price.card_id) === String(cardId);
     const supported = ["cardpricer_reference", "ebay_active_asking"];
-    const recent = allPrices.filter(price =>
+    const rows=String(resolvedCardId)===String(cardId)?(priceRowsByCard.get(String(cardId))||[]):[...(priceRowsByCard.get(String(resolvedCardId))||[]),...(priceRowsByCard.get(String(cardId))||[])];
+    const recent = rows.filter(price =>
       matchesCard(price) &&
       supported.includes(String(price.source || "")) &&
       Number.isFinite(Date.parse(String(price.fetched_at || ""))) &&
@@ -5336,36 +5343,7 @@ function getCurrentUserOwnershipSummary() {
   const quantity = activeOwnership.reduce(
     (total, item) => total + numberValue(item.quantity), 0
   );
-  const collectionValue = activeOwnership.reduce((total, item) => {
-    const savedUnitValue = numberValue(item.value);
-    const card = getCard(item.card_id);
-
-    // Ownership rows may reference a Supabase UUID while the master catalog
-    // uses a separate catalog ID. Check both IDs for the saved market price.
-    const price =
-      getPrice(item.card_id) ||
-      (card ? getPrice(card.card_id) : null);
-    const marketUnitValue = Number(price?.estimated_value);
-    const catalogUnitValue =
-      savedUnitValue > 0
-        ? savedUnitValue
-        : (
-            Number.isFinite(marketUnitValue) &&
-            marketUnitValue > 0
-              ? marketUnitValue
-              : numberValue(getDisplayValue(card))
-          );
-    const totalValue = numberValue(item.total_value);
-    const quantity = numberValue(item.quantity);
-
-    return total + (
-      catalogUnitValue > 0
-        ? catalogUnitValue * quantity
-        : totalValue > 0
-          ? totalValue
-          : 0
-    );
-  }, 0);
+  const collectionValue=activeOwnership.reduce((total,item)=>total+getDisplayValue({card_id:item.card_id})*numberValue(item.quantity),0);
 
   return {
     allOwnership: normalized,
@@ -5894,16 +5872,9 @@ function getCurrentUserOwnershipSummary() {
         card.card_id
       );
 
-    const ownerCount =
-      owners.filter(
-        owner =>
-          numberValue(owner.quantity) > 0
-      ).length;
+    const ownerCount = owners.filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession)).length;
 
-    const quantity =
-      numberValue(
-        ownership?.quantity
-      );
+    const quantity = ownership && ["Collection","For Sale"].includes(ownership.possession) ? numberValue(ownership.quantity) : 0;
 
     return `
       <article
@@ -5964,10 +5935,10 @@ function getCurrentUserOwnershipSummary() {
             </strong>
 
             ${
-              ownership
+              quantity>0
                 ? `
                   <span class="quantity-pill">
-                    Qty: ${quantity}
+                    Owned: ${quantity}
                   </span>
                 `
                 : ""
@@ -6791,7 +6762,9 @@ function getCurrentUserOwnershipSummary() {
     openModal("cardDataModal");
   }
 
+  let cardDetailRequest=0;
   async function openCardDetail(cardOrId) {
+    const request=++cardDetailRequest,userId=String(currentUser?.id||"");
 
     // Card tiles pass the already-resolved catalog object.
     // Other callers may still pass a card ID.
@@ -6817,11 +6790,11 @@ function getCurrentUserOwnershipSummary() {
     
     // Verify ownership directly against Supabase so a stale browser
     // index cannot report a false unowned state.
-    const resolvedOwnershipCardId =
-      await resolveOwnershipCardId(card.card_id);
+    // Browsing does not need to create a bridge. The explicit ownership/pricing paths handle it.
+    const resolvedOwnershipCardId=getSupabaseCard(card.card_id)?.id||null;
 
     let liveOwnership = null;
-    let liveOwners = [];
+    let liveOwners = null;
 
     if (resolvedOwnershipCardId) {
       const ownershipQuery =
@@ -6841,14 +6814,13 @@ function getCurrentUserOwnershipSummary() {
       }
     }
 
-    selectedOwnership =
-      liveOwnership ||
-      getOwnership(card.card_id);
+    if(request!==cardDetailRequest||String(currentUser?.id||"")!==userId||String(selectedCard?.card_id)!==String(card.card_id))return;
+    selectedOwnership = liveOwners!==null ? liveOwnership : getOwnership(card.card_id);
 
     const price =
       getPrice(card.card_id);
 
-    const owners = (liveOwners.length ? liveOwners : getOwnershipsForCard(card.card_id)).filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession));
+    const owners = (liveOwners!==null ? liveOwners : getOwnershipsForCard(card.card_id)).filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession));
 
     const frontImage =
       getOwnedPhoto(selectedOwnership, "front") ||
@@ -11499,6 +11471,7 @@ async function refreshCardPrice(
 
     if (
       selectedCard &&
+      !document.getElementById("cardDetailModal")?.classList.contains("hidden") &&
       (
         String(selectedCard.card_id) === String(cardId) ||
         String(resolveSupabaseCardId(selectedCard.card_id)) === String(resolvedPriceCardId)
