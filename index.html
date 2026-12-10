@@ -2105,8 +2105,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
   <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
   <script src="assets/collector-game.js?v=4"></script>
-  <link rel="stylesheet" href="assets/catalog-explorer.css?v=1" />
-  <script src="assets/catalog-explorer.js?v=1"></script>
+  <link rel="stylesheet" href="assets/catalog-explorer.css?v=2" />
+  <script src="assets/catalog-explorer.js?v=2"></script>
 </head>
 
 <body>
@@ -2738,20 +2738,16 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
             </select>
 
-            <select
-              id="catalogSet"
-              class="field"
-              onchange="renderCatalog()">
-
-              <option value="">
-                All Sets
-              </option>
-
-            </select>
+            <select id="catalogSet" class="field" onchange="renderCatalog()" aria-label="Set"><option value="">All sets</option></select>
+            <select id="catalogBrand" class="field" onchange="renderCatalog()" aria-label="Brand"><option value="">All brands</option></select>
+            <select id="catalogType" class="field" onchange="renderCatalog()" aria-label="Card type"><option value="">All card types</option></select>
+            <select id="catalogOwned" class="field" onchange="renderCatalog()" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option></select>
+            <select id="catalogSort" class="field" onchange="renderCatalog()" aria-label="Sort cards"><option value="name">Name A–Z</option><option value="year">Newest year</option><option value="number">Card number</option><option value="value">Highest cached value</option></select>
 
           </div>
 
 
+          <div class="browse-result-heading"><strong id="catalogResultCount" aria-live="polite">0 cards</strong><button type="button" class="btn" onclick="clearCatalogFilters()">Clear filters</button></div>
           <div
             id="catalogResults"
             class="card-grid">
@@ -5743,11 +5739,10 @@ function getCurrentUserOwnershipSummary() {
       "All Years"
     );
 
-    setSelectOptions(
-      "catalogSet",
-      sets,
-      "All Sets"
-    );
+    const setSelect=document.getElementById("catalogSet");
+    if(setSelect){const previous=setSelect.value;setSelect.replaceChildren(new Option("All sets",""));for(const [key,label] of CatalogExplorer.catalogSetOptions())setSelect.add(new Option(label,key));if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;}
+    setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
+    setSelectOptions("catalogType",uniqueValues(allCards.map(c=>CatalogExplorer.type(c))),"All card types");
 
     setSelectOptions(
       "collectionSport",
@@ -6081,93 +6076,33 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function getCatalogFilteredCards() {
-
-    const search =
-      clean(
-        document.getElementById(
-          "catalogSearch"
-        )?.value
-      ).toLowerCase();
-
-    const sport =
-      clean(
-        document.getElementById(
-          "catalogSport"
-        )?.value
-      );
-
-    const year =
-      clean(
-        document.getElementById(
-          "catalogYear"
-        )?.value
-      );
-
-    const set =
-      clean(
-        document.getElementById(
-          "catalogSet"
-        )?.value
-      );
-
-    return allCards.filter(card => {
-
-      const setName =
-        getSetName(card);
-
-      const searchable = [
-        card.name,
-        card.sport,
-        card.team,
-        card.card_number,
-        card.card_series,
-        card.card_brand,
-        card.parallel,
-        card.year_made,
-        setName,
-        card.barcode
-      ]
-        .map(clean)
-        .join(" ")
-        .toLowerCase();
-
-      if (
-        search &&
-        !searchable.includes(search)
-      ) {
-        return false;
-      }
-
-      if (
-        sport &&
-        clean(card.sport) !== sport
-      ) {
-        return false;
-      }
-
-      if (
-        year &&
-        String(card.year_made) !==
-        String(year)
-      ) {
-        return false;
-      }
-
-      if (
-        set &&
-        setName !== set
-      ) {
-        return false;
-      }
-
-      return true;
+    const value=id=>clean(document.getElementById(id)?.value);
+    const q=value("catalogSearch"),sport=value("catalogSport"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
+    const cards=allCards.filter(card=>{
+      if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
+      if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&CatalogExplorer.type(card)!==kind)return false;
+      if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
+      return CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
     });
+    const priceCache=new Map(),price=c=>{if(!priceCache.has(c.card_id))priceCache.set(c.card_id,getDisplayValue(c));return priceCache.get(c.card_id);};
+    const byName=(a,b)=>clean(a.name).localeCompare(clean(b.name));
+    if(sort==="year")cards.sort((a,b)=>Number(b.year_made||0)-Number(a.year_made||0)||byName(a,b));
+    else if(sort==="number")cards.sort((a,b)=>clean(a.card_number).localeCompare(clean(b.card_number),undefined,{numeric:true})||byName(a,b));
+    else if(sort==="value")cards.sort((a,b)=>price(b)-price(a)||byName(a,b));
+    return cards;
+  }
+  function clearCatalogFilters(){
+    for(const id of ["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"]){const el=document.getElementById(id);if(el)el.value="";}
+    const sort=document.getElementById("catalogSort");if(sort)sort.value="name";
+    catalogDisplayLimit=100;renderCatalog();
   }
 
-
   let catalogDisplayLimit = 100;
+  let catalogFilterSignature="";
 
   function renderCatalog() {
+    const signature=JSON.stringify(["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned","catalogSort"].map(id=>document.getElementById(id)?.value||""));
+    if(signature!==catalogFilterSignature){catalogFilterSignature=signature;catalogDisplayLimit=100;}
 
     const cards =
       getCatalogFilteredCards();
@@ -6179,7 +6114,7 @@ function getCurrentUserOwnershipSummary() {
 
     if (count) {
       count.textContent =
-        cards.length.toLocaleString();
+        cards.length.toLocaleString() + (cards.length===1?" card":" cards");
     }
 
     const container =
@@ -6216,10 +6151,10 @@ function getCurrentUserOwnershipSummary() {
 
     if (visibleCards.length < cards.length) {
       container.innerHTML += `
-        <div style="text-align:center; padding:20px;">
+        <div style="text-align:center; padding:20px;grid-column:1/-1;">
           <button
             type="button"
-            class="primary-btn"
+            class="btn btn-primary"
             onclick="loadMoreCatalogCards()"
           >
             Load More Cards
@@ -7423,10 +7358,11 @@ function getCurrentUserOwnershipSummary() {
           .join(" ")
           .toLowerCase();
 
-        return text.includes(search);
+        return CatalogExplorer.matches(search,text);
       });
 
     showScreen("catalog");
+    clearCatalogFilters();
 
     const catalogSearch =
       document.getElementById(
@@ -10194,7 +10130,7 @@ async function saveOwnershipRecord(
     allOwnership.push(localRow);
   }
 
-  CatalogExplorer.invalidate();
+  CatalogExplorer.invalidateOwnership();
   await CollectorGame.refresh({force:true,notify:true});
   return localRow;
 }
