@@ -1,0 +1,196 @@
+-- Collector competition v1. Run after reviewing 007-009 and existing catalog trust.
+-- Legacy client-written profile XP remains untouched; competitive XP comes only from this ledger.
+-- Prevent a collector from granting themselves admin privileges or modifying legacy scores.
+revoke update on public.profiles from public, anon, authenticated;
+revoke update (role,xp,level) on public.profiles from public, anon, authenticated;
+grant update (username,display_name,bio,avatar_path) on public.profiles to authenticated;
+
+-- The previous browser insert policy would allow counterfeit verified cards.
+drop policy if exists "Authenticated users can create catalog cards" on public.cards;
+drop policy if exists "Authenticated users can update catalog cards" on public.cards;
+
+create table if not exists public.collector_card_rewards (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  card_id uuid not null references public.cards(id) on delete cascade,
+  xp integer not null check (xp between 10 and 120),
+  earned_at timestamptz not null default now(),
+  primary key (user_id,card_id)
+);
+alter table public.collector_card_rewards enable row level security;
+revoke all on public.collector_card_rewards from public, anon, authenticated;
+create index if not exists collector_card_rewards_period_idx on public.collector_card_rewards(earned_at,user_id);
+create index if not exists collector_card_rewards_card_idx on public.collector_card_rewards(card_id);
+
+-- Use verified catalog facts only. Highest rarity tier wins; no stacking inflated flags.
+create or replace function public.collector_card_xp(c public.cards)
+returns integer language sql immutable set search_path=public as $$
+  select case when not c.verified then 0 else greatest(
+    10,
+    case when c.rookie or c.insert_card then 15 else 0 end,
+    case when coalesce(trim(lower(c.parallel)),'') not in ('','base','base card','regular','standard','unknown','uncertain','unconfirmed') then 20 else 0 end,
+    case when c.patch or c.relic then 30 else 0 end,
+    case when c.short_print or c.variation then 35 else 0 end,
+    case when c.autographed then 40 else 0 end,
+    case when c.print_run=1 then 120
+         when c.print_run between 2 and 10 then 90
+         when c.print_run between 11 and 25 then 70
+         when c.print_run between 26 and 99 then 50
+         when c.print_run between 100 and 199 then 35
+         when c.print_run between 200 and 999 then 25
+         when c.print_run>999 or c.numbered then 20 else 0 end
+  ) end;
+$$;
+
+create or replace function public.collector_milestone_xp(n bigint)
+returns bigint language sql immutable set search_path=public as $$
+  select (case when n>=1 then 25 else 0 end
+        + case when n>=10 then 50 else 0 end
+        + case when n>=50 then 150 else 0 end
+        + case when n>=100 then 300 else 0 end
+        + case when n>=250 then 750 else 0 end
+        + case when n>=500 then 1500 else 0 end
+        + case when n>=1000 then 3000 else 0 end)::bigint;
+$$;
+
+-- Once per unique card per collector. Removing, selling, re-adding, increasing quantity,
+-- changing grade, opening a profile, or refreshing its price cannot re-award XP.
+create or replace function public.collector_reward_ownership()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  if new.quantity>0 and new.possession in ('Collection','For Sale') then
+    insert into public.collector_card_rewards(user_id,card_id,xp)
+    select new.user_id,c.id,public.collector_card_xp(c)
+    from public.cards c where c.id=new.card_id and c.verified
+    on conflict(user_id,card_id) do nothing;
+  end if;
+  return new;
+end $$;
+revoke all on function public.collector_reward_ownership() from public, anon, authenticated;
+drop trigger if exists collector_reward_ownership_trigger on public.card_ownership;
+create trigger collector_reward_ownership_trigger after insert or update of quantity,possession,card_id,user_id
+on public.card_ownership for each row execute function public.collector_reward_ownership();
+
+-- Review can release pending rewards or correct inflated catalog rarity.
+-- Ownership must be active at the time an unverified card is approved.
+create or replace function public.collector_reward_review()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  if not new.verified then
+    delete from public.collector_card_rewards where card_id=new.id;
+  else
+    update public.collector_card_rewards set xp=public.collector_card_xp(new) where card_id=new.id;
+    insert into public.collector_card_rewards(user_id,card_id,xp)
+    select o.user_id,new.id,public.collector_card_xp(new)
+    from public.card_ownership o
+    where o.card_id=new.id and o.quantity>0 and o.possession in ('Collection','For Sale')
+    on conflict(user_id,card_id) do nothing;
+  end if;
+  return new;
+end $$;
+revoke all on function public.collector_reward_review() from public, anon, authenticated;
+drop trigger if exists collector_reward_review_trigger on public.cards;
+create trigger collector_reward_review_trigger after update of verified,parallel,rookie,insert_card,patch,relic,short_print,variation,autographed,print_run,numbered
+on public.cards for each row execute function public.collector_reward_review();
+
+-- Backfill currently owned verified cards once. This does not trust historical client-written XP.
+insert into public.collector_card_rewards(user_id,card_id,xp)
+select o.user_id,c.id,public.collector_card_xp(c)
+from public.card_ownership o join public.cards c on c.id=o.card_id
+where c.verified and o.quantity>0 and o.possession in ('Collection','For Sale')
+on conflict(user_id,card_id) do nothing;
+
+create or replace function public.collector_game_state()
+returns jsonb language sql stable security definer set search_path=public as $$
+  with earned as (
+    select count(*) as n,coalesce(sum(xp),0) as base_xp,count(*) filter(where xp>=40) as rare_count
+    from public.collector_card_rewards where user_id=auth.uid()
+  ), active as (
+    select count(*) as n,count(*) filter(where not c.verified) as pending
+    from public.card_ownership o join public.cards c on c.id=o.card_id
+    where o.user_id=auth.uid() and o.quantity>0 and o.possession in ('Collection','For Sale')
+  )
+  select jsonb_build_object('xp',earned.base_xp+public.collector_milestone_xp(earned.n),
+    'earned_count',earned.n,'milestone_xp',public.collector_milestone_xp(earned.n),
+    'rare_count',earned.rare_count,'active_count',active.n,'pending_count',active.pending,
+    'recent',coalesce((select jsonb_agg(to_jsonb(r) order by r.earned_at desc) from (
+      select c.name,c.year_made,c.card_number,c.parallel,l.xp,l.earned_at
+      from public.collector_card_rewards l join public.cards c on c.id=l.card_id
+      where l.user_id=auth.uid() order by l.earned_at desc,l.card_id limit 8
+    ) r),'[]'::jsonb))
+  from earned cross join active where auth.uid() is not null;
+$$;
+revoke all on function public.collector_game_state() from public, anon;
+grant execute on function public.collector_game_state() to authenticated;
+
+-- Only public ranking fields leave the database. No purchase prices, notes, or private details.
+-- XP windows are UTC; current collection boards exclude sold/traded/zero-quantity rows.
+-- Popularity counts distinct collectors, not quantities.
+create or replace function public.collector_game_leaderboard(
+  p_mode text default 'xp', p_subject text default '', p_period text default 'all'
+) returns jsonb language plpgsql stable security definer set search_path=public as $$
+declare cutoff timestamptz;
+declare output jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sign in required' using errcode='42501'; end if;
+  if p_mode not in ('xp','collection','copies','cards','players','card_collectors','player_collectors') then
+    raise exception 'Invalid leaderboard';
+  end if;
+  if p_period not in ('all','week','month') then raise exception 'Invalid period'; end if;
+  cutoff := case p_period
+    when 'week' then date_trunc('week',now() at time zone 'UTC') at time zone 'UTC'
+    when 'month' then date_trunc('month',now() at time zone 'UTC') at time zone 'UTC'
+    else '-infinity'::timestamptz end;
+
+  with active as (
+    select o.user_id,o.card_id,o.quantity,c.name,c.year_made,c.card_number,c.card_series,c.parallel,c.verified,
+      coalesce(nullif(trim(p.name),''),c.name) as player_name,
+      coalesce(c.sport_id::text,'unknown')||':'||lower(trim(coalesce(nullif(trim(p.name),''),c.name))) as player_key,
+      coalesce(s.name,'Unknown sport') as sport
+    from public.card_ownership o join public.cards c on c.id=o.card_id
+    left join public.players p on p.id=c.player_id
+    left join public.sports s on s.id=c.sport_id
+    where o.quantity>0 and o.possession in ('Collection','For Sale')
+  ), xp_scores as (
+    select user_id,
+      coalesce(sum(xp) filter(where earned_at>=cutoff),0)+public.collector_milestone_xp(count(*))-
+        public.collector_milestone_xp(count(*) filter(where earned_at<cutoff)) as score,
+      count(*) filter(where earned_at>=cutoff) as n
+    from public.collector_card_rewards where p_mode='xp' group by user_id
+  ), user_scores as (
+    select user_id,score,n||' rewarded cards' as detail from xp_scores where score>0
+    union all
+    select user_id,case when p_mode='collection' then count(*) else sum(quantity) end,
+      count(*)||' unique cards' from active where p_mode in ('collection','copies') group by user_id
+    union all
+    select user_id,sum(quantity),count(*)||' card entries'
+      from active where p_mode='card_collectors' and card_id::text=p_subject group by user_id
+    union all
+    select user_id,count(*),sum(quantity)||' copies'
+      from active where p_mode='player_collectors' and player_key=p_subject group by user_id
+  ), results as (
+    select u.user_id::text as key,coalesce(nullif(pr.display_name,''),pr.username,'Collector') as label,
+      u.detail,u.score,u.user_id=auth.uid() as is_me
+    from user_scores u join public.profiles pr on pr.id=u.user_id
+    union all
+    select a.card_id::text,a.name,concat_ws(' · ',a.year_made,a.card_series,
+        case when a.card_number is not null then '#'||a.card_number end,nullif(a.parallel,''),
+        case when a.verified then 'Verified' else 'Unverified catalog entry' end),
+      count(distinct a.user_id),false
+      from active a where p_mode='cards'
+      group by a.card_id,a.name,a.year_made,a.card_series,a.card_number,a.parallel,a.verified
+    union all
+    select a.player_key,min(a.player_name),min(a.sport)||' · '||count(distinct a.card_id)||' collected variants',
+      count(distinct a.user_id),false
+      from active a where p_mode='players'
+      group by a.player_key
+  ), ranked as (
+    select *,dense_rank() over(order by score desc) as rank,
+      row_number() over(order by score desc,label,key) as row_no from results
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('key',key,'label',label,'detail',detail,'score',score,
+      'is_me',is_me,'rank',rank) order by row_no),'[]'::jsonb)
+  into output from ranked where row_no<=100 or is_me;
+  return output;
+end $$;
+revoke all on function public.collector_game_leaderboard(text,text,text) from public, anon;
+grant execute on function public.collector_game_leaderboard(text,text,text) to authenticated;
