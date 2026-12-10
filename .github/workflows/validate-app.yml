@@ -44,6 +44,8 @@ jobs:
           deno check supabase/functions/identify-card/index.ts
           deno check supabase/functions/create-identified-card/index.ts
           deno check supabase/functions/refresh-card-price/index.ts
+      - name: Test trusted master catalog matching
+        run: deno test supabase/functions/create-identified-card/trusted-sheet_test.ts
 
   validate-collector-database:
     runs-on: ubuntu-latest
