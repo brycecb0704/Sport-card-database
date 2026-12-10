@@ -12,10 +12,11 @@ drop policy if exists "Authenticated users can update catalog cards" on public.c
 -- The bridge may set this only after an exact server-side lookup against the
 -- fixed master sheet. It is separate from an administrator's verified emblem.
 alter table public.cards add column if not exists game_catalog_trusted boolean not null default false;
+alter table public.cards add column if not exists game_catalog_blocked boolean not null default false;
 
 create or replace function public.collector_card_eligible(c public.cards)
 returns boolean language sql immutable set search_path=public as $
-  select c.verified or c.game_catalog_trusted;
+  select (c.verified or c.game_catalog_trusted) and not c.game_catalog_blocked;
 $;
 
 create table if not exists public.collector_card_rewards (
@@ -125,7 +126,7 @@ begin
 end $$;
 revoke all on function public.collector_reward_review() from public, anon, authenticated;
 drop trigger if exists collector_reward_review_trigger on public.cards;
-create trigger collector_reward_review_trigger after update of verified,game_catalog_trusted,parallel,rookie,insert_card,patch,relic,short_print,variation,autographed,print_run,numbered
+create trigger collector_reward_review_trigger after update of verified,game_catalog_trusted,game_catalog_blocked,parallel,rookie,insert_card,patch,relic,short_print,variation,autographed,print_run,numbered
 on public.cards for each row execute function public.collector_reward_review();
 
 -- Backfill currently owned eligible cards once. This does not trust historical client-written XP.
@@ -143,7 +144,8 @@ returns jsonb language sql stable security definer set search_path=public as $$
       count(*) filter(where xp>=40 and earned_at>=date_trunc('week',now() at time zone 'UTC') at time zone 'UTC') as weekly_rare_count
     from public.collector_card_rewards where user_id=auth.uid()
   ), active as (
-    select count(*) as n,count(*) filter(where not public.collector_card_eligible(c)) as pending
+    select count(*) as n,count(*) filter(where not public.collector_card_eligible(c) and not c.game_catalog_blocked) as pending,
+      count(*) filter(where c.game_catalog_blocked) as blocked
     from public.card_ownership o join public.cards c on c.id=o.card_id
     where o.user_id=auth.uid() and o.quantity>0 and o.possession in ('Collection','For Sale')
   ), weekly as (
@@ -156,7 +158,7 @@ returns jsonb language sql stable security definer set search_path=public as $$
     'weekly_count',earned.weekly_count,'weekly_rare_count',earned.weekly_rare_count,
     'week_ends_at',(date_trunc('week',now() at time zone 'UTC')+interval '7 days') at time zone 'UTC',
     'earned_count',earned.n,'milestone_xp',public.collector_milestone_xp(earned.n),
-    'rare_count',earned.rare_count,'active_count',active.n,'pending_count',active.pending,
+    'rare_count',earned.rare_count,'active_count',active.n,'pending_count',active.pending,'blocked_count',active.blocked,
     'recent',coalesce((select jsonb_agg(to_jsonb(r) order by r.earned_at desc) from (
       select c.name,c.year_made,c.card_number,c.parallel,l.xp,l.earned_at
       from public.collector_card_rewards l join public.cards c on c.id=l.card_id
@@ -196,7 +198,7 @@ begin
     from public.card_ownership o join public.cards c on c.id=o.card_id
     left join public.players p on p.id=c.player_id
     left join public.sports s on s.id=c.sport_id
-    where o.quantity>0 and o.possession in ('Collection','For Sale')
+    where o.quantity>0 and o.possession in ('Collection','For Sale') and public.collector_card_eligible(c)
   ), xp_scores as (
     select user_id,
       coalesce(sum(xp) filter(where earned_at>=cutoff),0)+public.collector_milestone_xp(count(*))-
@@ -251,3 +253,47 @@ begin
 end $$;
 revoke all on function public.collector_game_leaderboard(text,text,text,text) from public, anon;
 grant execute on function public.collector_game_leaderboard(text,text,text,text) to authenticated;
+
+-- Existing master-catalog entries are not new submissions. Failed lookups
+-- and genuinely new AI cards still enter the moderation queue.
+create or replace function public.queue_new_catalog_card_review()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+ if new.created_by is not null and not public.collector_card_eligible(new) then
+  insert into public.support_requests(user_id,card_id,category,subject,details)
+  values(new.created_by,new.id,'new_card_review','Review newly added card',
+    'New catalog card: '||coalesce(new.name,'Unknown')||' #'||coalesce(new.card_number,'')||
+    '. Review identity, set, variant, rarity, image and price.');
+ end if;
+ return new;
+end $$;
+
+-- Explicit review of rarity facts before unlocking competitive XP.
+-- Blocking a card revokes rewards and stops the automatic master-sheet sync
+-- from re-enabling a rejected record until an administrator approves it.
+create or replace function public.admin_review_card_rarity(
+ p_card_id uuid,p_approve boolean,p_parallel text,p_print_run integer,p_numbered boolean,
+ p_rookie boolean,p_insert_card boolean,p_patch boolean,p_relic boolean,
+ p_autographed boolean,p_short_print boolean,p_variation boolean
+) returns void language plpgsql security definer set search_path=public as $$
+begin
+ if not public.is_catalog_admin() then raise exception 'Admin access required' using errcode='42501';end if;
+ if p_approve is null or p_numbered is null or p_rookie is null or p_insert_card is null or
+    p_patch is null or p_relic is null or p_autographed is null or p_short_print is null or p_variation is null then
+   raise exception 'Review requires explicit rarity facts';
+ end if;
+ if p_print_run is not null and p_print_run<1 then raise exception 'Invalid print run';end if;
+ if length(coalesce(p_parallel,''))>80 then raise exception 'Invalid parallel';end if;
+ if p_approve and lower(coalesce(p_parallel,''))~'(^|[^a-z])(unknown|uncertain|unconfirmed|ambiguous)([^a-z]|$)' then
+   raise exception 'Resolve the parallel before approving';
+ end if;
+ update public.cards set verified=p_approve,game_catalog_blocked=not p_approve,
+   game_catalog_trusted=case when p_approve then game_catalog_trusted else false end,
+   parallel=nullif(trim(p_parallel),''),print_run=p_print_run,numbered=p_numbered or p_print_run is not null,
+   rookie=p_rookie,insert_card=p_insert_card,patch=p_patch,relic=p_relic,
+   autographed=p_autographed,short_print=p_short_print,variation=p_variation
+ where id=p_card_id;
+ if not found then raise exception 'Card not found';end if;
+end $$;
+revoke all on function public.admin_review_card_rarity(uuid,boolean,text,integer,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean) from public,anon;
+grant execute on function public.admin_review_card_rarity(uuid,boolean,text,integer,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean) to authenticated;
