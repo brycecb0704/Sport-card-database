@@ -180,14 +180,14 @@
   }
   let syncCursor=null,syncRunning=false;
   async function syncMaster(){
-    if(syncRunning||currentProfile?.role!=="admin")return;
+    if(syncRunning||!AdminMode.isActive())return;
     const status=document.getElementById("collectorSyncStatus"),button=document.getElementById("collectorSyncButton");
     if(!status||!button)return;
     const userId=String(currentUser?.id||"");syncRunning=true;button.disabled=true;
     let processed=0,trusted=0,skipped=0,failed=0;
     try{
       for(let page=0;page<20;page++){
-        if(String(currentUser?.id||"")!==userId||currentProfile?.role!=="admin")throw new Error("Session changed");
+        if(String(currentUser?.id||"")!==userId||!AdminMode.isActive())throw new Error("Session changed");
         const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{mode:"sync-game-catalog",cursor:syncCursor}});
         if(error||!data?.success){
           let message=data?.error||error?.message||"Sync unavailable";
