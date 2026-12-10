@@ -2103,6 +2103,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 </style>
   <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
+  <link rel="stylesheet" href="assets/collector-game.css?v=1" />
+  <script src="assets/collector-game.js?v=1"></script>
 </head>
 
 <body>
@@ -2552,6 +2554,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
           </div>
 
+
+          <section id="collectorHomeProgress" aria-label="Collector level and progress" aria-live="polite"><div class="game-empty">Loading collector progress…</div></section>
 
           <div
             id="homeSearchResults"
@@ -3576,7 +3580,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           <div class="account-stat-card"><span>Cards</span><strong id="accountCardCount">0</strong></div>
           <div class="account-stat-card"><span>Copies</span><strong id="accountQuantityCount">0</strong></div>
           <div class="account-stat-card"><span>Collection Value</span><strong id="accountXP">$0</strong></div>
-          <div class="account-stat-card"><span>Level</span><strong id="accountLevel">1</strong></div>
+          <div class="account-stat-card"><span>Level</span><strong id="accountLevel">—</strong></div>
+          <div class="account-stat-card"><span>Collector XP</span><strong id="accountGameXP">—</strong></div>
         </div>
 
         <div class="account-section">
@@ -4168,6 +4173,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
     currentUser = null;
     currentProfile = null;
+    CollectorGame.reset();
 
     allCards = [];
     allSets = [];
@@ -5483,7 +5489,7 @@ function getCurrentUserOwnershipSummary() {
 
     if (accountLevel) {
       accountLevel.textContent =
-        numberValue(currentProfile?.level) || 1;
+        CollectorGame.levelFor(currentUser?.id);
     }
 
     const adminNav =
@@ -5894,6 +5900,8 @@ function getCurrentUserOwnershipSummary() {
           ? money(price.estimated_value)
           : "No reliable value";
 
+    const rewardCard = getSupabaseCard(card.card_id);
+    const rewardXP = CollectorGame.rarityXP(rewardCard);
     const owners =
       getOwnershipsForCard(
         card.card_id
@@ -5947,6 +5955,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="card-tile-badges">
             ${(card.verified || getSupabaseCard(card.card_id)?.verified) ? '<span class="collector-verified-badge" title="Reviewed by an administrator">✓ Verified</span>' : ""}
             ${cardBadges(card)}
+            ${rewardXP ? `<span class="game-card-reward" title="First verified ownership reward">${rewardXP} XP</span>` : ""}
           </div>
 
         </div>
@@ -5993,6 +6002,7 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderHome() {
+    void CollectorGame.refresh({force:true});
 
     const cardsCount =
       document.getElementById(
@@ -6826,74 +6836,8 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderLeaderboard() {
-
-    const container =
-      document.getElementById(
-        "leaderboardResults"
-      );
-
-    if (!container) {
-      return;
-    }
-
-    const profiles =
-      [...allProfiles]
-        .sort(
-          (a, b) =>
-            numberValue(b.xp) -
-            numberValue(a.xp)
-        );
-
-    container.innerHTML =
-      profiles.length
-        ? profiles
-            .map(
-              (profile, index) => `
-                <div class="leaderboard-row">
-
-                  <div class="leaderboard-rank">
-                    #${index + 1}
-                  </div>
-
-                  <div class="leaderboard-avatar">
-                    ${initials(
-                      profile.display_name ||
-                      profile.username
-                    )}
-                  </div>
-
-                  <div class="leaderboard-user">
-
-                    <strong>
-                      ${escapeHtml(
-                        profile.display_name ||
-                        profile.username ||
-                        "User"
-                      )}
-                    </strong>
-
-                    <span>
-                      Level
-                      ${numberValue(profile.level) || 1}
-                    </span>
-
-                  </div>
-
-                  <div class="leaderboard-xp">
-                    ${numberValue(profile.xp).toLocaleString()} XP
-                  </div>
-
-                </div>
-              `
-            )
-            .join("")
-        : `
-            <div class="empty-state">
-              No leaderboard data yet.
-            </div>
-          `;
+    CollectorGame.renderLeaderboard();
   }
-
 
   // ============================================================
   // ADMIN
@@ -7340,6 +7284,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="detail-section">
 
             <h3>Community Ownership</h3>
+            ${resolvedOwnershipCardId ? `<button type="button" class="btn game-link" id="cardCollectorsRankButton">View card collectors ranking →</button>` : ""}
 
             ${
               owners.length
@@ -7592,6 +7537,8 @@ function getCurrentUserOwnershipSummary() {
       </div>
     `;
 
+    const rankButton = document.getElementById("cardCollectorsRankButton");
+    if(rankButton) rankButton.onclick = () => CollectorGame.openCardBoard(resolvedOwnershipCardId,card.name);
     openModal("cardDetailModal");
 
     // Automatically start a price lookup when a signed-in user opens a card
@@ -8030,6 +7977,7 @@ function getCurrentUserOwnershipSummary() {
   function openAccountModal() {
 
     updateUserInterface();
+    void CollectorGame.refresh();
 
     openModal(
       "accountModal"
@@ -10436,6 +10384,7 @@ async function saveOwnershipRecord(
     allOwnership.push(localRow);
   }
 
+  await CollectorGame.refresh({force:true,notify:true});
   return localRow;
 }
 
@@ -10809,9 +10758,7 @@ async function saveCardFromForm(event) {
     // XP
     // --------------------------------------------------------
 
-    if (createdNewCatalogCard || usingMasterCatalogCard) {
-      await awardXP(25);
-    }
+    // XP is earned by the database ownership trigger, never client-written.
 
     // --------------------------------------------------------
     // REFRESH DATA
@@ -11571,67 +11518,7 @@ async function saveAccountProfile(
 // XP / LEVEL
 // ============================================================
 
-async function awardXP(amount) {
-  if (
-    !currentUser ||
-    !currentProfile ||
-    !amount
-  ) {
-    return;
-  }
-
-  const currentXP =
-    Number(
-      currentProfile.xp || 0
-    );
-
-  const newXP =
-    currentXP +
-    Number(amount);
-
-  const newLevel =
-    Math.floor(
-      newXP / 100
-    ) + 1;
-
-  const result =
-    await supabaseClient
-      .from("profiles")
-      .update({
-        xp: newXP,
-        level: newLevel
-      })
-      .eq(
-        "id",
-        currentUser.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (result.error) {
-    console.warn(
-      "Could not award XP:",
-      result.error
-    );
-    return;
-  }
-
-  currentProfile =
-    result.data;
-
-  const index =
-    allProfiles.findIndex(
-      profile =>
-        profile.id ===
-        currentUser.id
-    );
-
-  if (index >= 0) {
-    allProfiles[index] =
-      result.data;
-  }
-}
-
+// Competitive XP is calculated exclusively by collector_game_state and the database reward ledger.
 
 // ============================================================
 // BARCODE GENERATION
@@ -12473,13 +12360,13 @@ function populateAccountModal() {
   );
 
   setTextIfExists(
-    currentProfile.xp || 0,
-    "accountXP",
+    CollectorGame.xpFor(currentUser?.id),
+    "accountGameXP",
     "profileXP"
   );
 
   setTextIfExists(
-    currentProfile.level || 1,
+    CollectorGame.levelFor(currentUser?.id),
     "accountLevel",
     "profileLevel"
   );
