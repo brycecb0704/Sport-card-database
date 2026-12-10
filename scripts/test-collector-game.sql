@@ -1,0 +1,104 @@
+-- Isolated PostgreSQL fixture matching the production fields used by the migration.
+\set ON_ERROR_STOP on
+begin;
+create role anon;
+create role authenticated;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create table public.profiles(id uuid primary key, username text, display_name text, bio text, avatar_path text, role text default 'user', xp integer default 0, level integer default 1);
+create table public.sports(id uuid primary key,name text);
+create table public.players(id uuid primary key,name text);
+create table public.cards(
+ id uuid primary key,name text not null,year_made integer,card_number text,card_series text,
+ sport_id uuid,player_id uuid,verified boolean not null default false,parallel text,
+ rookie boolean not null default false,insert_card boolean not null default false,
+ patch boolean not null default false,relic boolean not null default false,short_print boolean not null default false,
+ variation boolean not null default false,autographed boolean not null default false,
+ print_run integer,numbered boolean not null default false
+);
+create table public.card_ownership(user_id uuid references public.profiles(id),card_id uuid references public.cards(id),
+ quantity integer not null default 1,possession text not null default 'Collection',primary key(user_id,card_id));
+grant update,select on public.profiles to authenticated;
+insert into public.profiles(id,username,xp,level) values
+('00000000-0000-0000-0000-000000000001','Alpha',999999,999),
+('00000000-0000-0000-0000-000000000002','Beta',0,1);
+insert into public.sports values ('10000000-0000-0000-0000-000000000001','Baseball');
+insert into public.cards(id,name,year_made,card_number,card_series,sport_id,verified,print_run) values
+('20000000-0000-0000-0000-000000000001','Player A',2026,'1','Series 1','10000000-0000-0000-0000-000000000001',true,null),
+('20000000-0000-0000-0000-000000000002','Player A',2026,'1','Series 1','10000000-0000-0000-0000-000000000001',true,25),
+('20000000-0000-0000-0000-000000000003','Player B',2026,'2','Series 1','10000000-0000-0000-0000-000000000001',false,1),
+('20000000-0000-0000-0000-000000000004','Player B',2026,'3','Series 1','10000000-0000-0000-0000-000000000001',true,1);
+insert into public.card_ownership values
+('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',2,'Collection'),
+('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000003',1,'Collection'),
+('00000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001',1,'For Sale'),
+('00000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000004',9,'Sold');
+
+\ir ../supabase/migrations/010_collector_game.sql
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',true);
+do $$
+declare st jsonb; b jsonb;
+begin
+ st:=public.collector_game_state();
+ if (st->>'xp')::integer<>35 or (st->>'pending_count')::integer<>1 then raise exception 'Backfill or pending reward mismatch: %',st;end if;
+ if (select count(*) from public.collector_card_rewards)<>2 then raise exception 'Backfill must exclude sold and unverified';end if;
+ if has_table_privilege('authenticated','public.collector_card_rewards','INSERT') or has_table_privilege('authenticated','public.collector_card_rewards','UPDATE') then raise exception 'Client can write reward ledger';end if;
+ if has_column_privilege('authenticated','public.profiles','xp','UPDATE') or has_column_privilege('authenticated','public.profiles','role','UPDATE') or has_column_privilege('authenticated','public.profiles','level','UPDATE') then raise exception 'Client can edit XP/role/level';end if;
+ if not has_column_privilege('authenticated','public.profiles','display_name','UPDATE') then raise exception 'Profile edit broken';end if;
+ if has_function_privilege('anon','public.collector_game_leaderboard(text,text,text)','EXECUTE') then raise exception 'Anonymous ranking access';end if;
+ b:=public.collector_game_leaderboard('cards','','all');
+ if b->0->>'key'<>'20000000-0000-0000-0000-000000000001' or (b->0->>'score')::int<>2 then raise exception 'Popularity must count distinct active collectors: %',b;end if;
+end $$;
+update public.card_ownership set quantity=100 where user_id='00000000-0000-0000-0000-000000000001' and card_id='20000000-0000-0000-0000-000000000001';
+delete from public.card_ownership where user_id='00000000-0000-0000-0000-000000000001' and card_id='20000000-0000-0000-0000-000000000001';
+insert into public.card_ownership values ('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',1,'Collection');
+insert into public.card_ownership values ('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002',1,'Collection');
+do $$
+declare st jsonb; b jsonb;
+begin
+ st:=public.collector_game_state();
+ if (st->>'xp')::int<>105 or (st->>'earned_count')::int<>2 then raise exception 'Repeat add/rarity mismatch: %',st;end if;
+ b:=public.collector_game_leaderboard('player_collectors','10000000-0000-0000-0000-000000000001:player a','all');
+ if b->0->>'label'<>'Alpha' or (b->0->>'score')::int<>2 then raise exception 'Player rank mismatch: %',b;end if;
+ b:=public.collector_game_leaderboard('card_collectors','20000000-0000-0000-0000-000000000001','all');
+ if (b->0->>'rank')::int<>1 or (b->1->>'rank')::int<>1 then raise exception 'Tied rankings mismatch: %',b;end if;
+end $$;
+update public.cards set verified=true where id='20000000-0000-0000-0000-000000000003';
+do $$
+declare st jsonb; b jsonb;
+begin
+ st:=public.collector_game_state();
+ if (st->>'xp')::int<>225 or (st->>'pending_count')::int<>0 then raise exception 'Review reward mismatch: %',st;end if;
+ b:=public.collector_game_leaderboard('xp','','week');
+ if (b->0->>'score')::int<>225 or b->0->>'label'<>'Alpha' then raise exception 'Weekly reward mismatch: %',b;end if;
+ b:=public.collector_game_leaderboard('players','','all');
+ if b->0->>'label'<>'Player A' or (b->0->>'score')::int<>2 then raise exception 'Popular player mismatch: %',b;end if;
+end $$;
+update public.cards set print_run=99 where id='20000000-0000-0000-0000-000000000003';
+do $$ begin
+ if (public.collector_game_state()->>'xp')::int<>155 then raise exception 'Catalog correction must revise rarity reward';end if;
+end $$;
+update public.cards set verified=false where id='20000000-0000-0000-0000-000000000003';
+do $$ begin
+ if (public.collector_game_state()->>'xp')::int<>105 then raise exception 'Revoked verification must remove reward';end if;
+end $$;
+update public.collector_card_rewards set earned_at=now()-interval '400 days'
+where user_id='00000000-0000-0000-0000-000000000001' and card_id='20000000-0000-0000-0000-000000000001';
+do $$
+declare b jsonb;
+begin
+ b:=public.collector_game_leaderboard('xp','','week');
+ if (b->0->>'score')::int<>70 then raise exception 'Period scoring or duplicate milestone mismatch: %',b;end if;
+end $$;
+set local role authenticated;
+do $$ begin
+ if (public.collector_game_state()->>'xp')::int<>105 then raise exception 'Authenticated game state unavailable';end if;
+ begin
+   update public.profiles set xp=1000000 where id='00000000-0000-0000-0000-000000000001';
+   raise exception 'Unauthorized update succeeded';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+rollback;
+\echo Collector database tests passed.
