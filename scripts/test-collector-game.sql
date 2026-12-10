@@ -6,6 +6,7 @@ create role authenticated;
 create schema auth;
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 create table public.profiles(id uuid primary key, username text, display_name text, bio text, avatar_path text, role text default 'user', xp integer default 0, level integer default 1);
+create function public.is_catalog_admin() returns boolean language sql stable security definer set search_path=public as $$select exists(select 1 from public.profiles where id=auth.uid() and role='admin')$$;
 create table public.sports(id uuid primary key,name text);
 create table public.players(id uuid primary key,name text);
 create table public.cards(
@@ -86,6 +87,27 @@ update public.cards set verified=false where id='20000000-0000-0000-0000-0000000
 do $$ begin
  if (public.collector_game_state()->>'xp')::int<>120 then raise exception 'Revoked verification must remove reward';end if;
 end $$;
+-- Master catalog confirmation also qualifies, but exclusion overrides it.
+update public.cards set game_catalog_trusted=true where id='20000000-0000-0000-0000-000000000003';
+do $$ begin
+ if (public.collector_game_state()->>'xp')::int<>190 then raise exception 'Trusted catalog reward mismatch';end if;
+end $$;
+update public.cards set game_catalog_blocked=true where id='20000000-0000-0000-0000-000000000003';
+do $$ begin
+ if (public.collector_game_state()->>'xp')::int<>120 or (public.collector_game_state()->>'blocked_count')::int<>1 then raise exception 'Exclusion must revoke rewards';end if;
+ if jsonb_array_length(public.collector_game_leaderboard('players','','all','Player B'))<>0 then raise exception 'Excluded card still affects rankings';end if;
+ begin
+   perform public.admin_review_card_rarity('20000000-0000-0000-0000-000000000003',true,'Gold',99,true,false,false,false,false,false,false,false);
+   raise exception 'Non-admin rarity approval succeeded';
+ exception when insufficient_privilege then null;end;
+end $$;
+update public.profiles set role='admin' where id='00000000-0000-0000-0000-000000000001';
+select public.admin_review_card_rarity('20000000-0000-0000-0000-000000000003',true,'Gold',99,true,false,false,false,false,false,false,false);
+do $$ begin
+ if (public.collector_game_state()->>'xp')::int<>190 then raise exception 'Admin reapproval failed';end if;
+end $$;
+select public.admin_review_card_rarity('20000000-0000-0000-0000-000000000003',false,'Gold',99,true,false,false,false,false,false,false,false);
+update public.profiles set role='user' where id='00000000-0000-0000-0000-000000000001';
 update public.collector_card_rewards set earned_at=now()-interval '400 days'
 where user_id='00000000-0000-0000-0000-000000000001' and card_id='20000000-0000-0000-0000-000000000001';
 do $$
