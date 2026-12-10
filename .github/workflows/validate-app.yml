@@ -76,3 +76,8 @@ jobs:
         env:
           PGPASSWORD: collector_test
         run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-set-checklist.sql
+
+      - name: Test admin mode session isolation
+        env:
+          PGPASSWORD: collector_test
+        run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-admin-mode.sql
