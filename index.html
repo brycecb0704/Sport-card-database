@@ -9092,7 +9092,7 @@ async function createIdentifiedCard() {
     return;
   }
   const candidates = findAIInCatalog(data);
-  if (candidates.exact.length || candidates.possible.length) {
+  if (!candidates.complete || candidates.exact.length || candidates.possible.length) {
     showAutomaticCatalogMatch(data);
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
@@ -9174,7 +9174,8 @@ function findAIInCatalog(data) {
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     [getSetName(card),card.card_series].some(setMatches) &&
-    variant(card.parallel || card.variant_type) === parallel
+    variant(card.parallel || card.variant_type) === parallel &&
+    (!Number(data.print_run) || Number(card.print_run) === Number(data.print_run))
   ) : [];
   // Similar cards are never treated as confirmed matches. They block
   // speculative shared-record creation and prompt a closer review.
@@ -9283,11 +9284,8 @@ async function priceIdentifiedCatalogMatch(data) {
     if (!(Number(cached?.estimated_value) > 0)) say("Price unavailable. You can still add this card.");
     return;
   }
-  const uuid = resolveSupabaseCardId(card.card_id);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(uuid || ""))) {
-    if (!(Number(cached?.estimated_value) > 0)) say("Price pending until this catalog card is linked to the database.");
-    return;
-  }
+  const uuid = String(resolveSupabaseCardId(card.card_id) || card.card_id);
+  // refreshCardPrice resolves and bridges legacy catalog IDs before calling pricing.
   if (identificationPriceRequests.has(uuid)) return;
   identificationPriceRequests.add(uuid);
   if (!(Number(cached?.estimated_value) > 0)) say("Checking estimated value…");
