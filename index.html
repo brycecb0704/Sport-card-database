@@ -2104,7 +2104,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 </style>
   <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
-  <script src="assets/collector-game.js?v=3"></script>
+  <script src="assets/collector-game.js?v=4"></script>
+  <link rel="stylesheet" href="assets/catalog-explorer.css?v=1" />
+  <script src="assets/catalog-explorer.js?v=1"></script>
 </head>
 
 <body>
@@ -2412,6 +2414,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             Explore
           </div>
 
+          <button id="navPlayers" class="nav-btn" onclick="showScreen('players')"><span class="nav-icon">👤</span>Players</button>
           <button
             id="navSets"
             class="nav-btn"
@@ -2566,6 +2569,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
           <div class="collector-section-heading"><h2>Explore your collection</h2><p>Everything you need to collect, organize and discover.</p></div>
           <div class="quick-grid">
+            <button class="quick-card" onclick="showScreen('players')"><div class="quick-icon">👤</div><div class="quick-title">Browse Players</div></button>
 
             <button
               class="quick-card"
@@ -2702,6 +2706,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
 
 
+          <div class="catalog-discovery-links"><button type="button" class="btn" onclick="showScreen('players')">Browse players →</button><button type="button" class="btn" onclick="showScreen('sets')">Browse sets →</button></div>
           <div class="search-filter-bar">
 
             <input
@@ -3012,39 +3017,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
              SETS
              ============================== -->
 
-        <section
-          id="screen-sets"
-          class="screen hidden">
-
-          <div class="page-header">
-
-            <div>
-
-              <h2>
-                Card Sets
-              </h2>
-
-            </div>
-
-          </div>
-
-
-          <div class="panel">
-
-            <input
-              id="setSearch"
-              class="search-field"
-              type="search"
-              placeholder="Search sets..."
-              oninput="renderSets()">
-
-          </div>
-
-
-          <div
-            id="setsResults">
-          </div>
-
+        <section id="screen-players" class="screen hidden">
+          <div class="page-header"><div><h2>Players</h2><p>Explore player collections and find the cards you are missing.</p></div><button class="btn" onclick="showScreen('sets')">Browse sets</button></div>
+          <div id="playersResults"></div>
+        </section>
+        <section id="screen-sets" class="screen hidden">
+          <div class="page-header"><div><h2>Card Sets</h2><p>Explore checklists and track your progress across years, brands and variants.</p></div><button class="btn" onclick="showScreen('players')">Browse players</button></div>
+          <div id="setsResults"></div>
         </section>
 
 
@@ -4174,6 +4153,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     currentUser = null;
     currentProfile = null;
     CollectorGame.reset();
+    CatalogExplorer.reset();
 
     allCards = [];
     allSets = [];
@@ -4582,9 +4562,14 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     } else if (card.team) {
       fields.push({ label: "Team", value: card.team });
     }
+    fields.push({ label: "Year", value: card.year_made });
+    fields.push({ label: "Brand", value: card.card_brand });
     fields.push({ label: "Card Number", value: card.card_number });
     fields.push({ label: "Set", value: getSetName(card) });
+    if (card.card_series && card.card_series!==getSetName(card)) fields.push({ label: "Series", value: card.card_series });
     if (card.parallel) fields.push({ label: "Parallel", value: card.parallel });
+    if (card.print_run) fields.push({ label: "Print Run", value: "/" + card.print_run });
+    if (card.variant_type || card.variant) fields.push({ label: "Variant", value: card.variant_type || card.variant });
     if (!isWeightDivisionSport(card.sport) && card.position) fields.push({ label: "Position", value: card.position });
     if (card.barcode) fields.push({ label: "Barcode", value: card.barcode });
     return fields.filter(field => clean(field.value)).map(field =>
@@ -5126,6 +5111,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           ...card,
           card_id: String(card.card_id),
           name: card.name || player?.name || "Unknown Card",
+          player_name: player?.name || card.name || "",
           card_number: card.card_number || "",
           sport: sportsById.get(String(card.sport_id || ""))?.name || "",
           team: team?.name || "",
@@ -5154,10 +5140,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
         card_set_id: set.id,
         year_made: set.year,
         card_brand: set.brand,
-        card_series: set.series
+        card_series: set.series,
+        sport: sportsById.get(String(set.sport_id || ""))?.name || ""
       });
     });
     allSets.sort((a, b) => clean(a.name).localeCompare(clean(b.name)));
+    CatalogExplorer.invalidate();
 
     // Build lookup indexes once after loading instead of doing
     // repeated Array.find/filter scans throughout the UI.
@@ -5627,6 +5615,10 @@ function getCurrentUserOwnershipSummary() {
         renderTraded();
         break;
 
+      case "players":
+        CatalogExplorer.draw("players");
+        break;
+
       case "sets":
         renderSets();
         break;
@@ -5967,7 +5959,7 @@ function getCurrentUserOwnershipSummary() {
           </h3>
 
           <div class="card-subtitle">
-            ${card.card_number ? "#" + escapeHtml(card.card_number) + " • " : ""}${escapeHtml(getSetName(card))}
+            ${escapeHtml([card.year_made,card.card_brand,getSetName(card)].filter(Boolean).join(" · "))}<br>${escapeHtml([card.card_number ? "#" + String(card.card_number).replace(/^#/,"") : "",card.parallel || "",card.print_run ? "/" + card.print_run : ""].filter(Boolean).join(" · "))}
           </div>
 
           <div class="card-tile-bottom">
@@ -6593,196 +6585,12 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderSets() {
-
-    const container =
-      document.getElementById(
-        "setsResults"
-      );
-
-    if (!container) {
-      return;
-    }
-
-    const cardCountsBySet = new Map();
-
-    allCards.forEach(card => {
-      const setId = String(card.card_set_id || "");
-      if (!setId) return;
-      cardCountsBySet.set(
-        setId,
-        (cardCountsBySet.get(setId) || 0) + 1
-      );
-    });
-
-    container.innerHTML =
-      allSets.length
-        ? allSets
-            .map(set => {
-
-              const cardCount =
-                cardCountsBySet.get(
-                  String(set.card_set_id)
-                ) || 0;
-
-              const image =
-                set.front_image_path
-                  ? (
-                      String(
-                        set.front_image_path
-                      ).startsWith("http")
-                        ? set.front_image_path
-                        : catalogSupabase.storage
-                            .from("catalog-images")
-                            .getPublicUrl(
-                              set.front_image_path
-                            )
-                            .data?.publicUrl || ""
-                    )
-                  : "";
-
-              return `
-                <article
-                  class="set-card"
-                  onclick="openSetDetail(${escapeHtml(JSON.stringify(String(set.card_set_id)))})"
-                >
-
-                  <div class="set-card-image">
-
-                    ${
-                      image
-                        ? `
-                          <img
-                            src="${escapeHtml(image)}"
-                            alt="${escapeHtml(set.name)}"
-                            loading="lazy"
-                          >
-                        `
-                        : `
-                          <div class="card-placeholder">
-                            <div>📚</div>
-                          </div>
-                        `
-                    }
-
-                  </div>
-
-                  <div class="set-card-body">
-
-                    <h3>
-                      ${escapeHtml(set.name || "Unnamed Set")}
-                    </h3>
-
-                    <div>
-                      ${escapeHtml(set.year || "")}
-                      ${
-                        set.brand
-                          ? " • " +
-                            escapeHtml(set.brand)
-                          : ""
-                      }
-                    </div>
-
-                    <div class="set-card-count">
-                      ${cardCount.toLocaleString()} catalog card${cardCount === 1 ? "" : "s"}
-                    </div>
-
-                  </div>
-
-                </article>
-              `;
-            })
-            .join("")
-        : `
-            <div class="empty-state">
-              <div class="empty-icon">📚</div>
-              <h3>No sets yet</h3>
-              <p>
-                Card sets will appear here as they are added.
-              </p>
-            </div>
-          `;
+    CatalogExplorer.draw("sets");
   }
-
 
   function openSetDetail(setId) {
-
-    const set =
-      getSet(setId);
-
-    if (!set) {
-      return;
-    }
-
-    const cards =
-      allCards.filter(
-        card =>
-          String(card.card_set_id) ===
-          String(setId)
-      );
-
-    const body =
-      document.getElementById(
-        "setDetailBody"
-      );
-
-    if (!body) {
-      showScreen("catalog");
-      const filter = document.getElementById("catalogSet");
-      if (filter) filter.value = set.name || "";
-      renderCatalog();
-      return;
-    }
-
-    body.innerHTML = `
-
-      <div class="detail-header">
-
-        <div>
-
-          <h2>
-            ${escapeHtml(set.name)}
-          </h2>
-
-        </div>
-
-      </div>
-
-      <div class="detail-stats">
-
-        <div class="detail-stat">
-          <strong>${cards.length}</strong>
-          <span>Catalog Cards</span>
-        </div>
-
-        <div class="detail-stat">
-          <strong>
-            ${escapeHtml(set.total_cards || cards.length)}
-          </strong>
-          <span>Set Size</span>
-        </div>
-
-      </div>
-
-      <div class="detail-card-grid">
-
-        ${
-          cards.length
-            ? cards
-                .map(card => cardTile(card))
-                .join("")
-            : `
-                <div class="empty-state">
-                  No cards have been added to this set.
-                </div>
-              `
-        }
-
-      </div>
-    `;
-
-    openModal("setDetailModal");
+    CatalogExplorer.openSet(setId);
   }
-
 
   // ============================================================
   // COMMUNITY
@@ -7105,10 +6913,7 @@ function getCurrentUserOwnershipSummary() {
     const price =
       getPrice(card.card_id);
 
-    const owners =
-      liveOwners.length
-        ? liveOwners
-        : getOwnershipsForCard(card.card_id);
+    const owners = (liveOwners.length ? liveOwners : getOwnershipsForCard(card.card_id)).filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession));
 
     const frontImage =
       getOwnedPhoto(selectedOwnership, "front") ||
@@ -7200,9 +7005,7 @@ function getCurrentUserOwnershipSummary() {
                   price && Number.isFinite(Number(price.estimated_value)) && Number(price.estimated_value) > 0
                     ? money(price.estimated_value)
                     : (
-                        selectedOwnership && Number(selectedOwnership.value) > 0
-                          ? money(selectedOwnership.value)
-                          : "Not available"
+                        "No reliable value"
                       )
                 }
               </strong>
@@ -7222,6 +7025,7 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
+          <div class="browse-card-links">${CatalogExplorer.cardLinks(card)}</div>
           <div class="detail-fields">
             ${buildCardDetailFields(card)}
           </div>
@@ -7267,9 +7071,7 @@ function getCurrentUserOwnershipSummary() {
                     <div>
                       <span>Value</span>
                       <strong>
-                        ${money(
-                          selectedOwnership.value
-                        )}
+                        ${getDisplayValue(card)>0 ? money(getDisplayValue(card)) : "No reliable value"}
                       </strong>
                     </div>
 
@@ -7299,9 +7101,7 @@ function getCurrentUserOwnershipSummary() {
                       owners
                         .filter(
                           owner =>
-                            numberValue(
-                              owner.quantity
-                            ) > 0
+                            numberValue(owner.quantity) > 0 && ["Collection","For Sale"].includes(owner.possession)
                         )
                         .map(owner => {
 
@@ -7541,6 +7341,9 @@ function getCurrentUserOwnershipSummary() {
       </div>
     `;
 
+    const playerLink=document.getElementById("browseCardPlayer"),setLink=document.getElementById("browseCardSet");
+    if(playerLink)playerLink.onclick=()=>CatalogExplorer.openCardPlayer(card);
+    if(setLink)setLink.onclick=()=>CatalogExplorer.openCardSet(card);
     const rankButton = document.getElementById("cardCollectorsRankButton");
     if(rankButton) rankButton.onclick = () => CollectorGame.openCardBoard(resolvedOwnershipCardId,card.name);
     openModal("cardDetailModal");
@@ -10391,6 +10194,7 @@ async function saveOwnershipRecord(
     allOwnership.push(localRow);
   }
 
+  CatalogExplorer.invalidate();
   await CollectorGame.refresh({force:true,notify:true});
   return localRow;
 }
