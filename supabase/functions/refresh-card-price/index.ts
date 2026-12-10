@@ -79,7 +79,7 @@ function buildIdQuery(columns:Column[],ids:string[]):string|null {
 let metadata:{cols:Column[],until:number}|null=null;
 async function querySheet(query:string):Promise<SheetTable>{
   const url=new URL("https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq");
-  url.searchParams.set("tqx","out:json");url.searchParams.set("sheet","Cards");url.searchParams.set("tq",query);
+  url.searchParams.set("tqx","out:json");url.searchParams.set("sheet","Cards");url.searchParams.set("headers","1");url.searchParams.set("tq",query);
   const response=await fetch(url,{signal:AbortSignal.timeout(7000)});
   if(!response.ok)throw Error("Master sheet unavailable");
   return parseSheet(await response.text());
@@ -241,6 +241,7 @@ function compatibleMaster(card:Record<string,any>,master:TrustedCard,set:Record<
  if(card.parallel&&baseParallel(card.parallel)!==baseParallel(master.parallel))return false;
  if(card.variant_type&&baseParallel(card.variant_type)!==baseParallel(master.variant_type))return false;
  if(card.print_run&&Number(card.print_run)!==master.print_run)return false;
+ for(const flag of ["autographed","patch","relic","insert_card","short_print","variation","numbered"] as const)if(card[flag]===true&&!master[flag])return false;
  if(set&&(normalize(set.name)!==normalize(master.set_name)||Number(set.year)!==master.year_made||normalize(set.brand)!==normalize(master.card_brand)||normalize(set.series||set.name)!==normalize(master.card_series)))return false;
  return true;
 }
@@ -579,7 +580,7 @@ Deno.serve(async (request: Request) => {
     }
     // Restore only missing legacy facts from the exact server-owned master row.
     // Preserve ownership UUIDs, verified status, source and existing nonblank identity.
-    let repaired=false;
+    let repaired=false,masterConfirmed=false;
     if(!card.verified&&!card.game_catalog_trusted&&!card.game_catalog_blocked&&["Cardboard Checklist","Google Sheets bridge"].includes(String(card.source))&&(!card.card_number||!linkedSet||!card.card_brand||!card.card_series)){
       try{
         const master=(await lookupTrustedCards([String(card.card_id)])).get(String(card.card_id));
@@ -589,16 +590,23 @@ Deno.serve(async (request: Request) => {
           if(!card.card_brand)patch.card_brand=master.card_brand;
           if(!card.card_series)patch.card_series=master.card_series;
           // Do not silently change a card variant or award XP.
-          if(!card.parallel&&!card.variant_type&&master.parallel)patch.parallel=master.parallel;
+          if(!card.parallel&&master.parallel)patch.parallel=master.parallel;
           if(!card.variant_type&&master.variant_type)patch.variant_type=master.variant_type;
           if(!card.print_run&&master.print_run)patch.print_run=master.print_run;
+          for(const flag of ["autographed","patch","relic","insert_card","short_print","variation","numbered","rookie"] as const)if(master[flag]&&!card[flag])patch[flag]=true;
           if(!linkedSet){
             const sports=await fetchJson(supabaseUrl+"/rest/v1/sports?name=eq.Baseball&select=id",serviceKey);
             const sportId=sports?.length===1?sports[0].id:null;
             if(sportId&&(!card.sport_id||card.sport_id===sportId)){
-              const rows=await fetchJson(supabaseUrl+"/rest/v1/card_sets?year=eq."+master.year_made+"&sport_id=eq."+sportId+"&select=id,name,year,brand,series,sport_id",serviceKey);
+              const rows=await fetchJson(supabaseUrl+"/rest/v1/card_sets?year=eq."+master.year_made+"&sport_id=eq."+sportId+"&name=ilike."+encodeURIComponent(master.set_name)+"&select=id,name,year,brand,series,sport_id",serviceKey);
               const exact=Array.isArray(rows)?rows.filter((x:Record<string,any>)=>normalize(x.name)===normalize(master.set_name)&&normalize(x.brand)===normalize(master.card_brand)&&normalize(x.series||x.name)===normalize(master.card_series)):[];
               if(exact.length===1){patch.card_set_id=exact[0].id;patch.sport_id=sportId;}
+              else if(exact.length===0&&Array.isArray(rows)&&rows.length===0){
+                const identity=[master.set_name,master.year_made,master.sport,master.card_brand,master.card_series].map(v=>String(v).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()).join("|");
+                const created=await fetchJson(supabaseUrl+"/rest/v1/card_sets?on_conflict=identity_key",serviceKey,{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({name:master.set_name,year:master.year_made,brand:master.card_brand,series:master.card_series,sport_id:sportId,identity_key:identity,source:"Google Sheets bridge",verified:false,created_by:card.created_by||null})});
+                const made=Array.isArray(created)&&created.length===1?created[0]:null;
+                if(made?.id){patch.card_set_id=made.id;patch.sport_id=sportId;}
+              }
             }
           }
           if(Object.keys(patch).length){
@@ -606,7 +614,7 @@ Deno.serve(async (request: Request) => {
             if(!Array.isArray(updated)||updated.length!==1)return jsonResponse({error:"Catalog changed during pricing. Refresh and try again."},409);
             card=updated[0];repaired=true;
           }
-          setName=master.set_name;setYear=master.year_made;setBrand=master.card_brand;setSeries=master.card_series;
+          masterConfirmed=true;setName=master.set_name;setYear=master.year_made;setBrand=master.card_brand;setSeries=master.card_series;
           console.info("Master catalog identity recovered",JSON.stringify({card_id:card.id,number:card.card_number,set:setName,repaired}));
         }else console.info("Master catalog row incomplete or conflicting",JSON.stringify({card_id:card.id,stable_id:card.card_id}));
       }catch(error){console.warn("Master identity recovery unavailable",String(error));}
@@ -622,7 +630,7 @@ Deno.serve(async (request: Request) => {
     };
     const effectiveYear = card.year_made ?? setYear;
     const facts=pricingIdentity(cardForMatch,setName);
-    if(facts.unresolved||!linkedSet&&!setName){
+    if(facts.unresolved||(!linkedSet&&!masterConfirmed&&!setName)){
       const record={card_id:card.id,source:PRICE_SOURCE,estimated_value:null,asking_median:null,low_price:null,high_price:null,listing_count:0,confidence:0,price_note:"Catalog identity needs review: "+(facts.unresolved||"Full set is missing."),source_url:null,fetched_at:new Date().toISOString()};
       await fetchJson(supabaseUrl+"/rest/v1/card_prices?on_conflict=card_id,source",serviceKey,{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(record)});
       return jsonResponse({...record,success:true,identity_needs_review:true,catalog_repaired:repaired});
