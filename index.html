@@ -5804,73 +5804,17 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function getDisplayValue(card) {
-
-    if (!card) {
-      return 0;
-    }
-
-    const ownership =
-      getOwnership(card.card_id);
-
-    if (
-      ownership &&
-      Number.isFinite(
-        Number(ownership.value)
-      ) &&
-      Number(ownership.value) > 0
-    ) {
-      return Number(ownership.value);
-    }
-
-    const price =
-      getPrice(card.card_id);
-
-    if (
-      price &&
-      price.estimated_value !== null &&
-      price.estimated_value !== undefined &&
-      Number.isFinite(Number(price.estimated_value)) &&
-      Number(price.estimated_value) > 0
-    ) {
-      return Number(price.estimated_value);
-    }
-
-    return 0;
+    if (!card) return 0;
+    const price = getPrice(card.card_id);
+    const value = Number(price?.estimated_value);
+    return Number.isFinite(value) && value > 0 ? value : 0;
   }
-
 
   function getTotalCollectionValue() {
-
-    return allOwnership
-      .filter(
-        ownership =>
-          String(ownership.user_id) ===
-          String(currentUser?.id)
-      )
-      .filter(
-        ownership =>
-          ownership.possession !== "Sold" &&
-          ownership.possession !== "Traded"
-      )
-      .reduce(
-        (total, ownership) =>
-          total +
-          numberValue(
-            ownership.total_value
-          ) ||
-          total +
-          (
-            numberValue(
-              ownership.value
-            ) *
-            numberValue(
-              ownership.quantity
-            )
-          ),
-        0
-      );
+    return allOwnership.filter(o => String(o.user_id) === String(currentUser?.id) &&
+      o.possession !== "Sold" && o.possession !== "Traded")
+      .reduce((total,o) => total + getDisplayValue({card_id:o.card_id}) * numberValue(o.quantity),0);
   }
-
 
   // ============================================================
   // CARD BADGES
@@ -5956,14 +5900,7 @@ function getCurrentUserOwnershipSummary() {
         : getCardImage(card, "front");
 
     const value =
-      options.value ??
-      (
-        ownership &&
-        Number.isFinite(Number(ownership.value)) &&
-        Number(ownership.value) > 0
-          ? Number(ownership.value)
-          : getDisplayValue(card)
-      );
+      getDisplayValue(card);
 
     // Never show active listing asking prices as card values.
     const displayPriceText =
