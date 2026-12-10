@@ -1,0 +1,287 @@
+// Single-file deployment for the Supabase dashboard. Generated from the tested function and trusted-sheet helper.
+// Server-owned master catalog lookup. Never accept a sheet URL, ID column,
+// rarity flag, or verified status from an untrusted browser.
+const SHEET_ID="11AXYyiJEzQDKZjIvtz0UppIR_By5aF6vv5-KNqvy4zI";
+type Column={id?:string,label?:string,type?:string};
+type SheetTable={cols?:Column[],rows?:{c?:({v?:unknown}|null)[]}[]};
+export type TrustedCard={
+  card_id:string;name:string;year_made:number;card_number:string;card_brand:string;
+  set_name:string;card_series:string;sport:string;parallel:string;variant_type:string|null;
+  rookie:boolean;autographed:boolean;relic:boolean;patch:boolean;numbered:boolean;
+  print_run:number|null;insert_card:boolean;short_print:boolean;variation:boolean;
+};
+const str=(v:unknown)=>String(v??"").trim();
+const field=(v:unknown)=>str(v).toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
+const truth=(v:unknown)=>["true","yes","y","1","x"].includes(str(v).toLowerCase());
+export const stableId=(v:unknown)=>/^[-a-zA-Z0-9_:.]{1,180}$/.test(str(v))&&!/^google-card-\d+$/i.test(str(v));
+export function parseSheet(body:string):SheetTable {
+  const match=body.match(/google\.visualization\.Query\.setResponse\((.*)\);?\s*$/s);
+  if(!match)throw Error("Master sheet response invalid");
+  const data=JSON.parse(match[1]);
+  if(data.status==="error"||!Array.isArray(data.table?.cols)||!Array.isArray(data.table?.rows))throw Error("Master sheet query failed");
+  return data.table;
+}
+export function sheetRows(table:SheetTable):Record<string,unknown>[] {
+  const cols=(table.cols||[]).map((c,i)=>field(c.label||c.id||"column_"+i));
+  return (table.rows||[]).map(row=>Object.fromEntries(cols.map((key,i)=>[key,row.c?.[i]?.v??""])));
+}
+export function canonicalCard(row:Record<string,unknown>):TrustedCard|null {
+  const id=str(row.card_id)||str(row.id),year=Number(row.year),brand=str(row.brand),set=str(row.set_name),number=str(row.card_number);
+  if(!stableId(id)||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!brand||!set||!number)return null;
+  const print=str(row.print_run),run=/^\d+$/.test(print)?Number(print):null;
+  return {
+    card_id:id,name:str(row.player_name)||set+" #"+number,year_made:year,card_number:number,
+    card_brand:brand,set_name:set,card_series:str(row.series)||set,sport:"Baseball",
+    parallel:str(row.parallel),variant_type:str(row.variant)||null,rookie:truth(row.rookie),
+    autographed:truth(row.autograph),relic:truth(row.relic),patch:truth(row.patch),
+    numbered:truth(row.numbered)||(run!==null&&run>0),
+    print_run:run!==null&&Number.isSafeInteger(run)&&run>0&&run<=2147483647?run:null,
+    insert_card:truth(row.insert),short_print:truth(row.short_print),variation:truth(row.variation)
+  };
+}
+export function exactCards(rows:Record<string,unknown>[],ids:string[]):Map<string,TrustedCard> {
+  const out=new Map<string,TrustedCard>(),counts=new Map<string,number>(),wanted=new Set(ids);
+  for(const row of rows){
+    const id=str(row.card_id)||str(row.id);
+    if(!wanted.has(id))continue;
+    counts.set(id,(counts.get(id)||0)+1);
+    const card=canonicalCard(row);
+    if(card)out.set(id,card);
+  }
+  for(const [id,count] of counts)if(count!==1)out.delete(id);
+  return out;
+}
+export function buildIdQuery(columns:Column[],ids:string[]):string|null {
+  const keyCols=columns.filter(c=>["card_id","id"].includes(field(c.label||c.id))&&/^[A-Z]+$/.test(c.id||""));
+  const filters:string[]=[];
+  for(const id of [...new Set(ids)].filter(stableId)){
+    for(const c of keyCols){
+      if(c.type==="number"){
+        if(/^\d+$/.test(id)&&Number.isSafeInteger(Number(id)))filters.push(c.id+" = "+Number(id));
+      }else if(c.type==="string")filters.push(c.id+" = '"+id+"'");
+    }
+  }
+  return filters.length?"select * where ("+filters.join(" or ")+") limit 100":null;
+}
+let metadata:{cols:Column[],until:number}|null=null;
+async function querySheet(query:string):Promise<SheetTable>{
+  const url=new URL("https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq");
+  url.searchParams.set("tqx","out:json");url.searchParams.set("sheet","Cards");url.searchParams.set("tq",query);
+  const response=await fetch(url,{signal:AbortSignal.timeout(7000)});
+  if(!response.ok)throw Error("Master sheet unavailable");
+  return parseSheet(await response.text());
+}
+// A batch is limited and fail-closed: missing IDs, duplicate IDs, unknown
+// headers, network errors and unstable row-number IDs never become trusted.
+export async function lookupTrustedCards(ids:string[]):Promise<Map<string,TrustedCard>>{
+  const wanted=[...new Set(ids)].filter(stableId).slice(0,10);
+  if(!wanted.length)return new Map();
+  if(!metadata||metadata.until<Date.now()){
+    const header=await querySheet("select * limit 1");
+    metadata={cols:header.cols||[],until:Date.now()+15*60000};
+  }
+  const query=buildIdQuery(metadata.cols,wanted);
+  if(!query)return new Map();
+  const table=await querySheet(query);
+  const rows=sheetRows(table);
+  if(rows.length>=100)return new Map();
+  return exactCards(rows,wanted);
+}
+export function trustedRarity(card:TrustedCard){
+  return {rookie:card.rookie,autographed:card.autographed,relic:card.relic,patch:card.patch,
+    numbered:card.numbered,print_run:card.print_run,insert_card:card.insert_card,
+    short_print:card.short_print,variation:card.variation,variant_type:card.variant_type};
+}
+
+
+// Secure, deduplicated shared-card creation from a reviewed AI identification.
+// Unverified AI details are never represented as verified catalog facts.
+
+const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
+const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{...cors,"Content-Type":"application/json"}});
+const clean=(v:unknown,max=160)=>String(v??"").trim().replace(/\s+/g," ").slice(0,max);
+const norm=(v:unknown)=>clean(v).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const key=(...parts:unknown[])=>parts.map(norm).join("|");
+const uuid=()=>crypto.randomUUID();
+const bool=(v:unknown)=>v===true||/^(yes|true|1|y)$/i.test(String(v??"").trim());
+const printRun=(v:unknown)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>0&&n<=2147483647?n:null;};
+const variant=(v:unknown)=>/^(base|base card|regular|standard)$/.test(norm(v))?"":norm(v);
+Deno.serve(async request=>{
+  if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
+  if(request.method!=="POST")return json({error:"POST required"},405);
+  const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const token=request.headers.get("Authorization");
+  if(!url||!service)return json({error:"Service configuration unavailable"},503);
+  if(!token?.startsWith("Bearer "))return json({error:"Sign in required"},401);
+  const adminHeaders={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
+  const get=async(path:string)=>{const r=await fetch(url+"/rest/v1/"+path,{headers:adminHeaders});if(!r.ok)throw Error("Catalog read failed");return await r.json();};
+  const post=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"POST",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,status:r.status,rows:r.ok?await r.json():[],detail:r.ok?"":await r.text()};};
+  const patch=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"PATCH",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,rows:r.ok?await r.json():[]};};
+  async function resolveBridgeSet(set:string,year:number,brand:string,series:string,sport:string,sportId:string|null,userId:string){
+    if(!set)return null;
+    const setKey=key(set,year,sport,brand,series);
+    let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+    let setId:string|null=sets[0]?.id??null;
+    if(!setId){
+      const existingSets=await get("card_sets?name=ilike."+encodeURIComponent(set)+"&year=eq."+year+"&select=id,name,brand,series,sport_id&limit=100");
+      setId=existingSets.find((item:Record<string,unknown>)=>norm(item.name)===norm(set)&&norm(item.brand)===norm(brand)&&
+        norm(item.series)===norm(series)&&String(item.sport_id??"")===String(sportId??""))?.id??null;
+    }
+    if(!setId){
+      const made=await post("card_sets",{name:set,year,brand:brand||null,series:series||null,
+        sport_id:sportId,identity_key:setKey,source:"Google Sheets bridge",verified:false,created_by:userId});
+      if(made.ok)setId=made.rows[0]?.id??null;
+      else {
+        sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+        setId=sets[0]?.id??null;
+      }
+    }
+    return setId;
+  }
+  try{
+    const auth=await fetch(url+"/auth/v1/user",{headers:{apikey:service,Authorization:token}});
+    if(!auth.ok)return json({error:"Invalid session"},401);
+    const user=await auth.json();
+    if(!user?.id||typeof user.id!=="string")return json({error:"Invalid session"},401);
+    const payload=await request.json();
+    // Admin-only, bounded backfill. The client supplies only a pagination cursor,
+    // never card facts or a list of IDs to mark trusted.
+    if(payload?.mode==="sync-game-catalog"){
+      const check=await fetch(url+"/rest/v1/rpc/is_catalog_admin",{method:"POST",headers:{apikey:service,Authorization:token,"Content-Type":"application/json"},body:"{}"});
+      if(!check.ok||await check.json()!==true)return json({error:"Active Admin Mode required"},403);
+      const cursor=clean(payload.cursor,36);
+      if(cursor&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursor))return json({error:"Invalid sync cursor"},422);
+      const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false"+
+        "&select=id,card_id,name,year_made,card_number,card_brand,card_series,parallel,sport_id,card_set_id,updated_at,card_sets(name,year,brand,series,sport_id)&order=id.asc&limit=10"+
+        (cursor?"&id=gt."+encodeURIComponent(cursor):""));
+      if(!rows.length)return json({success:true,processed:0,trusted:0,skipped:0,next_cursor:null});
+      let matches:Map<string,TrustedCard>;
+      try{matches=await lookupTrustedCards(rows.map((row:Record<string,unknown>)=>String(row.card_id)));}
+      catch(error){console.warn("Master catalog verification unavailable",error);return json({error:"Master sheet is unavailable; no cards were changed. Retry the same page."},503);}
+      const sports=await get("sports?name=ilike.Baseball&select=id,name&limit=30");
+      const sportId=sports.find((item:Record<string,unknown>)=>norm(item.name)==="baseball")?.id??null;
+      if(!sportId)return json({error:"Baseball sport is missing from the shared database."},422);
+      let trusted=0,skipped=0,failed=0;
+      for(const existing of rows){
+        const canonical=matches.get(String(existing.card_id));
+        const same=canonical&&norm(existing.name)===norm(canonical.name)&&Number(existing.year_made)===canonical.year_made&&
+          norm(existing.card_number)===norm(canonical.card_number)&&norm(existing.card_brand)===norm(canonical.card_brand)&&
+          norm(existing.card_series)===norm(canonical.card_series)&&variant(existing.parallel)===variant(canonical.parallel)&&
+          (!existing.sport_id||String(existing.sport_id)===String(sportId));
+        if(!canonical||!same){skipped++;continue;}
+        let setId=existing.card_set_id;
+        if(setId){
+          const set=existing.card_sets;
+          if(!set||norm(set.name)!==norm(canonical.set_name)||Number(set.year)!==canonical.year_made||
+            norm(set.brand)!==norm(canonical.card_brand)||norm(set.series)!==norm(canonical.card_series)||
+            String(set.sport_id??"")!==String(sportId)){skipped++;continue;}
+        }else{
+          setId=await resolveBridgeSet(canonical.set_name,canonical.year_made,canonical.card_brand,canonical.card_series,canonical.sport,sportId,user.id);
+        }
+        if(!setId){skipped++;continue;}
+        const saved=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false&updated_at=eq."+encodeURIComponent(existing.updated_at),
+          {...trustedRarity(canonical),sport_id:sportId,card_set_id:setId,game_catalog_trusted:true});
+        if(saved.ok&&saved.rows.length)trusted++;else failed++;
+      }
+      return json({success:true,processed:rows.length,trusted,skipped,failed,next_cursor:rows.length===10?rows[rows.length-1].id:null});
+    }
+    const card=payload?.card;
+    if(!card||typeof card!=="object")return json({error:"Card details required"},400);
+    // Bridge existing Google Sheets catalog IDs without permitting clients
+    // to write arbitrary shared card rows directly.
+    if(payload?.mode==="bridge"){
+      const catalogId=clean(card.card_id,180);
+      if(!catalogId||!/^[-a-zA-Z0-9_:.]+$/.test(catalogId))return json({error:"Invalid catalog ID"},422);
+      const found=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
+      if(found[0])return json({success:true,created:false,card:found[0]});
+      let canonical:TrustedCard|null=null;
+      try{canonical=(await lookupTrustedCards([catalogId])).get(catalogId)??null;}
+      catch(error){console.warn("Master catalog lookup unavailable; bridge remains pending",error);}
+      const facts=canonical||card;
+      const name=clean(facts.name,120),number=clean(facts.card_number,36),brand=clean(facts.card_brand,80);
+      const year=Number(facts.year_made),sport=clean(facts.sport,50);
+      const set=clean(facts.set_name,120),series=clean(facts.card_series,120)||set;
+      if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2)
+        return json({error:"Catalog card needs a name and valid year"},422);
+      let sportId:string|null=null;
+      if(sport){
+        const sports=await get("sports?name=ilike."+encodeURIComponent(sport)+"&select=id,name&limit=30");
+        sportId=sports.find((item:Record<string,unknown>)=>norm(item.name)===norm(sport))?.id??null;
+      }
+      const setId=await resolveBridgeSet(set,year,brand,series,sport,sportId,user.id);
+      const identity=key("sheets-bridge",catalogId);
+      const row={card_id:catalogId,name,card_number:number||null,year_made:year,card_brand:brand||null,
+        sport_id:sportId,card_set_id:setId,card_series:series||null,
+        parallel:clean(facts.parallel,80)||null,
+        ...(canonical&&sportId&&setId?{...trustedRarity(canonical),game_catalog_trusted:true}:{}),
+        identity_key:identity,source:"Google Sheets bridge",verified:false,created_by:user.id};
+      const created=await post("cards",row);
+      if(created.ok)return json({success:true,created:true,card:created.rows[0]});
+      const retry=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
+      if(retry[0])return json({success:true,created:false,card:retry[0]});
+      console.error("Bridge create failed",created.status,created.detail.slice(0,300));
+      return json({error:"Unable to link catalog card"},502);
+    }
+    const name=clean(card.name??card.player??card.player_name,120);
+    const year=Number(card.year_made??card.year);
+    const number=clean(card.card_number??card.number,36);
+    const brand=clean(card.card_brand??card.brand,80);
+    const set=clean(card.set_name??card.set??card.card_series??card.series,120);
+    const series=clean(card.card_series??card.series??set,120);
+    const parallel=clean(card.parallel??card.variant_type,80);
+    const run=printRun(card.print_run);
+    if (/\b(unknown|uncertain|unconfirmed|ambiguous)\b/i.test(parallel)) return json({error:"Exact variant must be identified before creating a shared card."},422);
+    const sport=clean(card.sport,50);
+    if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!number||!brand||!set||!sport)
+      return json({error:"Identification needs player, sport, year, brand, set and card number before a shared card can be created."},422);
+    // Rate limit unverified new shared records per account to protect the free database.
+    const since=new Date(Date.now()-86400000).toISOString();
+    const recent=await get("cards?created_by=eq."+encodeURIComponent(user.id)+"&created_at=gte."+encodeURIComponent(since)+"&select=id&limit=21");
+    if(recent.length>=20)return json({error:"Daily new-card limit reached. Try again tomorrow."},429);
+    const sports=await get("sports?name=ilike."+encodeURIComponent(sport)+"&select=id,name&limit=30");
+    const sportId=sports.find((row:Record<string,unknown>)=>norm(row.name)===norm(sport))?.id??null;
+    const existing=await get("cards?year_made=eq."+year+"&card_number=eq."+encodeURIComponent(number)+"&select=*&limit=200");
+    const matchingSets=await get("card_sets?name=ilike."+encodeURIComponent(set)+"&year=eq."+year+"&select=id,name,year,brand,series,sport_id&limit=100");
+    const matchingSetIds=new Set(matchingSets.filter((row:Record<string,unknown>)=>
+      norm(row.name)===norm(set)&&norm(row.brand)===norm(brand)&&
+      norm(row.series)===norm(series)&&String(row.sport_id??"")===String(sportId??"")
+    ).map((row:Record<string,unknown>)=>String(row.id)));
+    const candidates=existing.filter((c:Record<string,unknown>)=>
+      norm(c.name)===norm(name)&&norm(c.card_brand)===norm(brand)&&
+      norm(c.card_series)===norm(series)&&variant(c.parallel)===variant(parallel)&&
+      (!run||!Number(c.print_run)||Number(c.print_run)===run)&&
+      (!sportId||!c.sport_id||String(c.sport_id)===String(sportId)));
+    const exact=candidates.find((c:Record<string,unknown>)=>
+      Boolean(c.card_set_id&&matchingSetIds.has(String(c.card_set_id)))&&(!run||Number(c.print_run)===run));
+    if(exact)return json({success:true,created:false,card:exact});
+    // Older Sheets bridge rows may not have a set UUID. Never silently
+    // create a near-identical AI record when an existing card is plausible.
+    if(candidates.length)return json({error:"A similar card already exists in the catalog. Review its set and parallel before adding a new shared card.",possible_duplicates:candidates.slice(0,5).map((c:Record<string,unknown>)=>({card_id:c.card_id,name:c.name,year_made:c.year_made,card_number:c.card_number}))},409);
+    // Create or reuse shared set. Concurrent requests resolve via unique identity_key.
+    const setKey=key(set,year,sport,brand,series);
+    let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+    let setId=sets[0]?.id??[...matchingSetIds][0]??null;
+    if(!setId){
+      const result=await post("card_sets",{name:set,year,brand,series,sport_id:sportId,identity_key:setKey,source:"AI identified (unverified)",verified:false,created_by:user.id});
+      if(result.ok)setId=result.rows[0]?.id;
+      else {
+        sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+        setId=sets[0]?.id??null;
+      }
+    }
+    if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
+    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"");
+    const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
+    const record={card_id:slug,name,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
+      print_run:run,numbered:bool(card.numbered)||run!==null,rookie:bool(card.rookie),autographed:bool(card.autographed),
+      relic:bool(card.relic),patch:bool(card.patch),insert_card:bool(card.insert_card),short_print:bool(card.short_print),variation:bool(card.variation),
+      identity_key:identity,source:"AI identified (unverified)",verified:false,created_by:user.id};
+    const inserted=await post("cards",record);
+    if(inserted.ok)return json({success:true,created:true,card:inserted.rows[0]});
+    // Identity-key uniqueness is the final concurrency guard.
+    const conflict=await get("cards?identity_key=eq."+encodeURIComponent(identity)+"&select=*&limit=1");
+    if(conflict[0])return json({success:true,created:false,card:conflict[0]});
+    console.error("Card create failed",inserted.status,inserted.detail.slice(0,300));
+    return json({error:"Could not save the new shared card. Please try again."},502);
+  }catch(error){console.error("create-identified-card",error);return json({error:"Unable to process the identified card."},500);}
+});
