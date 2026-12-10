@@ -3348,7 +3348,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
         <div class="modal-body">
 
           <!-- CHOICE SCREEN -->
-          <div id="addCardChoiceMode">
+          <div id="addCardChoiceMode"><div class="collector-section-heading"><span class="collector-eyebrow">BUILD YOUR COLLECTION</span><h2>Find your next card</h2><p>Scan a photo or search the shared catalog.</p></div>
 
             
 
@@ -3356,18 +3356,18 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('photo')">
                 <div class="simple-add-option-icon">📷</div>
-                <div class="simple-add-option-title">Identify With AI</div>
+                <div class="simple-add-option-title">Scan with AI</div><span class="collector-option-description">Photograph your card to identify its exact version.</span>
                 
               </button>
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('library')">
                 <div class="simple-add-option-icon">📚</div>
-                <div class="simple-add-option-title">Search Card Library</div>
+                <div class="simple-add-option-title">Browse catalog</div><span class="collector-option-description">Find a card already in the shared library.</span>
               </button>
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('manual')">
                 <div class="simple-add-option-icon">✏️</div>
-                <div class="simple-add-option-title">Search Cards</div>
+                <div class="simple-add-option-title">Search by details</div><span class="collector-option-description">Use player, year, set or card number.</span>
               </button>
 
             </div>
@@ -3381,10 +3381,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             </button>
 
             <div class="simple-add-photo-box" style="margin-top:14px;">
-              <div style="font-size:34px;">📷</div>
-              <strong>Take or choose a card photo</strong>
+              <div class="collector-scan-frame" aria-hidden="true"><span>▣</span></div>
+              <strong>Step 1 · Photograph the front</strong>
               <div style="font-size:12px;color:var(--muted);margin:6px 0 14px;">
-                A clear photo of the front works best.
+                Keep the entire card in frame, with even lighting and minimal glare.
               </div>
 
               <input
@@ -3395,7 +3395,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
                 capture="environment"
                 onchange="previewAddCardPhoto(event)">
 
-              <label class="form-label" for="addCardBackPhoto" style="display:block;margin-top:12px;">Back of card (optional, improves identification)</label>
+              <label class="form-label" for="addCardBackPhoto" style="display:block;margin-top:12px;">Step 2 · Back of card (optional)</label>
               <input
                 id="addCardBackPhoto"
                 class="field"
@@ -6963,8 +6963,8 @@ function getCurrentUserOwnershipSummary() {
 
       <div class="admin-panel">
 
-        <h3>Admin moderation</h3>
-        <p>Review reported bugs, pricing disputes, and newly submitted cards.</p>
+        <span class="collector-eyebrow">CATALOG OPERATIONS</span><h3>Review center</h3>
+        <p>Manage reported bugs, pricing disputes, catalog corrections and newly submitted cards.</p>
         <button class="btn btn-primary" type="button" onclick="openCollectorAdminQueue()">Open review queue</button>
         <h3>Database Status</h3>
 
