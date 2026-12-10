@@ -9092,7 +9092,7 @@ async function createIdentifiedCard() {
     return;
   }
   const candidates = findAIInCatalog(data);
-  if (!candidates.complete || candidates.exact.length || candidates.possible.length) {
+  if (!candidates.complete || candidates.exact.length || (candidates.blocking || candidates.possible).length) {
     showAutomaticCatalogMatch(data);
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
@@ -9170,7 +9170,7 @@ function findAIInCatalog(data) {
     const tokens = str => str.split(" ").filter(word => !/^\d{4}$/.test(word) && !["baseball","football","basketball","hockey","soccer",brand].includes(word)).join(" ");
     return Boolean(tokens(set)) && tokens(set) === tokens(actual);
   };
-  const complete = Boolean(brand && set && sport && !uncertain);
+  const complete = Boolean(brand && set && sport && !uncertain && !/^(low|medium)$/i.test(field("confidence","Confidence")));
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     [getSetName(card),card.card_series].some(setMatches) &&
@@ -9181,7 +9181,8 @@ function findAIInCatalog(data) {
   // speculative shared-record creation and prompt a closer review.
   const possible = base.filter(card => !exact.some(match => match.card_id === card.card_id))
     .slice(0,8);
-  return {exact,possible,complete};
+  const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && [getSetName(card),card.card_series].some(setMatches) && variant(card.parallel || card.variant_type) === parallel));
+  return {exact,possible,complete,blocking};
 }
 
 function showAutomaticCatalogMatch(data) {
@@ -9198,7 +9199,7 @@ function showAutomaticCatalogMatch(data) {
     section.innerHTML = '<strong>✓ Exact catalog match found automatically</strong><p>'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</p><button type="button" class="btn btn-primary" id="aiAddMatchedCard">Add this card to my collection</button>';
     panel.appendChild(section);
     section.querySelector("#aiAddMatchedCard").addEventListener("click",()=>chooseCardFromLibrary(card.card_id));
-  } else if (result.exact.length > 1 || result.possible.length) {
+  } else if (result.exact.length > 1 || (result.blocking || result.possible).length) {
     const candidates = [...result.exact,...result.possible].slice(0,6);
     section.innerHTML = '<strong>Possible catalog entries — exact variant not confirmed</strong><p>The AI found similar cards, but cannot safely choose one. No duplicate will be created automatically.</p>'+
       candidates.map((card,i)=>'<button type="button" class="ai-candidate btn btn-secondary" data-candidate="'+i+'">'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</button>').join("");
@@ -9212,7 +9213,7 @@ function showAutomaticCatalogMatch(data) {
     panel.appendChild(section);
   }
   const createButton = document.getElementById("createIdentifiedCardButton");
-  if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || result.possible.length>0);
+  if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || (result.blocking || result.possible).length>0);
   return result;
 }
 
@@ -9268,7 +9269,7 @@ async function priceIdentifiedCatalogMatch(data) {
   const catalogResult = findAIInCatalog(data);
   const matches = catalogResult.exact;
   const createButton = document.getElementById("createIdentifiedCardButton");
-  if (createButton) createButton.classList.toggle("hidden",!catalogResult.complete || matches.length || catalogResult.possible.length);
+  if (createButton) createButton.classList.toggle("hidden",!catalogResult.complete || matches.length || (catalogResult.blocking || catalogResult.possible).length);
   if (matches.length !== 1) {
     say(matches.length > 1 || catalogResult.possible.length
       ? "Similar catalog cards exist. The exact variant is not confirmed, so no automatic match or new card was selected."
