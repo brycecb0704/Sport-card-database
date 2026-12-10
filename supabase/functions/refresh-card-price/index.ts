@@ -138,7 +138,11 @@ function phraseInTitle(title: string, phrase: string): boolean {
 function numberInTitle(title: string, cardNumber: string): boolean {
   const number = String(cardNumber ?? "").trim();
   if (!number) return true;
-  const normalizedTitle = normalize(title);
+  const printed=number.replace(/^#\s*/,"");
+  const withoutSerial=title.replace(/\b\d+\s*\/\s*\d+\b/g," ");
+  const explicitNumbers=[...withoutSerial.matchAll(/#\s*([a-z0-9]+(?:[-.][a-z0-9]+)*)/gi)].map(m=>identityNumber(m[1]));
+  if(explicitNumbers.length&&!explicitNumbers.includes(identityNumber(printed)))return false;
+  const normalizedTitle = normalize(withoutSerial);
   const normalizedNumber = normalize(number);
   if (!normalizedNumber) return true;
 
@@ -151,7 +155,7 @@ function numberInTitle(title: string, cardNumber: string): boolean {
   if (!/^[a-z]*\d+[a-z]*$/i.test(digits)) return false;
   if (!digits) return false;
   const escaped = digits.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp("(^|[^a-z0-9])#?\\s*" + escaped + "($|[^a-z0-9])", "i").test(title);
+  return new RegExp("(^|[^a-z0-9])#?\\s*" + escaped + "($|[^a-z0-9])", "i").test(withoutSerial);
 }
 
 function parseMoney(value: unknown): number | null {
@@ -248,7 +252,7 @@ function pricingIdentity(card:Record<string,any>,setName:string){
  const relic=Boolean(card.relic||card.patch||["relic","patch","auto relic","autorelic","memorabilia"].some(x=>p===x||v===x));
  const parallel=generic.includes(p)?"":p==="chrome"&&/\bchrome\b/.test(product)?"":String(card.parallel??"").trim();
  const namedVariant=v&&!generic.includes(v)&&v!==p?v:"";
- const unresolved=(!identityNumber(card.card_number)||!card.year_made||!String(card.card_brand??"").trim()||!setName)?"Card number, year, brand or full set identity is missing from the catalog.":
+ const unresolved=(!identityNumber(card.card_number)||!card.year_made||!String(card.card_brand??"").trim()||!setName||/^(base|baseball|insert|unknown set)$/i.test(setName.trim()))?"Card number, year, brand or full set identity is missing from the catalog.":
   /\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(p+" "+v)?"Exact variant is unresolved.":
   p==="chrome"&&!/\bchrome\b/.test(product)?"Chrome is ambiguous without an exact Chrome product or subset.":
   (insert&&!namedVariant&&!parallel&&/^(base|baseball|series [12]|update(?: series)?)$/i.test(String(card.card_series??"").trim()))?"Generic Insert label does not identify the exact insert subset.":
@@ -316,6 +320,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
   if (run > 0 && !serialRuns.includes(run)) return { matched: false, score: 0, reasons: [] as string[] };
   if (parallel) {
     if (normalize(parallel) === "gold" && /\bgold\s+(wave|foil|refractor|shimmer|mojo|vinyl|laser|sparkle)\b/i.test(title)) return { matched: false, score: 0, reasons: [] as string[] };
+    if (run<=0&&serialRuns.length>0&&!card.numbered) return {matched:false,score:0,reasons:[] as string[]};
     if (!phraseInTitle(title, parallel)) return { matched: false, score: 0, reasons: [] as string[] };
     score += 15;
     reasons.push("parallel");
@@ -375,6 +380,9 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
     "select", "optic", "mosaic", "finest", "gypsy queen", "allen and ginter",
     "allen & ginter", "pro debut", "living set", "heritage minor league",
   ];
+  const explicitSeries=normalize(title).match(/\bseries\s+([12])\b/);
+  const targetSeries=targetIdentity.match(/\bseries\s+([12])\b/);
+  if(explicitSeries&&targetSeries&&explicitSeries[1]!==targetSeries[1])return {matched:false,score:0,reasons:[] as string[]};
   const conflictingProduct = alternateProducts.some((term) =>
     phraseInTitle(title, term) && !phraseInTitle(targetIdentity, term)
   );
@@ -458,7 +466,7 @@ function buildSearchQueries(card: Record<string, any>, playerName: string, setNa
   const year = String(card.year_made ?? card.card_sets?.year ?? "").trim();
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
-  const number = String(card.card_number ?? "").trim();
+  const number = String(card.card_number ?? "").trim().replace(/^#\s*/,"");
   const rawParallel = String(card.parallel ?? "").trim();
   const parallel = pricingIdentity(card,setName).parallel;
   const person = playerName || String(card.name ?? "");
@@ -609,6 +617,7 @@ Deno.serve(async (request: Request) => {
 
     const cardForMatch = {
       ...card,
+      year_made:card.year_made||setYear,card_brand:card.card_brand||setBrand,card_series:card.card_series||setSeries,
       card_sets: { name: setName, year: setYear, brand: setBrand, series: setSeries },
     };
     const effectiveYear = card.year_made ?? setYear;
@@ -740,8 +749,8 @@ Deno.serve(async (request: Request) => {
               rowYear === year &&
               rowNumber === targetNumber &&
               brandMatches &&
-              setMatches &&
-              parallelMatches && !specificVariant;
+              setMatches && !/^(base|baseball|series [12]|update series)$/i.test(rowSet.trim()) &&
+              parallelMatches && !specificVariant && variantMatches(rowTitle||rowSet,cardForMatch,setName);
           });
           if (matches.length) {
             const prices = matches.map((row: Record<string, any>) => parseMoney(row.current_price ?? row.currentPrice ?? row.market_price ?? row.marketPrice ?? row.price_usd ?? row.priceUsd ?? row.estimated_value ?? row.price)).filter((p: number | null): p is number => p !== null);
