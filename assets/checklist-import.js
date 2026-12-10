@@ -56,7 +56,7 @@ function parse(text){
 if(typeof module!=="undefined"&&module.exports){module.exports={parse,parseCSV};return;}
 const esc=v=>clean(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function open(setId,target){
- if(currentProfile?.role!=="admin")return;
+ if(!AdminMode.isActive())return;
  const {data:set,error}=await supabaseClient.from("card_sets").select("*").eq("id",setId).single();
  if(error||!set)throw error||Error("Set not found");
  if(databaseLoadErrors?.length)throw Error("Refresh the catalog successfully before importing. Current catalog data may be incomplete.");
@@ -91,12 +91,12 @@ async function open(setId,target){
   }catch(e){status.textContent=String(e.message||e);}
  };
  run.onclick=async()=>{
-  if(busy||!rows||currentProfile?.role!=="admin")return;
+  if(busy||!rows||!AdminMode.isActive())return;
   if(!confirm("Approve the reviewed checklist rows for this set? Existing verified cards will not be overwritten. Imports run in batches of 100."))return;
   busy=true;const user=String(currentUser?.id||"");panel.querySelectorAll("button,input,textarea").forEach(e=>e.disabled=true);
   try{
    while(offset<rows.length){
-    if(String(currentUser?.id||"")!==user||currentProfile?.role!=="admin")throw Error("Session changed");
+    if(String(currentUser?.id||"")!==user||!AdminMode.isActive())throw Error("Session changed");
     const batch=rows.slice(offset,offset+100);
     const {data,error}=await supabaseClient.rpc("admin_import_set_checklist",{p_set_id:set.id,p_source_url:snapshotSource,p_rows:batch});
     if(error)throw error;if(Number(data?.processed)!==batch.length)throw Error("Unexpected import response; retry safely");
