@@ -9,6 +9,15 @@ grant update (username,display_name,bio,avatar_path) on public.profiles to authe
 drop policy if exists "Authenticated users can create catalog cards" on public.cards;
 drop policy if exists "Authenticated users can update catalog cards" on public.cards;
 
+-- The bridge may set this only after an exact server-side lookup against the
+-- fixed master sheet. It is separate from an administrator's verified emblem.
+alter table public.cards add column if not exists game_catalog_trusted boolean not null default false;
+
+create or replace function public.collector_card_eligible(c public.cards)
+returns boolean language sql immutable set search_path=public as $
+  select c.verified or c.game_catalog_trusted;
+$;
+
 create table if not exists public.collector_card_rewards (
   user_id uuid not null references public.profiles(id) on delete cascade,
   card_id uuid not null references public.cards(id) on delete cascade,
@@ -21,10 +30,10 @@ revoke all on public.collector_card_rewards from public, anon, authenticated;
 create index if not exists collector_card_rewards_period_idx on public.collector_card_rewards(earned_at,user_id);
 create index if not exists collector_card_rewards_card_idx on public.collector_card_rewards(card_id);
 
--- Use verified catalog facts only. Highest rarity tier wins; no stacking inflated flags.
+-- Use approved or server-confirmed master-catalog facts only. Highest rarity tier wins; no stacking inflated flags.
 create or replace function public.collector_card_xp(c public.cards)
 returns integer language sql immutable set search_path=public as $$
-  select case when not c.verified then 0 else greatest(
+  select case when not public.collector_card_eligible(c) then 0 else greatest(
     10,
     case when c.rookie or c.insert_card then 15 else 0 end,
     case when coalesce(trim(lower(c.parallel)),'') not in ('','base','base card','regular','standard','unknown','uncertain','unconfirmed') then 20 else 0 end,
@@ -87,7 +96,7 @@ begin
   if new.quantity>0 and new.possession in ('Collection','For Sale') then
     insert into public.collector_card_rewards(user_id,card_id,xp)
     select new.user_id,c.id,public.collector_card_xp(c)
-    from public.cards c where c.id=new.card_id and c.verified
+    from public.cards c where c.id=new.card_id and public.collector_card_eligible(c)
     on conflict(user_id,card_id) do nothing;
   end if;
   return new;
@@ -102,7 +111,7 @@ on public.card_ownership for each row execute function public.collector_reward_o
 create or replace function public.collector_reward_review()
 returns trigger language plpgsql security definer set search_path=public as $$
 begin
-  if not new.verified then
+  if not public.collector_card_eligible(new) then
     delete from public.collector_card_rewards where card_id=new.id;
   else
     update public.collector_card_rewards set xp=public.collector_card_xp(new) where card_id=new.id;
@@ -116,14 +125,14 @@ begin
 end $$;
 revoke all on function public.collector_reward_review() from public, anon, authenticated;
 drop trigger if exists collector_reward_review_trigger on public.cards;
-create trigger collector_reward_review_trigger after update of verified,parallel,rookie,insert_card,patch,relic,short_print,variation,autographed,print_run,numbered
+create trigger collector_reward_review_trigger after update of verified,game_catalog_trusted,parallel,rookie,insert_card,patch,relic,short_print,variation,autographed,print_run,numbered
 on public.cards for each row execute function public.collector_reward_review();
 
--- Backfill currently owned verified cards once. This does not trust historical client-written XP.
+-- Backfill currently owned eligible cards once. This does not trust historical client-written XP.
 insert into public.collector_card_rewards(user_id,card_id,xp,earned_at)
 select o.user_id,c.id,public.collector_card_xp(c),least(o.created_at,now())
 from public.card_ownership o join public.cards c on c.id=o.card_id
-where c.verified and o.quantity>0 and o.possession in ('Collection','For Sale')
+where public.collector_card_eligible(c) and o.quantity>0 and o.possession in ('Collection','For Sale')
 on conflict(user_id,card_id) do nothing;
 
 create or replace function public.collector_game_state()
@@ -134,7 +143,7 @@ returns jsonb language sql stable security definer set search_path=public as $$
       count(*) filter(where xp>=40 and earned_at>=date_trunc('week',now() at time zone 'UTC') at time zone 'UTC') as weekly_rare_count
     from public.collector_card_rewards where user_id=auth.uid()
   ), active as (
-    select count(*) as n,count(*) filter(where not c.verified) as pending
+    select count(*) as n,count(*) filter(where not public.collector_card_eligible(c)) as pending
     from public.card_ownership o join public.cards c on c.id=o.card_id
     where o.user_id=auth.uid() and o.quantity>0 and o.possession in ('Collection','For Sale')
   ), weekly as (
@@ -180,7 +189,7 @@ begin
     else '-infinity'::timestamptz end;
 
   with active as (
-    select o.user_id,o.card_id,o.quantity,c.name,c.year_made,c.card_number,c.card_series,c.parallel,c.verified,
+    select o.user_id,o.card_id,o.quantity,c.name,c.year_made,c.card_number,c.card_series,c.parallel,c.verified,c.game_catalog_trusted,
       coalesce(nullif(trim(p.name),''),c.name) as player_name,
       coalesce(c.sport_id::text,'unknown')||':'||lower(trim(coalesce(nullif(trim(p.name),''),c.name))) as player_key,
       coalesce(s.name,'Unknown sport') as sport
@@ -217,10 +226,10 @@ begin
     union all
     select a.card_id::text,a.name,concat_ws(' · ',a.year_made,a.card_series,
         case when a.card_number is not null then '#'||a.card_number end,nullif(a.parallel,''),
-        case when a.verified then 'Verified' else 'Unverified catalog entry' end),
+        case when a.verified then 'Verified' when a.game_catalog_trusted then 'Master catalog' else 'Unverified catalog entry' end),
       count(distinct a.user_id),false
       from active a where p_mode='cards'
-      group by a.card_id,a.name,a.year_made,a.card_series,a.card_number,a.parallel,a.verified
+      group by a.card_id,a.name,a.year_made,a.card_series,a.card_number,a.parallel,a.verified,a.game_catalog_trusted
     union all
     select a.player_key,min(a.player_name),min(a.sport)||' · '||count(distinct a.card_id)||' collected variants',
       count(distinct a.user_id),false
