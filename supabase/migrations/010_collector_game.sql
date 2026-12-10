@@ -128,8 +128,9 @@ grant execute on function public.collector_game_state() to authenticated;
 create or replace function public.collector_game_leaderboard(
   p_mode text default 'xp', p_subject text default '', p_period text default 'all'
 ) returns jsonb language plpgsql stable security definer set search_path=public as $$
-declare cutoff timestamptz;
-declare output jsonb;
+declare
+  cutoff timestamptz;
+  output jsonb;
 begin
   if auth.uid() is null then raise exception 'Sign in required' using errcode='42501'; end if;
   if p_mode not in ('xp','collection','copies','cards','players','card_collectors','player_collectors') then
