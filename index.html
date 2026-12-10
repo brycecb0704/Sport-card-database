@@ -2103,8 +2103,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 </style>
   <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
-  <link rel="stylesheet" href="assets/collector-game.css?v=2" />
-  <script src="assets/collector-game.js?v=2"></script>
+  <link rel="stylesheet" href="assets/collector-game.css?v=3" />
+  <script src="assets/collector-game.js?v=3"></script>
 </head>
 
 <body>
@@ -10792,11 +10792,11 @@ async function saveCardFromForm(event) {
     }
 
     showToast(
-      wasEditingExistingCard
+      CollectorGame.takeRewardNotice() || (wasEditingExistingCard
         ? "Card saved successfully."
         : usingMasterCatalogCard
           ? "Card added to your collection."
-          : "Card added successfully.",
+          : "Card added successfully."),
       "success"
     );
 
@@ -11238,7 +11238,7 @@ async function saveOwnershipFromModal(
     }
 
     showToast(
-      "Collection information saved.",
+      CollectorGame.takeRewardNotice() || "Collection information saved.",
       "success"
     );
 
