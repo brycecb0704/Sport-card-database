@@ -51,8 +51,8 @@ Deno.serve(async request=>{
     // Admin-only, bounded backfill. The client supplies only a pagination cursor,
     // never card facts or a list of IDs to mark trusted.
     if(payload?.mode==="sync-game-catalog"){
-      const admins=await get("profiles?id=eq."+encodeURIComponent(user.id)+"&role=eq.admin&select=id&limit=1");
-      if(!admins.length)return json({error:"Admin access required"},403);
+      const check=await fetch(url+"/rest/v1/rpc/is_catalog_admin",{method:"POST",headers:{apikey:service,Authorization:token,"Content-Type":"application/json"},body:"{}"});
+      if(!check.ok||await check.json()!==true)return json({error:"Active Admin Mode required"},403);
       const cursor=clean(payload.cursor,36);
       if(cursor&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursor))return json({error:"Invalid sync cursor"},422);
       const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false"+
