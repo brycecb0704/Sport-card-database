@@ -119,3 +119,22 @@ button:focus-visible,a:focus-visible{outline:3px solid #087f72;outline-offset:3p
 #cardDetailModal .modal{width:min(100%,980px);max-width:980px}
 .collection-summary,.collection-bulk-toolbar{border-color:var(--border);background:white;border-radius:12px}
 @media(max-width:750px){.main{padding:16px 12px 100px}.collector-hero{grid-template-columns:minmax(0,1fr);padding:22px 18px;gap:16px}.collector-hero-art{display:none}.collector-hero h1{font-size:34px}.collector-hero p{font-size:14px}.collector-hero .hero-search{flex-wrap:wrap}.collector-hero .hero-search input{width:100%;flex-basis:100%}.collector-hero .hero-search button{width:100%}.stat-card,.stat-card:nth-child(2n),.stat-card:nth-child(3n){padding:14px}.card-tile-body{padding:12px}.page-header{padding:10px 0 16px}.search-filter-bar{padding:10px}.card-tile-image{height:auto}.btn{min-height:44px}}
+
+#addCardModal .collector-eyebrow,.admin-panel .collector-eyebrow{color:#087f72}
+.simple-add-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.simple-add-option{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:12px;padding:24px;background:white;border:1px solid var(--border);border-radius:16px;color:var(--text)}
+.simple-add-option:first-child{grid-column:1/-1;background:#d9f0e2;border-color:#a4d6bb}
+.simple-add-option:hover{border-color:#087f72;background:#edf7f2}
+.simple-add-option-icon{font-size:26px}.simple-add-option-title{font-size:19px;font-weight:800}
+.collector-option-description{font-size:13px;color:var(--muted);line-height:1.5}
+.simple-add-photo-box{background:#f0f5f1;border:1px dashed #87b7a9;border-radius:18px;padding:24px}
+.collector-scan-frame{width:100px;height:126px;border:2px dashed #087f72;border-radius:12px;display:grid;place-items:center;margin:0 auto 18px;color:#087f72;font-size:38px}
+.simple-add-photo-preview{max-height:300px;object-fit:contain;margin:12px auto}
+#identifyNewCardButton{width:100%;margin-top:16px}
+.ai-identification-review{border-left:4px solid #087f72}
+.admin-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.admin-stat{background:#edf5ef;border:1px solid #dce5e1;border-radius:14px;padding:20px}
+.admin-panel{padding:24px 0}.collector-review-item{border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;background:#fff}
+.collector-review-actions{display:flex;flex-wrap:wrap;gap:8px}.collector-review-top{display:flex;justify-content:space-between;gap:10px}
+#cardDetailBody .panel{box-shadow:none}#cardDetailModal .modal-header{background:#123740;color:white}#cardDetailModal .modal-close{color:white}
+@media(max-width:600px){.simple-add-choice-grid{grid-template-columns:1fr}.simple-add-option{padding:18px}.simple-add-photo-box{padding:16px}.admin-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
