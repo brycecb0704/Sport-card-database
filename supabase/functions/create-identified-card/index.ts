@@ -55,7 +55,7 @@ Deno.serve(async request=>{
       if(!admins.length)return json({error:"Admin access required"},403);
       const cursor=clean(payload.cursor,36);
       if(cursor&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursor))return json({error:"Invalid sync cursor"},422);
-      const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&verified=eq.false&game_catalog_trusted=eq.false"+
+      const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false"+
         "&select=id,card_id,name,year_made,card_number,card_brand,card_series,parallel,sport_id,card_set_id,updated_at,card_sets(name,year,brand,series,sport_id)&order=id.asc&limit=10"+
         (cursor?"&id=gt."+encodeURIComponent(cursor):""));
       if(!rows.length)return json({success:true,processed:0,trusted:0,skipped:0,next_cursor:null});
@@ -83,7 +83,7 @@ Deno.serve(async request=>{
           setId=await resolveBridgeSet(canonical.set_name,canonical.year_made,canonical.card_brand,canonical.card_series,canonical.sport,sportId,user.id);
         }
         if(!setId){skipped++;continue;}
-        const saved=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&verified=eq.false&game_catalog_trusted=eq.false&updated_at=eq."+encodeURIComponent(existing.updated_at),
+        const saved=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false&updated_at=eq."+encodeURIComponent(existing.updated_at),
           {...trustedRarity(canonical),sport_id:sportId,card_set_id:setId,game_catalog_trusted:true});
         if(saved.ok&&saved.rows.length)trusted++;else failed++;
       }
