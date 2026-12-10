@@ -38,6 +38,8 @@ assert.equal(ex.type(cards[2]),"Base / standard");
 assert.equal(ex.type(cards[4]),"Insert");
 assert.equal(ex.type(cards[8]),"Unclassified");
 assert.equal(ex.type({autographed:true,print_run:1}),"Autograph");
+assert.deepEqual(ex.cardTypes({autographed:true,print_run:1,parallel:"Gold",rookie:true}).sort(),["Autograph","Numbered","Parallel","Rookie"].sort());
+assert.equal(ex.filterCards([{card_id:"rare-auto",autographed:true,print_run:10}],new Map(),{kind:"Numbered"}).length,1);
 assert.equal(ex.type({variant:"Image Variation"}),"Other variant");
 const owned=ex.ownershipIndex([
  {user_id:"u",card_id:"uuid-a",quantity:2,possession:"Collection"},
