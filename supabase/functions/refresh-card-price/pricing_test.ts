@@ -10,7 +10,7 @@ Deno.test("pricing identity, safe master reconciliation and two-comparable evide
   const assert=(v:unknown,m:string)=>{if(!v)throw Error(m);};
   const card={card_id:"2020-topps-series-1-example",name:"Aaron Civale",year_made:2020,card_brand:"Topps",card_series:"Series 1",card_number:"223",parallel:null,variant_type:"Base",source:"Cardboard Checklist",verified:false,game_catalog_trusted:false,game_catalog_blocked:false};
   const set="2020 Topps Baseball";
-  const matches=(title:string,c=card)=>evaluateListing(title,c,c.name,set).matched;
+  const matches=(title:string,c:Record<string,any>=card)=>evaluateListing(title,c,c.name,set).matched;
   assert(matches("2020 Topps Aaron Civale RC #223 Series 1"),"Exact base match");
   assert(!matches("2020 Topps Aaron Civale #223 Series 2"),"Wrong series");
   assert(!matches("2020 Topps Chrome Aaron Civale #223"),"Wrong product");
