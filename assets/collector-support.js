@@ -5,7 +5,7 @@
   const byId = id => document.getElementById(id);
   const notify = (message,type="info") => typeof showToast === "function" ? showToast(message,type) : alert(message);
   function signedIn() { return typeof currentUser !== "undefined" && !!currentUser?.id; }
-  function admin() { return typeof currentProfile !== "undefined" && currentProfile?.role === "admin"; }
+  function admin() { return typeof currentProfile !== "undefined" && AdminMode.isActive(); }
   function getCardId() {
     const card = typeof selectedCard === "undefined" ? null : selectedCard;
     if (!card) return null;
