@@ -9152,28 +9152,29 @@ function findAIInCatalog(data) {
   const number = norm(field("card_number","Card Number","cardNumber","number","card_no"));
   const brand = norm(field("card_brand","Card Brand","cardBrand","brand","manufacturer"));
   const set = norm(field("set_name","Set Name","setName","product_name","set","card_series","series"));
-  const parallel = norm(field("parallel","Parallel","variant_type","variant","Variant"));
+  const variant = value => {const n=norm(value);return ["base","base card","regular","standard"].includes(n) ? "" : n;};
+  const parallel = variant(field("parallel","Parallel","variant_type","variant","Variant"));
+  const uncertain = /\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(parallel) || field("variant_uncertain") === "true";
+  const cardNumber = value => norm(String(value ?? "").replace(/^\s*#\s*/, ""));
   const sport = norm(field("sport","Sport","sport_name"));
   if (!name || !year || !number) return {exact:[],possible:[],complete:false};
   const base = getAddCardLibraryCards().filter(card =>
     [card.name,card.player_name].some(n => norm(n) === name) &&
-    norm(card.year_made) === year && norm(card.card_number) === number &&
+    norm(card.year_made) === year && cardNumber(card.card_number) === number &&
     (!sport || !card.sport || norm(card.sport) === sport)
   );
   const setMatches = candidate => {
     const actual = norm(candidate);
     if (!set || !actual) return false;
     if (set === actual) return true;
-    const tokens = str => str.split(" ").filter(word => word.length > 1 && !/^\d{4}$/.test(word));
-    const a=tokens(set),b=tokens(actual);
-    return a.length >= 2 && b.length >= 2 &&
-      (a.every(word => b.includes(word)) || b.every(word => a.includes(word)));
+    const tokens = str => str.split(" ").filter(word => !/^\d{4}$/.test(word) && !["baseball","football","basketball","hockey","soccer",brand].includes(word)).join(" ");
+    return Boolean(tokens(set)) && tokens(set) === tokens(actual);
   };
-  const complete = Boolean(brand && set && sport);
+  const complete = Boolean(brand && set && sport && !uncertain);
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     [getSetName(card),card.card_series].some(setMatches) &&
-    norm(card.parallel) === parallel
+    variant(card.parallel || card.variant_type) === parallel
   ) : [];
   // Similar cards are never treated as confirmed matches. They block
   // speculative shared-record creation and prompt a closer review.
