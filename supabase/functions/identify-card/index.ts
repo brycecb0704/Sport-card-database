@@ -104,7 +104,7 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: "The photo set is too large to identify. Try smaller photos or screenshots." }, 413);
   }
 
-  const prompt = `You are an expert sports trading-card cataloger. Identify the exact physical card shown in the front photo and optional back photo. Return ONLY a JSON object, no other text, no markdown fences. Use both photos together when supplied. Read printed facts carefully; do not invent serial numbering, parallels, autograph, relic, or rookie status. You, not the collector, must attempt to identify the precise parallel or variation from foil pattern, border color, refractor finish, serial-number stamp, back text, and set-specific visual cues. Compare front and back evidence; if multiple variants remain plausible, leave Parallel and Variant Type blank and describe the competing possibilities in Notes. Never treat an ordinary base card as a named parallel solely because it is shiny in a photo. If a fact is not readable, leave it blank and explain uncertainty in Notes. For player/team details, use the team relevant to the card season when confidently identifiable, not automatically the player current team. Set Name should identify the specific product, not just Baseball Cards.
+  const prompt = `You are reading a sports/trading card from photo(s). Return ONLY a JSON object, no other text, no markdown fences. Identify the exact card using both photos when available. Read the printed facts; never guess. Determine the parallel or variant yourself from the border, foil pattern, image, serial stamp and set markings. Use Base only when the ordinary base version is identifiable. If the variant cannot be determined, return Unknown for Parallel and explain why in Notes. Do not infer a named parallel from glare alone.
 
 Fields to return (use "" for anything you cannot determine, never guess):
 {
@@ -117,7 +117,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
   "Card Brand": "Topps, Panini, Upper Deck, etc.",
   "Set Name": "the full product/set name, combining brand, year, and product line when identifiable (e.g. 2025 Topps Series 1, 2024 Panini Prizm Football)",
   "Year Made": "the product release year for this card/set, not the player birth year or current year; use visible set branding and the back of card when possible; blank if genuinely uncertain",
-  "Parallel": "e.g. Refractor, Aqua Refractor, Silver, Gold, Base - leave blank if it's a plain base card",
+  "Parallel": "e.g. Refractor, Aqua Refractor, Silver, Gold, Base, or Unknown when uncertain",
   "Numbered": "Yes/No/Unknown, only Yes when serial numbering is printed",
   "Serial Numbering": "exact stamped numbering such as 12/99 or 1/1, blank if none visible",
   "Print Run": "numeric total print run only if explicitly known from visible numbering",
@@ -237,7 +237,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
       barcode: textValue(card["Barcode"], card.barcode, card.barcode_text),
       variant_type: textValue(card["Variant Type"], card.variant_type, card.variant),
       serial_numbering: numberedText,
-      print_run: Number(textValue(card["Print Run"], card.print_run, card.printRun)) || null,
+      print_run: Number(textValue(card["Print Run"], card.print_run, card.printRun) || numberedText.match(/\/(\d+)$/)?.[1]) || null,
       numbered: yes(card["Numbered"], card.numbered) || !!numberedText,
       rookie: yes(card["Rookie"], card.rookie),
       patch: yes(card["Patch"], card.patch),
