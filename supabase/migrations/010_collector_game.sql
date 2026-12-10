@@ -15,9 +15,9 @@ alter table public.cards add column if not exists game_catalog_trusted boolean n
 alter table public.cards add column if not exists game_catalog_blocked boolean not null default false;
 
 create or replace function public.collector_card_eligible(c public.cards)
-returns boolean language sql immutable set search_path=public as $
+returns boolean language sql immutable set search_path=public as $$
   select (c.verified or c.game_catalog_trusted) and not c.game_catalog_blocked;
-$;
+$$;
 
 create table if not exists public.collector_card_rewards (
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -66,7 +66,7 @@ $$;
 -- not a client claim. Its award belongs to the UTC time the requirement was met.
 create or replace function public.collector_weekly_rewards(p_user_id uuid default null)
 returns table(user_id uuid,award_key text,xp integer,earned_at timestamptz)
-language sql stable set search_path=public as $
+language sql stable set search_path=public as $$
   with ordered as (
     select l.user_id,l.xp,l.earned_at,
       date_trunc('week',l.earned_at at time zone 'UTC') as week_start,
@@ -86,7 +86,7 @@ language sql stable set search_path=public as $
     ('three_cards'::text,20,w.three_at),('ten_cards'::text,40,w.ten_at),('rare_find'::text,15,w.rare_at)
   ) v(award_key,xp,completed_at)
   where v.completed_at is not null;
-$;
+$$;
 revoke all on function public.collector_weekly_rewards(uuid) from public, anon, authenticated;
 
 -- Once per unique card per collector. Removing, selling, re-adding, increasing quantity,
