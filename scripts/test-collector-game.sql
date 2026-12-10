@@ -17,6 +17,15 @@ create table public.cards(
  variation boolean not null default false,autographed boolean not null default false,
  print_run integer,numbered boolean not null default false
 );
+create table public.card_sets(id uuid primary key);
+alter table public.cards enable row level security;
+alter table public.card_sets enable row level security;
+grant insert,update,delete on public.cards,public.card_sets to authenticated;
+create policy "Users can add lightweight catalog references" on public.cards for insert to authenticated with check (true);
+create policy "Users can update their lightweight card references" on public.cards for update to authenticated using (true);
+create policy "Users can delete their lightweight card references" on public.cards for delete to authenticated using (true);
+create policy "Authenticated users can create catalog sets" on public.card_sets for insert to authenticated with check (true);
+create policy "Authenticated users can update catalog sets" on public.card_sets for update to authenticated using (true);
 create table public.card_ownership(user_id uuid references public.profiles(id),card_id uuid references public.cards(id),
  quantity integer not null default 1,possession text not null default 'Collection',created_at timestamptz not null default now(),primary key(user_id,card_id));
 grant update,select on public.profiles to authenticated;
@@ -44,6 +53,8 @@ begin
  st:=public.collector_game_state();
  if (st->>'xp')::integer<>35 or (st->>'pending_count')::integer<>1 then raise exception 'Backfill or pending reward mismatch: %',st;end if;
  if (select count(*) from public.collector_card_rewards)<>2 then raise exception 'Backfill must exclude sold and unverified';end if;
+ if exists(select 1 from pg_policies where schemaname='public' and policyname in ('Users can add lightweight catalog references','Users can update their lightweight card references','Users can delete their lightweight card references','Authenticated users can create catalog sets','Authenticated users can update catalog sets')) then raise exception 'Legacy catalog write policy survived';end if;
+ if has_table_privilege('authenticated','public.cards','INSERT') or has_table_privilege('authenticated','public.cards','DELETE') or has_table_privilege('authenticated','public.card_sets','UPDATE') then raise exception 'Legacy catalog write privilege survived';end if;
  if has_table_privilege('authenticated','public.collector_card_rewards','INSERT') or has_table_privilege('authenticated','public.collector_card_rewards','UPDATE') then raise exception 'Client can write reward ledger';end if;
  if has_column_privilege('authenticated','public.profiles','xp','UPDATE') or has_column_privilege('authenticated','public.profiles','role','UPDATE') or has_column_privilege('authenticated','public.profiles','level','UPDATE') then raise exception 'Client can edit XP/role/level';end if;
  if not has_column_privilege('authenticated','public.profiles','display_name','UPDATE') then raise exception 'Profile edit broken';end if;
