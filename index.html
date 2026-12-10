@@ -2105,8 +2105,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
   <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
   <script src="assets/collector-game.js?v=4"></script>
-  <link rel="stylesheet" href="assets/catalog-explorer.css?v=2" />
-  <script src="assets/catalog-explorer.js?v=3"></script>
+  <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
+  <script src="assets/catalog-explorer.js?v=4"></script>
   <script src="assets/checklist-import.js?v=1"></script>
 </head>
 
@@ -5721,7 +5721,7 @@ function getCurrentUserOwnershipSummary() {
     const setSelect=document.getElementById("catalogSet");
     if(setSelect){const previous=setSelect.value;setSelect.replaceChildren(new Option("All sets",""));for(const [key,label] of CatalogExplorer.catalogSetOptions())setSelect.add(new Option(label,key));if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;}
     setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
-    setSelectOptions("catalogType",uniqueValues(allCards.map(c=>CatalogExplorer.type(c))),"All card types");
+    setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
 
     setSelectOptions(
       "collectionSport",
@@ -6052,7 +6052,7 @@ function getCurrentUserOwnershipSummary() {
     const q=value("catalogSearch"),sport=value("catalogSport"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
     const cards=allCards.filter(card=>{
       if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
-      if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&CatalogExplorer.type(card)!==kind)return false;
+      if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&!CatalogExplorer.cardTypes(card).includes(kind))return false;
       if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
       return CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
     });
