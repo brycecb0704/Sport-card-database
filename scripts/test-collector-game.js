@@ -1,0 +1,24 @@
+const assert=require("node:assert/strict");
+const game=require("../assets/collector-game.js");
+const xp=(values={})=>game.rarityXP({verified:true,...values});
+for(let level=1;level<=250;level++){
+  const n=level-1,threshold=100*n+25*n*(n-1)/2;
+  assert.equal(game.levelInfo(threshold).level,level);
+  assert.equal(game.levelInfo(threshold).percent,0);
+  if(level>1)assert.equal(game.levelInfo(threshold-1).level,level-1);
+  assert.ok(game.levelInfo(threshold).remaining>=100);
+}
+for(const [facts,expected] of [
+  [{},10],[{rookie:true},15],[{insert_card:true},15],
+  [{parallel:"Base"},10],[{parallel:"Unknown"},10],[{parallel:"Silver"},20],
+  [{patch:true},30],[{relic:true},30],[{short_print:true},35],[{autographed:true},40],
+  [{print_run:1000},20],[{print_run:999},25],[{print_run:200},25],
+  [{print_run:199},35],[{print_run:100},35],[{print_run:99},50],[{print_run:26},50],
+  [{print_run:25},70],[{print_run:11},70],[{print_run:10},90],[{print_run:2},90],
+  [{print_run:1},120],[{print_run:1,autographed:true,rookie:true,patch:true},120],
+  [{verified:false,print_run:1},0]
+])assert.equal(xp(facts),expected,JSON.stringify(facts));
+for(const [n,bonus] of [[0,0],[1,25],[9,25],[10,75],[49,75],[50,225],[100,525],[250,1275],[500,2775],[1000,5775],[10000,5775]])assert.equal(game.milestoneXP(n),bonus);
+assert.equal(game.levelInfo(0).title,"Rookie");
+assert.equal(game.levelInfo(131175).title,"GOAT");
+console.log("Collector progression: 250 level boundaries, 24 rarity cases, milestone rewards and titles passed.");
