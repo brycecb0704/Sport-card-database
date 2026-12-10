@@ -6,6 +6,7 @@ const clean=(v:unknown,max=160)=>String(v??"").trim().replace(/\s+/g," ").slice(
 const norm=(v:unknown)=>clean(v).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const key=(...parts:unknown[])=>parts.map(norm).join("|");
 const uuid=()=>crypto.randomUUID();
+const variant=(v:unknown)=>/^(base|base card|regular|standard)$/.test(norm(v))?"":norm(v);
 Deno.serve(async request=>{
   if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
   if(request.method!=="POST")return json({error:"POST required"},405);
@@ -83,6 +84,7 @@ Deno.serve(async request=>{
     const set=clean(card.set_name??card.set??card.card_series??card.series,120);
     const series=clean(card.card_series??card.series??set,120);
     const parallel=clean(card.parallel??card.variant_type,80);
+    if (/\b(unknown|uncertain|unconfirmed|ambiguous)\b/i.test(parallel)) return json({error:"Exact variant must be identified before creating a shared card."},422);
     const sport=clean(card.sport,50);
     if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!number||!brand||!set||!sport)
       return json({error:"Identification needs player, sport, year, brand, set and card number before a shared card can be created."},422);
@@ -100,7 +102,7 @@ Deno.serve(async request=>{
     ).map((row:Record<string,unknown>)=>String(row.id)));
     const candidates=existing.filter((c:Record<string,unknown>)=>
       norm(c.name)===norm(name)&&norm(c.card_brand)===norm(brand)&&
-      norm(c.card_series)===norm(series)&&norm(c.parallel)===norm(parallel)&&
+      norm(c.card_series)===norm(series)&&variant(c.parallel)===variant(parallel)&&
       (!sportId||!c.sport_id||String(c.sport_id)===String(sportId)));
     const exact=candidates.find((c:Record<string,unknown>)=>
       Boolean(c.card_set_id&&matchingSetIds.has(String(c.card_set_id))));
@@ -111,7 +113,7 @@ Deno.serve(async request=>{
     // Create or reuse shared set. Concurrent requests resolve via unique identity_key.
     const setKey=key(set,year,sport,brand,series);
     let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
-    let setId=sets[0]?.id??null;
+    let setId=sets[0]?.id??[...matchingSetIds][0]??null;
     if(!setId){
       const result=await post("card_sets",{name:set,year,brand,series,sport_id:sportId,identity_key:setKey,source:"AI identified (unverified)",verified:false,created_by:user.id});
       if(result.ok)setId=result.rows[0]?.id;
@@ -120,7 +122,8 @@ Deno.serve(async request=>{
         setId=sets[0]?.id??null;
       }
     }
-    const identity=key("ai-card",name,year,brand,set,series,number,parallel,sport);
+    if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
+    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport);
     const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
     const record={card_id:slug,name,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,identity_key:identity,source:"AI identified (unverified)",verified:false,created_by:user.id};
     const inserted=await post("cards",record);
