@@ -1,0 +1,161 @@
+/* Server-authoritative collector game UI. Pure progression helpers are also unit-tested. */
+(function(root){
+  "use strict";
+  const milestones = [[1,25,"First Pull"],[10,50,"Starting Lineup"],[50,150,"Collector"],[100,300,"Century Club"],[250,750,"Deep Collection"],[500,1500,"Vault Builder"],[1000,3000,"Thousand Club"]];
+  const titles = [[100,"GOAT"],[75,"Legend"],[50,"Hall of Famer"],[35,"MVP"],[25,"Superstar"],[15,"All-Star"],[10,"Starter"],[5,"Prospect"],[1,"Rookie"]];
+  const threshold = n => 100*n+25*n*(n-1)/2;
+  function levelInfo(xp){
+    xp=Math.max(0,Math.floor(Number(xp)||0));
+    const n=Math.max(0,Math.floor((Math.sqrt(87.5**2+50*xp)-87.5)/25));
+    const start=threshold(n), next=threshold(n+1);
+    return {level:n+1,title:titles.find(t=>n+1>=t[0])[1],xp,start,next,remaining:next-xp,percent:Math.max(0,Math.min(100,100*(xp-start)/(next-start)))};
+  }
+  function rarityXP(c){
+    if(!c?.verified)return 0;
+    const parallel=String(c.parallel??"").trim().toLowerCase(), run=Number(c.print_run);
+    return Math.max(10,c.rookie||c.insert_card?15:0,
+      !["","base","base card","regular","standard","unknown","uncertain","unconfirmed"].includes(parallel)?20:0,
+      c.patch||c.relic?30:0,c.short_print||c.variation?35:0,c.autographed?40:0,
+      run===1?120:run>=2&&run<=10?90:run>=11&&run<=25?70:run>=26&&run<=99?50:run>=100&&run<=199?35:run>=200&&run<=999?25:run>999||c.numbered?20:0);
+  }
+  const rarityLabel=xp=>xp>=120?"One of One":xp>=90?"Legendary":xp>=70?"Epic":xp>=40?"Rare":xp>=20?"Uncommon":xp>0?"Standard":"Pending review";
+  const milestoneXP=n=>milestones.reduce((sum,m)=>sum+(n>=m[0]?m[1]:0),0);
+  const pure={levelInfo,rarityXP,rarityLabel,milestoneXP,milestones};
+  if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
+  const html=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const num=v=>(Number(v)||0).toLocaleString();
+  let state=null,ownerId=null,stateSeq=0,boardSeq=0,inFlight=null,lastFetch=0;
+  let mode="xp",period="all",subject="",subjectLabel="";
+  const modes=[["xp","XP"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
+  const boardInfo={
+    xp:["Competitive XP","Verified unique cards and milestone rewards. Weekly and monthly windows use UTC.","XP"],
+    collection:["Largest collections","Distinct cards currently in a collector’s collection or for sale.","cards"],
+    copies:["Most copies","Self-reported quantities of currently owned cards, including duplicates.","copies"],
+    cards:["Most collected cards","Ranked by the number of different collectors who own each exact card.","collectors"],
+    players:["Most collected players","Ranked by distinct collectors; select a player to see their top collectors.","collectors"],
+    card_collectors:["Card collectors","Collectors of this exact card, ranked by self-reported copies.","copies"],
+    player_collectors:["Player collectors","Ranked by distinct currently owned cards of this player.","cards"]
+  };
+  function reset(){
+    state=null;ownerId=null;lastFetch=0;inFlight=null;stateSeq++;boardSeq++;
+    mode="xp";period="all";subject="";subjectLabel="";
+    ["collectorHomeProgress","collectorGameProgress","collectorBoardRows"].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML="";});
+  }
+  function levelFor(id){return state&&ownerId===String(id)?levelInfo(state.xp).level:"—";}
+  function xpFor(id){return state&&ownerId===String(id)?num(state.xp):"—";}
+  function progressMarkup(full=false){
+    if(!state)return '<div class="game-empty">Loading collector progress…</div>';
+    const info=levelInfo(state.xp), count=Number(state.earned_count)||0;
+    const next=milestones.find(m=>count<m[0]);
+    const pending=Number(state.pending_count)||0;
+    const earned=milestones.filter(m=>count>=m[0]).length;
+    return `<div class="game-progress-head"><div class="game-level-emblem" aria-label="Level ${info.level}">${info.level}</div><div class="game-progress-title"><span class="game-kicker">LEVEL ${info.level} · ${html(info.title.toUpperCase())}</span><h3>${num(info.xp)} XP</h3></div><div class="game-next-level"><strong>${num(info.remaining)} XP</strong><span>to level ${info.level+1}</span></div></div>
+      <progress class="game-xp-bar" max="100" value="${info.percent}" aria-label="Progress to next level"></progress>
+      <div class="game-progress-foot"><span>${num(count)} rewarded cards</span><span>${earned}/${milestones.length} milestones</span></div>
+      ${pending?'<p class="game-pending">'+num(pending)+' owned cards awaiting catalog verification. XP unlocks after approval.</p>':""}
+      ${next?'<div class="game-next-milestone"><span>Next achievement · '+html(next[2])+'</span><strong>'+num(count)+' / '+num(next[0])+' · +'+num(next[1])+' XP</strong></div>':""}
+      ${full?'':'<button class="btn game-link" type="button" onclick="showScreen(\'leaderboard\')">Explore game center &amp; rankings →</button>'}`;
+  }
+  function fullMarkup(){
+    if(!state)return progressMarkup(true);
+    const count=Number(state.earned_count)||0;
+    const badges=milestones.map(m=>`<div class="game-achievement ${count>=m[0]?"earned":"locked"}"><span class="game-achievement-icon" aria-hidden="true">${count>=m[0]?"★":"◇"}</span><strong>${html(m[2])}</strong><span>${num(m[0])} unique cards</span><small>${count>=m[0]?"Unlocked":"+"+num(m[1])+" XP"}</small></div>`).join("");
+    const recent=(Array.isArray(state.recent)?state.recent:[]).map(r=>`<div class="game-reward-row"><div><strong>${html(r.name)}</strong><span>${html([r.year_made,r.card_number?"#"+r.card_number:"",r.parallel].filter(Boolean).join(" · "))}</span></div><span class="game-rarity">${html(rarityLabel(Number(r.xp)))}</span><strong>+${num(r.xp)} XP</strong></div>`).join("");
+    return `<div class="game-progress-grid"><section class="game-progress-card">${progressMarkup(true)}</section><section class="game-summary-card"><span class="game-kicker">COLLECTOR RECORD</span><div><strong>${num(state.rare_count)}</strong><span>Rare or better rewards</span></div><div><strong>${num(state.milestone_xp)}</strong><span>Milestone bonus XP</span></div><div><strong>${num(state.active_count)}</strong><span>Currently owned unique cards</span></div></section></div>
+      <section class="game-panel"><div class="game-section-title"><h3>Achievements</h3><span>Earn bonus XP by collecting unique cards</span></div><div class="game-achievements">${badges}</div></section>
+      <section class="game-panel"><div class="game-section-title"><h3>Recent rewards</h3></div>${recent||'<div class="game-empty">Your first verified card unlocks your first reward.</div>'}</section>`;
+  }
+  function drawProgress(){
+    const home=document.getElementById("collectorHomeProgress");
+    if(home)home.innerHTML=progressMarkup(false);
+    const full=document.getElementById("collectorGameProgress");
+    if(full)full.innerHTML=fullMarkup();
+    const level=document.getElementById("accountLevel");
+    if(level)level.textContent=state?levelInfo(state.xp).level:"—";
+    const xp=document.getElementById("accountGameXP");
+    if(xp)xp.textContent=state?num(state.xp):"—";
+  }
+  async function refresh({force=false,notify=false}={}){
+    const id=String(currentUser?.id||"");if(!id)return null;
+    if(ownerId!==id){reset();ownerId=id;}
+    if(inFlight&&!force)return inFlight;
+    if(!force&&state&&Date.now()-lastFetch<20000){drawProgress();return state;}
+    const seq=++stateSeq,previous=state;
+    inFlight=(async()=>{
+      try{
+        const {data,error}=await supabaseClient.rpc("collector_game_state");
+        if(error)throw error;
+        if(seq!==stateSeq||String(currentUser?.id||"")!==id)return null;
+        if(!data||typeof data!=="object"||!Number.isFinite(Number(data.xp)))throw new Error("Missing reward data");
+        state=data;lastFetch=Date.now();drawProgress();
+        if(notify&&previous&&Number(data.xp)>Number(previous.xp)){
+          const a=levelInfo(previous.xp),b=levelInfo(data.xp);
+          showToast(b.level>a.level?"Level up! Level "+b.level+" · "+b.title+" · +"+num(data.xp-previous.xp)+" XP":"+"+num(data.xp-previous.xp)+" XP earned","success");
+        }
+        return state;
+      }catch(error){
+        if(seq===stateSeq&&String(currentUser?.id||"")===id){
+          console.warn("Collector game unavailable",error);
+          if(!state){
+            ["collectorHomeProgress","collectorGameProgress"].forEach(el=>{const e=document.getElementById(el);if(e)e.innerHTML='<div class="game-empty">Collector rewards are not available yet. <button type="button" class="btn" data-game-retry>Retry</button></div>';});
+            document.querySelectorAll("[data-game-retry]").forEach(b=>b.onclick=()=>refresh({force:true}));
+          }
+        }
+        return null;
+      }finally{if(seq===stateSeq)inFlight=null;}
+    })();
+    return inFlight;
+  }
+  function renderLeaderboard(){
+    const el=document.getElementById("leaderboardResults");if(!el)return;
+    el.innerHTML=`<div id="collectorGameProgress" aria-live="polite">${fullMarkup()}</div>
+      <section class="game-panel game-rank-panel"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY COMPETITION</span><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
+      <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
+      <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
+      <div id="collectorBoardRows" aria-live="polite"></div></section>
+      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a verified card earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Rarity is based on verified card facts, not market price. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
+    el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.gameMode;subject="";subjectLabel="";loadBoard();});
+    document.getElementById("collectorPeriod").onchange=e=>{period=e.target.value;loadBoard();};
+    document.getElementById("collectorBoardRefresh").onclick=()=>{refresh({force:true});loadBoard();};
+    document.getElementById("collectorBoardBack").onclick=()=>{mode=mode==="card_collectors"?"cards":"players";subject="";subjectLabel="";loadBoard();};
+    refresh();loadBoard();
+  }
+  async function loadBoard(){
+    const el=document.getElementById("collectorBoardRows");if(!el||!currentUser)return;
+    const id=String(currentUser.id),seq=++boardSeq;
+    const info=boardInfo[mode],isChild=mode==="card_collectors"||mode==="player_collectors";
+    document.getElementById("collectorBoardTitle").textContent=isChild?subjectLabel:info[0];
+    document.getElementById("collectorBoardDescription").textContent=info[1];
+    document.getElementById("collectorBoardBack").classList.toggle("hidden",!isChild);
+    document.getElementById("collectorPeriodLabel").classList.toggle("hidden",mode!=="xp");
+    document.getElementById("collectorPeriod").value=period;
+    document.querySelectorAll("[data-game-mode]").forEach(b=>{
+      const active=b.dataset.gameMode===(mode==="card_collectors"?"cards":mode==="player_collectors"?"players":mode);
+      b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));
+    });
+    el.innerHTML='<div class="game-empty">Loading rankings…</div>';
+    try{
+      const {data,error}=await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all"});
+      if(error)throw error;
+      if(seq!==boardSeq||String(currentUser?.id||"")!==id||document.getElementById("collectorBoardRows")!==el)return;
+      if(!Array.isArray(data))throw new Error("Invalid leaderboard data");
+      if(!data.length){el.innerHTML='<div class="game-empty">No rankings yet. Start collecting to get on the board.</div>';return;}
+      const drill=mode==="cards"||mode==="players";
+      el.innerHTML='<div class="game-rank-list">'+data.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${num(r.score)}</strong><span>${info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
+      el.querySelectorAll("[data-game-row]").forEach(b=>b.onclick=()=>{
+        const row=data[Number(b.dataset.gameRow)];if(!row)return;
+        subject=String(row.key);subjectLabel=String(row.label);mode=mode==="cards"?"card_collectors":"player_collectors";loadBoard();
+      });
+    }catch(error){
+      if(seq!==boardSeq||String(currentUser?.id||"")!==id)return;
+      console.warn("Leaderboard unavailable",error);el.innerHTML='<div class="game-empty">Rankings are temporarily unavailable. <button type="button" class="btn" data-game-board-retry>Retry</button></div>';
+      el.querySelector("[data-game-board-retry]").onclick=loadBoard;
+    }
+  }
+  function openCardBoard(id,label){
+    if(!id)return;
+    mode="card_collectors";subject=String(id);subjectLabel=String(label||"Card collectors");
+    closeModal("cardDetailModal");showScreen("leaderboard");
+  }
+  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard};
+})(globalThis);
