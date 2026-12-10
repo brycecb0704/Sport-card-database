@@ -43,6 +43,17 @@ function type(c){
  if(v&&!["base","base card","regular","standard","rookie","rookie card"].includes(v))return "Other variant";
  return "Base / standard";
 }
+function cardTypes(c){
+ const out=new Set([type(c)]);
+ if(truth(c.rookie))out.add("Rookie");
+ if(truth(c.numbered)||positive(c.print_run))out.add("Numbered");
+ if(truth(c.autographed))out.add("Autograph");
+ if(truth(c.patch)||truth(c.relic))out.add("Relic");
+ if(truth(c.short_print)||truth(c.variation))out.add("Variation / SP");
+ if(truth(c.insert_card))out.add("Insert");
+ const p=norm(c.parallel);if(p&&!["base","base card","regular","standard","unknown","uncertain","unconfirmed","ambiguous"].includes(p))out.add("Parallel");
+ return [...out];
+}
 function buildIndex(cards,sets){
  const groups=new Map(),aliases=new Map(),players=new Map(),cardSets=new Map(),cardPlayers=new Map(),seen=new Set();
  function addSet(s){
@@ -54,6 +65,7 @@ function buildIndex(cards,sets){
   const declared=positive(s.total_cards)||positive(s.card_count);
   if(Number.isInteger(declared)&&declared>0)g.declared.add(declared);
   g.verified=g.verified||truth(s.verified);
+  if(!g.imagePath&&s.front_image_path)g.imagePath=str(s.front_image_path);
   return g;
  }
  for(const s of sets)addSet(s);
@@ -103,13 +115,13 @@ function filterCards(cards,owned,f,lookupSet=()=>"",valueOf=()=>0){
  const items=cards.filter(c=>{
   const has=owned.has(id(c));
   if(f.owned==="owned"&&!has||f.owned==="missing"&&has)return false;
-  if(f.year&&year(c)!==f.year||f.kind&&type(c)!==f.kind||f.set&&lookupSet(c)!==f.set)return false;
+  if(f.year&&year(c)!==f.year||f.kind&&!cardTypes(c).includes(f.kind)||f.set&&lookupSet(c)!==f.set)return false;
   return matches(f.search,[subjectName(c),c.name,c.card_number,year(c),brand(c),c.set_name,series(c),c.parallel,c.variant_type,c.variant,c.team,type(c),c.print_run?" /"+c.print_run:""].join(" "));
  });
  const compareNumber=(a,b)=>str(a.card_number).localeCompare(str(b.card_number),undefined,{numeric:true,sensitivity:"base"});
  return items.sort((a,b)=>f.sort==="year"?Number(year(b)||0)-Number(year(a)||0)||compareNumber(a,b):f.sort==="value"?positive(valueOf(b))-positive(valueOf(a))||compareNumber(a,b):f.sort==="name"?str(a.name).localeCompare(str(b.name))||compareNumber(a,b):compareNumber(a,b)||str(a.name).localeCompare(str(b.name))||str(a.parallel).localeCompare(str(b.parallel)));
 }
-const pure={setIdentity,playerIdentity,type,buildIndex,ownershipIndex,stats,filterCards,matches};
+const pure={setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
 const esc=v=>str(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
@@ -136,6 +148,17 @@ function select(label,key,values,selected,first){return '<label>'+esc(label)+'<s
 function choices(values,selected){return values.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(l)+'</option>').join("");}
 function optionsSort(key,selected,values){return '<label>Sort<select class="field" data-browse-filter="'+key+'">'+choices(values,selected)+'</select></label>';}
 function searchControl(value,placeholder){return '<label class="browse-search">Search<input class="field" type="search" data-browse-filter="search" value="'+esc(value)+'" placeholder="'+esc(placeholder)+'"></label>';}
+function incompleteWarning(){
+ const partial=(typeof databaseLoadErrors!=="undefined"?databaseLoadErrors:[]).some(e=>/Google Sheets Catalog|\.cards$|\.card_sets$|\.card_ownership$/.test(String(e.table)));
+ return partial?'<p class="browse-note" role="status">Some catalog or ownership data could not load. These counts may be incomplete; refresh before relying on the checklist.</p>':"";
+}
+function imageFor(kind,g){
+ const path=kind==="sets"?g.imagePath:(g.playerIds.size===1?allPlayers.find(p=>g.playerIds.has(String(p.id)))?.headshot_path:"");
+ if(!path)return "";
+ const raw=str(path);if(/^https?:\/\//i.test(raw))return raw;
+ if(/^[a-z][a-z0-9+.-]*:/i.test(raw)||raw.startsWith("//"))return "";
+ try{return catalogSupabase.storage.from("catalog-images").getPublicUrl(raw).data?.publicUrl||"";}catch{return "";}
+}
 function progress(s){return '<div class="browse-progress"><div><strong>'+num(s.unique)+' / '+num(s.total)+'</strong><span>'+pct(s.percent)+' catalog coverage</span></div><progress max="'+Math.max(1,s.total)+'" value="'+s.unique+'" aria-label="Catalog cards owned"></progress></div>';}
 function coverageStats(s){return '<div class="browse-stat-grid"><div><span>Catalog entries</span><strong>'+num(s.total)+'</strong></div><div><span>You own</span><strong>'+num(s.unique)+'</strong></div><div><span>Still to collect</span><strong>'+num(s.missing)+'</strong></div><div><span>Copies owned</span><strong>'+num(s.copies)+'</strong></div><div><span>Priced subtotal</span><strong>'+money(s.value)+'</strong><small>'+num(s.priced)+' / '+num(s.unique)+' owned entries priced</small></div></div>';}
 function years(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>Number(b)-Number(a)||a.localeCompare(b));}
@@ -156,14 +179,14 @@ function draw(kind){
  filtered.sort((a,b)=>f.sort==="owned"?b.s.unique-a.s.unique||a.g.name.localeCompare(b.g.name):f.sort==="progress"?b.s.percent-a.s.percent||b.s.unique-a.s.unique:f.sort==="name"?a.g.name.localeCompare(b.g.name):f.sort==="year"?Number(b.g.year||0)-Number(a.g.year||0)||a.g.name.localeCompare(b.g.name):b.s.total-a.s.total||a.g.name.localeCompare(b.g.name));
  page[kind]=Math.min(page[kind],Math.max(1,Math.ceil(filtered.length/pageSize)));
  const visible=filtered.slice((page[kind]-1)*pageSize,page[kind]*pageSize);
- target.innerHTML='<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
+ target.innerHTML=incompleteWarning()+'<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
  (kind==="sets"?select("Year","year",years(rows.map(r=>r.year)),f.year,"All years")+select("Brand","brand",alpha(rows.map(r=>r.brand)),f.brand,"All brands"):select("Team","team",alpha(rows.flatMap(r=>[...r.teams])),f.team,"All teams"))+
  '<label>Collection<select class="field" data-browse-filter="owned">'+choices([["","All"],["owned","I own cards"],["missing","In progress"],["complete","All known entries owned"]],f.owned||"")+'</select></label>'+
  optionsSort("sort",f.sort||"count",[["count","Most catalog cards"],["name","Name A–Z"],["owned","Most owned"],["progress","Collection progress"],...(kind==="sets"?[["year","Newest year"]]:[])])+
  '</div><div class="browse-result-heading"><strong>'+num(filtered.length)+' '+kind+'</strong><span>Coverage reflects the loaded catalog, not an exhaustive checklist.</span></div><div class="browse-directory">'+visible.map(({g,s},i)=>{
  const desc=kind==="players"?[g.sport,[...g.teams].slice(0,2).join(", "),num(g.sets.size)+" sets"].filter(Boolean).join(" · "):[g.year,g.brand,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ");
- const glyph=kind==="players"?g.name.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase():g.year||"SET";
- return '<button type="button" class="browse-directory-card" data-browse-open="'+i+'"><div class="browse-directory-top"><span class="browse-avatar">'+esc(glyph)+'</span><div><strong>'+esc(g.name)+'</strong><span>'+esc(desc)+'</span></div></div>'+progress(s)+'<div class="browse-directory-footer"><span>'+num(s.total)+' catalog entries</span><strong>Explore →</strong></div></button>';
+ const glyph=kind==="players"?g.name.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase():g.year||"SET",image=imageFor(kind,g);
+ return '<button type="button" class="browse-directory-card" data-browse-open="'+i+'"><div class="browse-directory-top"><span class="browse-avatar">'+esc(glyph)+(image?'<img src="'+esc(image)+'" alt="" loading="lazy" onerror="this.remove()">':"")+'</span><div><strong>'+esc(g.name)+'</strong><span>'+esc(desc)+'</span></div></div>'+progress(s)+'<div class="browse-directory-footer"><span>'+num(s.total)+' catalog entries</span><strong>Explore →</strong></div></button>';
  }).join("")+'</div>'+(visible.length?"":'<div class="game-empty">No matching '+kind+'. Try different filters.</div>')+pageControls(filtered.length,page[kind],pageSize);
  target.querySelectorAll("[data-browse-open]").forEach(b=>b.onclick=()=>open(kind,visible[Number(b.dataset.browseOpen)].g.key));
  wireFilters(kind,target,false);wirePages(kind,target,false);
@@ -198,14 +221,14 @@ function drawDetail(kind,g,target){
  const f=detailFilter[kind],ix=index(),values=new Map(),valueOf=c=>{const key=id(c);if(!values.has(key))values.set(key,getDisplayValue(c));return values.get(key);},s=stats(g.cards,owned,valueOf);
  const groups=kind==="players"?[...g.sets].map(k=>ix.groups.get(k)).filter(Boolean).sort((a,b)=>Number(b.year||0)-Number(a.year||0)||a.name.localeCompare(b.name)):[];
  const groupLabel=x=>[x.year,x.brand,x.name,x.series!==x.name?x.series:""].filter(Boolean).join(" · ");
- const kinds=alpha(g.cards.map(type));
+ const kinds=alpha(g.cards.flatMap(cardTypes));
  const list=filterCards(g.cards,owned,f,c=>ix.cardSets.get(id(c))||"",valueOf);
  f.page=Math.min(Math.max(1,f.page||1),Math.max(1,Math.ceil(list.length/detailSize)));
  const visible=list.slice((f.page-1)*detailSize,f.page*detailSize);
  const declared=g.declared?[...g.declared]:[];
  const details=kind==="players"?[g.sport,[...g.teams].join(" · "),years([...g.years]).slice(-1)[0]&&years([...g.years])[0]?years([...g.years]).slice(-1)[0]+"–"+years([...g.years])[0]:""].filter(Boolean).join(" · "):[g.year,g.brand,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ");
  const ambiguity=kind==="players"&&g.playerIds.size>1?'<p class="browse-note">Multiple player records share this name and sport. This is a catalog subject group, not a confirmed single-person identity.</p>':"";
- target.innerHTML='<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head"><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p></div>'+progress(s)+coverageStats(s)+
+ target.innerHTML=incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head"><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p></div>'+progress(s)+coverageStats(s)+
  (kind==="sets"?'<div class="browse-note"><strong>Base / standard: '+num(s.baseOwned)+' / '+num(s.base)+'</strong> known catalog entries. '+(declared.length===1?'Declared checklist size: '+num(declared[0])+'. ':declared.length>1?'Sources disagree on declared checklist size. ':'')+'Parallels and inserts can make the loaded catalog larger than the declared checklist. Coverage is not a guarantee of a complete set.</div>':ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
  '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
