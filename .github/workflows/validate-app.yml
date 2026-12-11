@@ -85,7 +85,7 @@ jobs:
         run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-admin-mode.sql
 
   validate-studio-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
