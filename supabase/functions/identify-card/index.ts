@@ -70,9 +70,11 @@ Deno.serve(async (request: Request) => {
   }
 
   // Explicitly confirm that the caller has a valid Supabase session.
+  const started=Date.now();
   try {
     const authResponse = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { Authorization: authorization, apikey: apiKeyHeader },
+      signal:AbortSignal.timeout(8000),
     });
     if (!authResponse.ok) {
       return jsonResponse({ error: "Your session is invalid or expired. Please sign in again." }, 401);
@@ -140,16 +142,21 @@ Fields to return (use "" for anything you cannot determine, never guess):
     let aiResult: any = null;
     let lastStatus = 0;
     let lastError = "";
+    const deadline=started+90000;
     // The old working Apps Script retried temporary Gemini busy/rate-limit errors.
     // Keep that resilience here without changing the website's API contract.
     for (let attempt = 1; attempt <= 2; attempt++) {
       let aiResponse: Response;
+      const remaining=deadline-Date.now();
+      if(remaining<5000)return jsonResponse({error:"Recognition time budget exhausted. Try a clear front and back photo."},504);
+      const timeoutMs=Math.min(remaining,attempt===1?55000:30000);
+      const attemptStarted=Date.now();
       try {
         aiResponse = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
         {
           method: "POST",
-          signal: AbortSignal.timeout(30000),
+          signal: AbortSignal.timeout(timeoutMs),
           headers: {
             "Content-Type": "application/json",
             "x-goog-api-key": geminiApiKey,
@@ -176,19 +183,21 @@ Fields to return (use "" for anything you cannot determine, never guess):
       );
 
       } catch (error) {
-        if (attempt === 2) throw error;
-        await new Promise(resolve => setTimeout(resolve, 1200));
+        console.warn("Recognition attempt failed",JSON.stringify({attempt,elapsed_ms:Date.now()-attemptStarted,error_type:error instanceof Error?error.name:"Unknown"}));
+        if (attempt === 2||deadline-Date.now()<6500) throw error;
+        await new Promise(resolve => setTimeout(resolve, 1500));
         continue;
       }
       lastStatus = aiResponse.status;
+      console.info("Recognition response",JSON.stringify({attempt,status:lastStatus,elapsed_ms:Date.now()-attemptStarted,front_chars:image.length,back_chars:backImage.length}));
       const responseText = await aiResponse.text();
       try { aiResult = JSON.parse(responseText); } catch { aiResult = { raw_response: responseText.slice(0, 1000) }; }
       if (aiResponse.ok) break;
 
       lastError = String(aiResult?.error?.message || aiResult?.message || "Gemini request failed");
       console.error("Gemini identification request failed:", lastStatus, lastError.slice(0, 400));
-      if ((lastStatus === 429 || lastStatus === 503) && attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+      if ((lastStatus === 429 || lastStatus === 503 || lastStatus === 502 || lastStatus === 504) && attempt < 2 && deadline-Date.now()>6500) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
         continue;
       }
       if (lastStatus === 429) {
@@ -268,6 +277,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
       }, 422);
     }
 
+    console.info("Recognition completed",JSON.stringify({elapsed_ms:Date.now()-started,confidence:normalized.confidence,has_number:!!normalized.card_number}));
     return jsonResponse({ card: normalized });
   } catch (error) {
     console.error("Unexpected card-identification error:", error);
