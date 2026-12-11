@@ -8290,7 +8290,7 @@ function renderAIIdentificationReview(data) {
   panel.innerHTML = `
     <div class="ai-review-heading"><div><strong>AI identification results</strong></div><span class="ai-confidence">${escapeHtml(confidence)}</span></div>
     <dl class="ai-review-grid">${fields.map(([label,val]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(val)}</dd></div>`).join("")}</dl>
-    <div class="ai-review-actions"><button type="button" class="btn btn-primary" onclick="searchCatalogFromAI()">Find matches</button><button type="button" class="btn btn-secondary" onclick="clearAIIdentificationReview()">Clear</button><button type="button" id="createIdentifiedCardButton" class="btn btn-secondary hidden" onclick="createIdentifiedCard()">Add as new card</button></div>
+    <div class="ai-review-actions"><button type="button" class="btn btn-primary" onclick="searchCatalogFromAI()">Find matches</button><button type="button" class="btn btn-secondary" onclick="clearAIIdentificationReview()">Clear</button><button type="button" id="createIdentifiedCardButton" class="btn btn-secondary hidden" onclick="createIdentifiedCard()">Add to my collection &amp; catalog</button></div>
     `;
   panel.classList.remove("hidden");
   if (search) search.value = value("name","Name","player","Player","player_name","playerName");
@@ -8327,10 +8327,13 @@ async function createIdentifiedCard() {
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
   }
-  const confirmed = confirm("Create a shared, unverified catalog card for " + name + " #" + number + "? Check the identified year, set and parallel first. Everyone will use this catalog entry.");
+  const confirmed = confirm("Add one copy of " + name + " #" + number + " to your collection and submit the new shared catalog entry for admin review?");
   if (!confirmed) return;
   const button = document.getElementById("createIdentifiedCardButton");
-  if (button) { button.disabled = true; button.textContent = "Saving…"; }
+  if(button?.disabled)return;
+  const ownerId=String(currentUser.id);
+  let createdRecord=null;
+  if (button) { button.disabled = true; button.textContent = "Adding card…"; }
   try {
     const result = await supabaseClient.functions.invoke("create-identified-card", {
       body: {card: {
@@ -8349,6 +8352,8 @@ async function createIdentifiedCard() {
     }
     if (!result.data?.card?.id) throw new Error("No card was returned.");
     const created = result.data.card;
+    createdRecord=created;
+    if(String(currentUser?.id)!==ownerId)throw Error("Session changed. Sign in again.");
     // Use the authoritative returned record. No full master download before ownership entry.
     supabaseCardById.set(String(created.id),created);
     supabaseCardByCatalogId.set(String(created.card_id),created);
@@ -8356,18 +8361,24 @@ async function createIdentifiedCard() {
     let card=getCard(created.card_id)||getCard(created.id);
     if(!card){card={...created,card_id:String(created.card_id),sport,player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
     if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
+    if(button)button.textContent="Saving your copy…";
+    const ownership=await ensureFirstOwnership(created,ownerId);
+    updateUserInterface();renderAllScreens();
     clearAIIdentificationReview();
     closeModal("addCardModal");
-    await openOwnershipEditor(card.card_id);
-    showToast(result.data.created ? "Shared card created. Add your copy." : "Existing card found. Add your copy.", "success");
+    openOwnershipEditor(card.card_id);
+    showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Admin review pending.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
     if (needsCardPriceRefresh(card)) {
       void refreshCardPrice(card.card_id, false, true);
     }
   } catch (error) {
     console.error("Create identified card:", error);
-    showToast(error.message || "Unable to create shared card.", "error");
+    if(createdRecord&&String(currentUser?.id)===ownerId){
+      closeModal("addCardModal");openOwnershipEditor(createdRecord.card_id);
+      showToast("Catalog entry saved, but ownership was not confirmed. Press Save in your collection editor to finish adding it. "+String(error?.message||error),"error");
+    }else showToast(error.message || "Unable to create shared card.", "error");
   } finally {
-    if (button) { button.disabled = false; button.textContent = "Add as new card"; }
+    if (button) { button.disabled = false; button.textContent = "Add to my collection & catalog"; }
   }
 }
 
@@ -9604,6 +9615,38 @@ async function ensureSupabaseCard(catalogCard) {
 // SAVE / UPDATE OWNERSHIP
 // ============================================================
 
+// Update the local view only after the database confirms ownership.
+function cacheSavedOwnership(localRow,cardId){
+  const user=String(localRow.user_id),uuid=String(localRow.card_id);
+  const existingIndex=allOwnership.findIndex(o=>String(o.user_id)===user&&String(o.card_id)===uuid);
+  if(existingIndex>=0)allOwnership[existingIndex]=localRow;else allOwnership.push(localRow);
+  for(const id of new Set([String(cardId),uuid,String(resolveCatalogCardId(uuid))])){
+    ownershipByUserCard.set(user+"|"+id,localRow);
+    const rows=(ownershipsByCard.get(id)||[]).filter(o=>String(o.user_id)!==user);
+    ownershipsByCard.set(id,[...rows,localRow]);
+  }
+  CatalogExplorer.invalidateOwnership();
+  void CollectorGame.refresh({force:true,notify:true});
+}
+
+// Idempotent first-copy save: never reset an existing ownership record.
+async function ensureFirstOwnership(card,userId){
+  if(String(currentUser?.id)!==String(userId))throw Error("Session changed. Sign in again.");
+  const payload={user_id:userId,card_id:card.id,quantity:1,possession:"Collection"};
+  const result=await supabaseClient.from("card_ownership").upsert(payload,{onConflict:"user_id,card_id",ignoreDuplicates:true}).select("*").maybeSingle();
+  if(result.error)throw result.error;
+  let row=result.data;
+  if(!row){
+    const existing=await supabaseClient.from("card_ownership").select("*").eq("user_id",userId).eq("card_id",card.id).maybeSingle();
+    if(existing.error)throw existing.error;
+    row=existing.data;
+  }
+  if(!row||String(row.user_id)!==String(userId)||String(row.card_id)!==String(card.id))throw Error("Ownership save could not be confirmed.");
+  if(String(currentUser?.id)!==String(userId))throw Error("Session changed. Check your collection after signing in again.");
+  cacheSavedOwnership(row,card.card_id);
+  return row;
+}
+
 async function saveOwnershipRecord(
   cardId,
   ownershipData,
@@ -9681,27 +9724,7 @@ async function saveOwnershipRecord(
         numberValue(data.quantity)
     };
 
-  const existingIndex =
-    allOwnership.findIndex(
-      item =>
-        String(item.user_id) === savingUserId &&
-        String(item.card_id) === String(resolvedCardId)
-    );
-
-  if (existingIndex >= 0) {
-    allOwnership[existingIndex] = localRow;
-  } else {
-    allOwnership.push(localRow);
-  }
-
-  // Keep both catalog-ID and UUID indexes up to date without downloading the master catalog again.
-  for(const id of new Set([String(cardId),String(resolvedCardId),String(resolveCatalogCardId(resolvedCardId))])){
-    ownershipByUserCard.set(String(localRow.user_id)+"|"+id,localRow);
-    const rows=(ownershipsByCard.get(id)||[]).filter(o=>String(o.user_id)!==String(localRow.user_id));
-    ownershipsByCard.set(id,[...rows,localRow]);
-  }
-  CatalogExplorer.invalidateOwnership();
-  void CollectorGame.refresh({force:true,notify:true});
+  cacheSavedOwnership(localRow,cardId);
   return localRow;
 }
 
@@ -12145,6 +12168,6 @@ if (
 // ============================================================
 
 </script>    
-<script src="assets/collector-support.js" defer></script>
+<script src="assets/collector-support.js?v=4" defer></script>
 </body>
 </html>
