@@ -3862,6 +3862,21 @@
   // DATABASE HELPERS
   // ============================================================
 
+  // A reviewed shared record is authoritative for its exact stable ID.
+  function mergeReviewedCatalogCard(master,db,set,sport){
+    return {...master,...db,card_id:String(db.card_id),name:db.name||master.name,player_name:db.name||master.player_name,card_number:db.card_number||master.card_number,year_made:db.year_made||master.year_made,card_brand:db.card_brand||master.card_brand,card_series:db.card_series||master.card_series,card_set_id:set?.id||db.card_set_id||master.card_set_id,set_name:set?.name||master.set_name,sport:sport||master.sport,variant:db.variant_type||"",parallel:db.parallel||"",front_image_path:db.front_image_path||master.front_image_path,back_image_path:db.back_image_path||master.back_image_path};
+  }
+  function applyReviewedCatalogCard(db,set){
+    supabaseCardById.set(String(db.id),db);supabaseCardByCatalogId.set(String(db.card_id),db);
+    const index=allSupabaseCards.findIndex(c=>String(c.id)===String(db.id));if(index>=0)allSupabaseCards[index]=db;else allSupabaseCards.push(db);
+    const master=cardById.get(String(db.card_id))||{};
+    const merged=mergeReviewedCatalogCard(master,db,set,allSports.find(s=>String(s.id)===String(db.sport_id))?.name);
+    const cardIndex=allCards.findIndex(c=>String(c.card_id)===String(db.card_id));if(cardIndex>=0)allCards[cardIndex]=merged;else allCards.push(merged);
+    cardById.set(String(db.card_id),merged);
+    CatalogExplorer.invalidate();updateUserInterface();populateAllFilters();
+    if(activeScreen!=="admin")renderAllScreens();
+  }
+
   function getCard(cardId) {
 
     // 1. Normal catalog lookup: Google Sheets card_id.
@@ -4790,7 +4805,9 @@
         };
       });
 
-    allCards = [...sheetCards, ...supabaseOnlyCards].sort(
+    const verifiedByCatalogId=new Map(allSupabaseCards.filter(c=>c.verified&&c.card_number&&c.card_set_id).map(c=>[String(c.card_id),c]));
+    const reviewedSheetCards=sheetCards.map(master=>{const db=verifiedByCatalogId.get(String(master.card_id));const set=db&&supabaseSetsById.get(String(db.card_set_id));return db&&set?mergeReviewedCatalogCard(master,db,set,sportsById.get(String(db.sport_id))?.name):master;});
+    allCards = [...reviewedSheetCards, ...supabaseOnlyCards].sort(
       (a, b) => clean(a.name).localeCompare(clean(b.name))
     );
 
