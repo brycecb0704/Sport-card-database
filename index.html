@@ -5967,24 +5967,10 @@ function getCurrentUserOwnershipSummary() {
   }
 
   async function refreshSelectedCollectionPrices() {
-    if (!currentUser) { showToast("Please log in first.", "error"); return; }
-    const ids = Array.from(selectedCollectionCardIds);
-    if (!ids.length) { showToast("Select one or more cards first.", "info"); return; }
-    const batch = ids.slice(0, 5);
-    if (ids.length > batch.length) showToast("Refreshing 5 selected cards to protect free-tier limits. Select the remaining cards for another batch.", "info");
-    let completed = 0;
-    for (const id of batch) {
-      try {
-        const succeeded = await refreshCardPrice(id);
-        if (succeeded === true) completed++;
-      } catch (error) {
-        console.warn("Selected card price refresh failed:", id, error);
-      }
-    }
-    await loadDatabase();
-    updateUserInterface();
-    renderAllScreens();
-    showToast("Price refresh attempted for " + completed + " of " + batch.length + " selected cards.", completed ? "success" : "error");
+    if(!currentUser)return showToast("Please log in first.","error");
+    const ids=Array.from(selectedCollectionCardIds);
+    if(!ids.length)return showToast("Select one or more cards first.","info");
+    await runPriceBatch(ids.slice(0,5),Math.max(0,ids.length-5));
   }
 
   async function removeSelectedCollectionCards() {
@@ -10954,53 +10940,60 @@ function needsCardPriceRefresh(cardOrId) {
 // Deliberately capped at five cards per click because each refresh may use a
 // paid/limited sold-comps request. Only cards in the current collection that
 // are missing a recent price attempt are queued.
-async function refreshCollectionPrices() {
-  if (!currentUser) {
-    showToast("Please log in first.", "error");
-    return;
+const priceAttemptResults=new Map();
+const pendingPriceRefreshes=new Map();
+let priceBatchRunning=false;
+function recordPriceAttempt(cardId,status,message,price=null){
+  priceAttemptResults.set(String(resolveCatalogCardId(cardId)||cardId),{status,message:String(message||""),price});
+}
+function showPriceBatchReport(rows,remaining,busy){
+  let modal=document.getElementById("priceBatchReport");
+  if(!modal){
+    modal=document.createElement("div");modal.id="priceBatchReport";modal.className="modal-backdrop hidden";
+    modal.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-label="Pricing results"><div class="modal-header"><h3>Pricing results</h3><button class="modal-close" type="button" aria-label="Close" onclick="closeModal(\'priceBatchReport\')">×</button></div><div class="modal-body" id="priceBatchResults" aria-live="polite"></div></section>';
+    document.body.appendChild(modal);
   }
-
-  const ownedRows = getCurrentUserOwnershipSummary().byPossession.Collection || [];
-  const seen = new Set();
-  const staleCards = [];
-
-  for (const row of ownedRows) {
-    const card = getCard(row.card_id);
-    if (!card) continue;
-    const key = String(card.card_id);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (needsCardPriceRefresh(card)) staleCards.push(card);
-  }
-
-  if (!staleCards.length) {
-    showToast("All collection cards have a pricing attempt within the last 24 hours.", "info");
-    return;
-  }
-
-  const batch = staleCards.slice(0, 5);
-  showToast(
-    `Refreshing ${batch.length} card(s). ${Math.max(0, staleCards.length - batch.length)} more need pricing; run again later if needed.`,
-    "info"
-  );
-
-  let succeeded = 0;
-  for (const card of batch) {
-    try {
-      const refreshed = await refreshCardPrice(card.card_id);
-      if (refreshed === true) succeeded++;
-    } catch (error) {
-      console.warn("Collection price refresh failed for", card.card_id, error);
+  const summary=rows.filter(r=>r.status==="priced").length;
+  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Catalog review needed",no_match:"No reliable match",error:"Request failed",pending:"Searching…"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p></article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another batch to protect free-tier limits.</p>':"");
+  if(!busy)showToast(summary+" of "+rows.length+" cards priced. See the detailed results.",summary?"success":"info");
+}
+async function runPriceBatch(ids,remaining=0){
+  if(priceBatchRunning)return showToast("A price refresh is already running.","info");
+  priceBatchRunning=true;const owner=String(currentUser?.id||"");
+  const rows=ids.map(id=>{const c=getCard(id)||{};return {id,name:c.name||id,identity:[c.year_made,c.card_brand,getSetName(c),c.card_number?"#"+c.card_number:"Number unavailable",c.parallel].filter(Boolean).join(" · "),status:"pending",message:"Not searched yet"};});
+  showPriceBatchReport(rows,remaining,true);openModal("priceBatchReport");
+  try{
+    for(const row of rows){
+      if(String(currentUser?.id||"")!==owner)return;
+      row.message="Requesting pricing evidence";showPriceBatchReport(rows,remaining,true);
+      const ok=await refreshCardPrice(row.id,true,true);
+      const result=priceAttemptResults.get(String(resolveCatalogCardId(row.id)||row.id));
+      Object.assign(row,result||{status:ok?"priced":"error",message:ok?"Price saved":"No response from the pricing function."});
+      showPriceBatchReport(rows,remaining,true);
     }
-  }
-
-  showToast(
-    `Pricing complete: ${succeeded} of ${batch.length} received reliable estimates. Open an unpriced card to see its pricing evidence or catalog review message.`,
-    succeeded ? "success" : "error"
-  );
+    showPriceBatchReport(rows,remaining,false);
+  }finally{priceBatchRunning=false;}
+}
+async function refreshCollectionPrices() {
+  if(!currentUser)return showToast("Please log in first.","error");
+  const rows=getCurrentUserOwnershipSummary().activeOwnership;
+  const cards=[...new Map(rows.map(o=>getCard(o.card_id)).filter(Boolean).map(c=>[String(c.card_id),c])).values()];
+  const stale=cards.filter(c=>needsCardPriceRefresh(c)||!(Number(getPrice(c.card_id)?.estimated_value)>0));
+  if(!stale.length)return showToast("Your collection has recent price estimates.","info");
+  // Oldest attempt first, so an unresolved card cannot prevent later cards being tried.
+  stale.sort((a,b)=>(Date.parse(getPrice(a.card_id)?.fetched_at)||0)-(Date.parse(getPrice(b.card_id)?.fetched_at)||0));
+  await runPriceBatch(stale.slice(0,5).map(c=>c.card_id),Math.max(0,stale.length-5));
 }
 
-async function refreshCardPrice(
+async function refreshCardPrice(cardId,forceRefresh=false,silent=false){
+  const id=cardId||selectedCard?.card_id;if(!id)return false;
+  const key=String(resolveCatalogCardId(id)||id);
+  if(pendingPriceRefreshes.has(key))return pendingPriceRefreshes.get(key);
+  const task=performCardPriceRefresh(id,forceRefresh,silent);
+  pendingPriceRefreshes.set(key,task);
+  try{return await task;}finally{pendingPriceRefreshes.delete(key);}
+}
+async function performCardPriceRefresh(
   cardId,
   forceRefresh = false,
   silent = false
@@ -11033,6 +11026,7 @@ async function refreshCardPrice(
     try {
       resolvedPriceCardId = await resolveOwnershipCardId(cardId);
     } catch (error) {
+      recordPriceAttempt(cardId,"error",error.message||"Unable to link card for pricing.");
       if (!silent) showToast(error.message || "Unable to link card for pricing.", "error");
       return false;
     }
@@ -11063,6 +11057,7 @@ async function refreshCardPrice(
     // the card_prices table refresh is delayed or its SELECT policy prevents
     // the normal reload from returning the new row.
     const refreshedPrice = result.data;
+    if(!refreshedPrice||refreshedPrice.error||!refreshedPrice.card_id||!refreshedPrice.source)throw Error(refreshedPrice?.error||"Pricing function returned no price record.");
     // Pricing responses already contain the shared price record. Avoid
     // re-downloading the entire 50k+ catalog after each auto lookup.
     if (
@@ -11107,9 +11102,11 @@ async function refreshCardPrice(
 
     const usableEstimate = Number(refreshedPrice?.estimated_value);
     if (!Number.isFinite(usableEstimate) || usableEstimate <= 0) {
+      recordPriceAttempt(cardId,refreshedPrice.identity_needs_review||String(refreshedPrice.price_note||"").startsWith("Catalog identity needs review:")?"review":"no_match",refreshedPrice.price_note||"No reliable estimate. "+Number(refreshedPrice.listing_count||0)+" matching listings.",refreshedPrice);
       if (!silent) showToast(refreshedPrice?.identity_needs_review ? (refreshedPrice.price_note || "Catalog identity needs review.") : "No reliable price found for this exact card yet.", "info");
       return false;
     }
+    recordPriceAttempt(cardId,"priced",money(usableEstimate)+" · "+String(refreshedPrice.price_note||refreshedPrice.source),refreshedPrice);
     if (!silent) showToast("Price estimate updated (" + String(refreshedPrice.source || "reference").replace(/_/g, " ") + ").", "success");
     return true;
 
@@ -11148,6 +11145,7 @@ async function refreshCardPrice(
       }
     }
 
+    recordPriceAttempt(cardId,"error",priceErrorMessage);
     if (silent) automaticPricingFailures.set(String(cardId), Date.now());
     if (!silent) showToast(priceErrorMessage, "error");
     return false;
