@@ -1,0 +1,34 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const html=fs.readFileSync("index.html","utf8");
+const scan=html.slice(html.indexOf("async function identifyCardFromImage("),html.indexOf("async function fileToBase64("));
+const save=html.slice(html.indexOf("async function saveOwnershipRecord("),html.indexOf("// SAVE CARD",html.indexOf("async function saveOwnershipRecord(")));
+const modal=html.slice(html.indexOf("async function saveOwnershipFromModal("),html.indexOf("// DELETE OWNERSHIP",html.indexOf("async function saveOwnershipFromModal(")));
+assert(!modal.includes("await loadDatabase()"),"Save must not reload the master catalog");
+assert(!save.includes("await CollectorGame.refresh"),"XP must not block ownership save");
+assert(!scan.includes("40000"),"Premature 40s cutoff removed");
+(async()=>{
+ const statuses=[],toasts=[],filled=[];
+ const nodes={addCardPhotoStatus:{textContent:""}};
+ let requestOptions,timerDelay,cleared=false;
+ const card={name:"Test player",card_number:"001",confidence:"high"};
+ const identify=new Function("supabaseClient","fileToBase64","document","currentUser","showToast","fillCardFormFromAI","IDENTIFY_FUNCTION_NAME","setTimeout","clearTimeout","console",scan+";return identifyCardFromImage;")(
+ {functions:{invoke:async(name,options)=>{requestOptions=options;assert.equal(name,"identify-card");return {data:{card}};}}},async()=>({base64:"abc",mimeType:"image/jpeg"}),
+ {getElementById:id=>nodes[id]}, {id:"user"},(...a)=>toasts.push(a),c=>filled.push(c),"identify-card",
+ (fn,ms)=>{timerDelay=ms;return 7;},id=>{assert.equal(id,7);cleared=true;},console);
+ assert.deepEqual(await identify({name:"front.jpg"},{name:"back.jpg"}),card);
+ assert.equal(timerDelay,110000);assert.equal(requestOptions.timeout,110000);assert.ok(requestOptions.signal instanceof AbortSignal);
+ assert.equal(requestOptions.body.back_image,"abc");assert(cleared);assert.deepEqual(filled,[card]);
+ const allOwnership=[],ownershipByUserCard=new Map(),ownershipsByCard=new Map();
+ let xpCalled=0,invalidated=0;
+ const client={from:name=>({upsert:(payload)=>({select:()=>({maybeSingle:async()=>({data:{...payload,id:"owned"}})})})})};
+ const saveFn=new Function("currentUser","resolveOwnershipCardId","resolveCatalogCardId","supabaseClient","numberValue","allOwnership","ownershipByUserCard","ownershipsByCard","CatalogExplorer","CollectorGame",save+";return saveOwnershipRecord;")(
+ {id:"user"},async()=>"uuid",()=>"catalog",client,Number,allOwnership,ownershipByUserCard,ownershipsByCard,
+ {invalidateOwnership:()=>invalidated++},{refresh:()=>{xpCalled++;return new Promise(()=>{});}});
+ const saved=await saveFn("catalog",{quantity:2,possession:"Collection"});
+ assert.equal(saved.quantity,2);assert.equal(allOwnership.length,1);
+ assert.equal(ownershipByUserCard.get("user|catalog"),saved);assert.equal(ownershipByUserCard.get("user|uuid"),saved);
+ assert.equal(ownershipsByCard.get("catalog")[0],saved);assert.equal(xpCalled,1);assert.equal(invalidated,1);
+ await saveFn("catalog",{quantity:3});assert.equal(allOwnership.length,1);assert.equal(ownershipByUserCard.get("user|catalog").quantity,3);
+ console.log("Scan deadline, front/back request, timer cleanup and nonblocking ownership saves passed");
+})().catch(e=>{console.error(e);process.exitCode=1;});

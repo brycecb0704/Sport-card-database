@@ -27,6 +27,8 @@ jobs:
         run: node --check assets/collector-support.js
       - name: Check critical workflow invariants
         run: python scripts/check-workflows.py
+      - name: Test add card timeout and nonblocking saves
+        run: node scripts/test-add-card-timeout.js
       - name: Test automatic AI catalog reconciliation
         run: node scripts/test-ai-catalog-match.js
       - name: Test exact AI shared-card set identity

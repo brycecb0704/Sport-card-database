@@ -4439,10 +4439,10 @@
       "https://docs.google.com/spreadsheets/d/" +
       GOOGLE_CATALOG_SHEET_ID +
       "/gviz/tq?tqx=out:json&sheet=" +
-      encodeURIComponent(sheetName);
+      encodeURIComponent(sheetName)+"&headers=1";
 
     const response = await fetch(url, {
-      cache: "default"
+      cache: "default",signal:AbortSignal.timeout(30000)
     });
 
     if (!response.ok) {
@@ -7610,8 +7610,10 @@ function getCurrentUserOwnershipSummary() {
       if (userChanged || !allCards.length) {
         await initializeApp();
       } else {
-        await loadDatabase();
-        showScreen(activeScreen || "home");
+        // A tab resume or camera picker should not trigger a 58k-row catalog reload.
+        // Shared prices are subscribed separately; use Refresh data for a catalog reload.
+        void CollectorGame.refresh();
+        void AdminMode.refresh();
       }
     } catch (error) {
       console.warn("Could not reconnect to Supabase when returning to the app:", error);
@@ -8347,8 +8349,12 @@ async function createIdentifiedCard() {
     }
     if (!result.data?.card?.id) throw new Error("No card was returned.");
     const created = result.data.card;
-    await loadDatabase();
-    const card = getCard(created.card_id) || getCard(created.id);
+    // Use the authoritative returned record. No full master download before ownership entry.
+    supabaseCardById.set(String(created.id),created);
+    supabaseCardByCatalogId.set(String(created.card_id),created);
+    if(!allSupabaseCards.some(c=>c.id===created.id))allSupabaseCards.push(created);
+    let card=getCard(created.card_id)||getCard(created.id);
+    if(!card){card={...created,card_id:String(created.card_id),sport,player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
     if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
     clearAIIdentificationReview();
     closeModal("addCardModal");
@@ -8548,6 +8554,8 @@ async function identifyNewCardPhoto() {
   }
 
   const button = document.getElementById("identifyNewCardButton");
+  if(button?.disabled)return;
+  const scanUser=String(currentUser?.id||"");
   if (button) {
     button.disabled = true;
     button.textContent = "Identifying...";
@@ -8555,7 +8563,7 @@ async function identifyNewCardPhoto() {
 
   try {
     const data = await identifyCardFromImage(file, backFile);
-    if (data) {
+    if (data && String(currentUser?.id||"")===scanUser && !document.getElementById("addCardModal")?.classList.contains("hidden") && document.getElementById("addCardPhoto")?.files?.[0]===file) {
       showAddCardMode("manual");
       renderAIIdentificationReview(data);
       const catalogResult = showAutomaticCatalogMatch(data);
@@ -9606,8 +9614,10 @@ async function saveOwnershipRecord(
     throw new Error("You must be logged in.");
   }
 
+  const savingUserId=String(currentUser.id);
   const resolvedCardId =
     await resolveOwnershipCardId(cardId);
+  if(String(currentUser?.id)!==savingUserId)throw Error("Session changed before saving. Sign in again.");
 
   if (!resolvedCardId) {
     throw new Error(
@@ -9617,7 +9627,7 @@ async function saveOwnershipRecord(
 
   // One row per user/card. Quantity represents duplicate copies.
   const data = {
-    user_id: currentUser.id,
+    user_id: savingUserId,
     card_id: resolvedCardId,
     quantity: Math.max(
       0,
@@ -9662,6 +9672,7 @@ async function saveOwnershipRecord(
     throw result.error;
   }
 
+  if(String(currentUser?.id)!==savingUserId)throw Error("Session changed. Check your collection after signing in again.");
   const localRow =
     result.data || {
       ...data,
@@ -9673,7 +9684,7 @@ async function saveOwnershipRecord(
   const existingIndex =
     allOwnership.findIndex(
       item =>
-        String(item.user_id) === String(currentUser.id) &&
+        String(item.user_id) === savingUserId &&
         String(item.card_id) === String(resolvedCardId)
     );
 
@@ -9683,8 +9694,14 @@ async function saveOwnershipRecord(
     allOwnership.push(localRow);
   }
 
+  // Keep both catalog-ID and UUID indexes up to date without downloading the master catalog again.
+  for(const id of new Set([String(cardId),String(resolvedCardId),String(resolveCatalogCardId(resolvedCardId))])){
+    ownershipByUserCard.set(String(localRow.user_id)+"|"+id,localRow);
+    const rows=(ownershipsByCard.get(id)||[]).filter(o=>String(o.user_id)!==String(localRow.user_id));
+    ownershipsByCard.set(id,[...rows,localRow]);
+  }
   CatalogExplorer.invalidateOwnership();
-  await CollectorGame.refresh({force:true,notify:true});
+  void CollectorGame.refresh({force:true,notify:true});
   return localRow;
 }
 
@@ -10347,6 +10364,7 @@ document.getElementById("ownershipPossession")?.addEventListener("change", event
 // SAVE OWNERSHIP MODAL
 // ============================================================
 
+let ownershipSaveInProgress=false;
 async function saveOwnershipFromModal(
   event
 ) {
@@ -10355,6 +10373,7 @@ async function saveOwnershipFromModal(
     event.stopPropagation();
   }
 
+  if(ownershipSaveInProgress)return;
   if (!selectedCard) {
     showToast(
       "No card selected.",
@@ -10491,8 +10510,14 @@ async function saveOwnershipFromModal(
       gradingCompany;
   }
 
+  ownershipSaveInProgress=true;
+  const submit=document.querySelector("#ownershipForm button[type=submit]");
+  const oldLabel=submit?.textContent;
+  if(submit){submit.disabled=true;submit.textContent="Saving card…";}
   try {
-    const existingOwnership = getOwnership(selectedCard.card_id, currentUser.id);
+    const savingCardId=selectedCard.card_id;
+    const savingUserId=currentUser.id;
+    const existingOwnership = getOwnership(savingCardId, savingUserId);
     const frontPhotoFile = document.getElementById("ownershipFrontPhoto")?.files?.[0] || null;
     const backPhotoFile = document.getElementById("ownershipBackPhoto")?.files?.[0] || null;
     const frontPhotoPath = frontPhotoFile
@@ -10502,14 +10527,8 @@ async function saveOwnershipFromModal(
       ? await uploadCardImage(backPhotoFile, "card-photos", "back")
       : existingOwnership?.back_photo_path || null;
 
-    await saveOwnershipRecord(
-      selectedCard.card_id,
-      data,
-      frontPhotoPath,
-      backPhotoPath
-    );
-
-    await loadDatabase();
+    await saveOwnershipRecord(savingCardId,data,frontPhotoPath,backPhotoPath);
+    if(String(currentUser?.id)!==String(savingUserId))return;
     updateUserInterface();
 
     if (
@@ -10519,12 +10538,12 @@ async function saveOwnershipFromModal(
       renderAllScreens();
     }
 
-    closeOwnershipModal();
+    closeModal("ownershipModal");
 
     // If adding/returning a card to the collection, price it only if no
     // recent attempt exists. This is safe for cards opened from the catalog.
-    const cardForPricing = getCard(selectedCard.card_id) || selectedCard;
-    if (quantity > 0 && needsCardPriceRefresh(cardForPricing)) {
+    const cardForPricing = getCard(savingCardId);
+    if (cardForPricing && quantity > 0 && needsCardPriceRefresh(cardForPricing)) {
       refreshCardPrice(cardForPricing.card_id).catch(error =>
         console.warn("Automatic price lookup after saving ownership failed:", error)
       );
@@ -10546,7 +10565,7 @@ async function saveOwnershipFromModal(
         "Unable to save collection information.",
       "error"
     );
-  }
+  } finally { ownershipSaveInProgress=false;if(submit){submit.disabled=false;submit.textContent=oldLabel;} }
 }
 
 
@@ -10953,7 +10972,7 @@ async function refreshCollectionPrices() {
   }
 
   showToast(
-    `Collection pricing finished: ${succeeded} of ${batch.length} refreshed. Each card is now on a 24-hour cooldown.`,
+    `Pricing complete: ${succeeded} of ${batch.length} received reliable estimates. Open an unpriced card to see its pricing evidence or catalog review message.`,
     succeeded ? "success" : "error"
   );
 }
@@ -11130,14 +11149,24 @@ async function identifyCardFromImage(
   }
 
   try {
-    const imagePayload = await fileToBase64(file);
-    const backImagePayload = backFile ? await fileToBase64(backFile) : null;
+    const recognitionUser=String(currentUser?.id||"");
+    const photoStatus=document.getElementById("addCardPhotoStatus");
+    if(photoStatus)photoStatus.textContent="Preparing photos…";
+    const [imagePayload,backImagePayload]=await Promise.all([fileToBase64(file),backFile?fileToBase64(backFile):Promise.resolve(null)]);
 
-    const request = supabaseClient
+    const status=document.getElementById("addCardPhotoStatus");
+    if(status)status.textContent="Reading card details with Gemini…";
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),110000);
+    let result;
+    try {
+      result=await supabaseClient
       .functions
       .invoke(
         IDENTIFY_FUNCTION_NAME,
         {
+          signal:controller.signal,
+          timeout:110000,
           body: {
             image: imagePayload.base64,
             mime_type: imagePayload.mimeType,
@@ -11149,10 +11178,8 @@ async function identifyCardFromImage(
         }
       );
 
-    const timeout = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error("Card identification timed out. Please try again with a clear front photo.")), 40000);
-    });
-    const result = await Promise.race([request, timeout]);
+    } finally { clearTimeout(timer); }
+    if(controller.signal.aborted)throw new Error("Card recognition reached its time limit. Try again; no card was added.");
 
     if (result.error) {
       throw result.error;
@@ -11168,9 +11195,8 @@ async function identifyCardFromImage(
       );
     }
 
-    fillCardFormFromAI(
-      data
-    );
+    if(String(currentUser?.id||"")!==recognitionUser)return null;
+    fillCardFormFromAI(data);
 
     const confidence = String(data.confidence || "low").toLowerCase();
     const confidenceLabel = ["high", "medium", "low"].includes(confidence)
@@ -11221,11 +11247,9 @@ async function identifyCardFromImage(
         "Card identification failed. Check that the Supabase identify-card function is deployed and configured.";
     }
 
-    showToast(
-      userMessage,
-      "error"
-    );
-
+    const photoStatus=document.getElementById("addCardPhotoStatus");
+    if(photoStatus)photoStatus.textContent=userMessage;
+    showToast(userMessage,"error");
     return null;
   }
 }
@@ -11237,7 +11261,7 @@ async function fileToBase64(file) {
   try {
     if (typeof createImageBitmap === "function") {
       const bitmap = await createImageBitmap(file);
-      const maxDimension = 1600;
+      const maxDimension = 1440;
       const scale = Math.min(
         1,
         maxDimension / Math.max(bitmap.width, bitmap.height)
@@ -11259,7 +11283,7 @@ async function fileToBase64(file) {
         canvas.toBlob(
           result => result ? resolve(result) : reject(new Error("Could not compress the photo.")),
           "image/jpeg",
-          0.82
+          0.8
         );
       });
 
