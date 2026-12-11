@@ -6542,6 +6542,110 @@ function getCurrentUserOwnershipSummary() {
 
 
           <div class="browse-card-links">${CatalogExplorer.cardLinks(card)}</div>
+          <div class="studio-card-primary-actions">
+            <button type="button" class="btn btn-primary" onclick="${selectedOwnership?"openEditOwnership":"openAddOwnership"}(${escapeHtml(JSON.stringify(String(card.card_id)))})">${selectedOwnership?"Edit my card":"Add to collection"}</button>
+            <button type="button" class="btn" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button>
+          </div>
+          <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Exact-card estimates, not a guaranteed sale price.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
+
+            ${
+              price
+                ? `
+                  <div class="price-box">
+
+                    <div>
+                      <span>${Number(price.estimated_value) > 0 ? (price.source === "ebay_sold_comps" ? "Estimated Market Value (Sold Comps)" : price.source === "cardpricer_reference" ? "Estimated Reference Value (CardPricer)" : "Estimated Value (Active Listings)") : "Pricing Check — No Reliable Estimate"}</span>
+                      <strong>
+                        ${
+                          Number(price.estimated_value) > 0
+                            ? money(price.estimated_value)
+                            : "No reliable value"
+                        }
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Confidence</span>
+                      <strong>
+                        ${escapeHtml(
+                          Number(price.estimated_value) > 0
+                            ? (price.confidence ? String(price.confidence) + "/100" : "Unknown")
+                            : (price.confidence ? "Low (" + String(price.confidence) + "/100)" : "Unknown")
+                        )}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Source</span>
+                      <strong>
+                        ${escapeHtml(
+                          price.source === "ebay_sold_comps"
+                            ? "eBay Sold Listings"
+                            : price.source === "cardpricer_reference"
+                              ? "CardPricer Reference API"
+                              : price.source === "ebay_active_asking"
+                                ? "eBay Active Listings"
+                                : price.source || "Unknown"
+                        )}
+                      </strong>
+                    </div>
+
+                    ${
+                      Number(price.low_price) > 0 && Number(price.high_price) > 0 && Number(price.listing_count) > 1
+                        ? "<div><span>Observed Range</span><strong>" + money(price.low_price) + "–" + money(price.high_price) + "</strong></div>"
+                        : ""
+                    }
+
+                    ${
+                      Number(price.listing_count) > 0
+                        ? "<div><span>" + (Number(price.estimated_value) > 0 ? "Matched Listings" : "Listings Found (not enough to value)") + "</span><strong>" + escapeHtml(price.listing_count) + "</strong></div>"
+                        : ""
+                    }
+
+                    <div>
+                      <span>Updated</span>
+                      <strong>
+                        ${formatDateTime(
+                          price.fetched_at
+                        )}
+                      </strong>
+                    </div>
+
+                  </div>
+
+                  ${
+                    price.price_note
+                      ? `
+                        <p class="price-note">
+                          ${escapeHtml(
+                            price.price_note
+                          )}
+                        </p>
+                      `
+                      : ""
+                  }
+
+                  ${
+                    price.source === "cardpricer_reference"
+                      ? '<p class="price-note">Reference data provided by <a href="https://cardpricer.co" target="_blank" rel="noopener noreferrer">CardPricer</a>. This is a reference estimate, not a guarantee of sale value.</p>'
+                      : ""
+                  }
+
+                `
+                : `
+                  <div class="empty-inline price-empty">
+                    ${
+                      !clean(card.card_number)
+                        ? "<strong>Pricing needs more card details.</strong><span>This catalog record has no card number. Add the exact card number and confirm the set and parallel before trusting a price match. We will not guess a value for an unidentified card.</span>"
+                        : "<strong>No reliable price is recorded yet.</strong><span>The available sources have not produced a sufficiently reliable match for this card. Verify the catalog details and try Get Price again later.</span>"
+                    }
+                  </div>
+                `
+            }
+
+          </div>
+
+
           <div class="detail-fields">
             ${buildCardDetailFields(card)}
           </div>
@@ -6675,108 +6779,6 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
-          <div class="detail-section">
-
-            <h3>Pricing</h3>
-
-            ${
-              price
-                ? `
-                  <div class="price-box">
-
-                    <div>
-                      <span>${Number(price.estimated_value) > 0 ? (price.source === "ebay_sold_comps" ? "Estimated Market Value (Sold Comps)" : price.source === "cardpricer_reference" ? "Estimated Reference Value (CardPricer)" : "Estimated Value (Active Listings)") : "Pricing Check — No Reliable Estimate"}</span>
-                      <strong>
-                        ${
-                          Number(price.estimated_value) > 0
-                            ? money(price.estimated_value)
-                            : "No reliable value"
-                        }
-                      </strong>
-                    </div>
-
-                    <div>
-                      <span>Confidence</span>
-                      <strong>
-                        ${escapeHtml(
-                          Number(price.estimated_value) > 0
-                            ? (price.confidence ? String(price.confidence) + "/100" : "Unknown")
-                            : (price.confidence ? "Low (" + String(price.confidence) + "/100)" : "Unknown")
-                        )}
-                      </strong>
-                    </div>
-
-                    <div>
-                      <span>Source</span>
-                      <strong>
-                        ${escapeHtml(
-                          price.source === "ebay_sold_comps"
-                            ? "eBay Sold Listings"
-                            : price.source === "cardpricer_reference"
-                              ? "CardPricer Reference API"
-                              : price.source === "ebay_active_asking"
-                                ? "eBay Active Listings"
-                                : price.source || "Unknown"
-                        )}
-                      </strong>
-                    </div>
-
-                    ${
-                      Number(price.low_price) > 0 && Number(price.high_price) > 0 && Number(price.listing_count) > 1
-                        ? "<div><span>Observed Range</span><strong>" + money(price.low_price) + "–" + money(price.high_price) + "</strong></div>"
-                        : ""
-                    }
-
-                    ${
-                      Number(price.listing_count) > 0
-                        ? "<div><span>" + (Number(price.estimated_value) > 0 ? "Matched Listings" : "Listings Found (not enough to value)") + "</span><strong>" + escapeHtml(price.listing_count) + "</strong></div>"
-                        : ""
-                    }
-
-                    <div>
-                      <span>Updated</span>
-                      <strong>
-                        ${formatDateTime(
-                          price.fetched_at
-                        )}
-                      </strong>
-                    </div>
-
-                  </div>
-
-                  ${
-                    price.price_note
-                      ? `
-                        <p class="price-note">
-                          ${escapeHtml(
-                            price.price_note
-                          )}
-                        </p>
-                      `
-                      : ""
-                  }
-
-                  ${
-                    price.source === "cardpricer_reference"
-                      ? '<p class="price-note">Reference data provided by <a href="https://cardpricer.co" target="_blank" rel="noopener noreferrer">CardPricer</a>. This is a reference estimate, not a guarantee of sale value.</p>'
-                      : ""
-                  }
-
-                `
-                : `
-                  <div class="empty-inline price-empty">
-                    ${
-                      !clean(card.card_number)
-                        ? "<strong>Pricing needs more card details.</strong><span>This catalog record has no card number. Add the exact card number and confirm the set and parallel before trusting a price match. We will not guess a value for an unidentified card.</span>"
-                        : "<strong>No reliable price is recorded yet.</strong><span>The available sources have not produced a sufficiently reliable match for this card. Verify the catalog details and try Get Price again later.</span>"
-                    }
-                  </div>
-                `
-            }
-
-          </div>
-
-
           <div class="detail-actions">
 
             <button
@@ -6803,35 +6805,16 @@ function getCurrentUserOwnershipSummary() {
               selectedOwnership
                 ? `
                   <button
-                    class="btn btn-primary"
-                    onclick="openEditOwnership(${escapeHtml(JSON.stringify(String(card.card_id)))})"
-                  >
-                    Edit My Card
-                  </button>
-
-                  <button
                     class="btn btn-danger"
                     onclick="removeFromMyCollection(${escapeHtml(JSON.stringify(String(card.card_id)))}, this)"
                   >
                     Remove From My Collection
                   </button>
                 `
-                : `
-                  <button
-                    class="btn btn-primary"
-                    onclick="openAddOwnership(${escapeHtml(JSON.stringify(String(card.card_id)))})"
-                  >
-                    Add To My Collection
-                  </button>
-                `
+                : ""
             }
 
-            <button
-              class="btn btn-secondary"
-              onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)"
-            >
-              ${price ? "Refresh Price" : "Get Price"}
-            </button>
+
 
           </div>
 
