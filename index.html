@@ -7610,8 +7610,10 @@ function getCurrentUserOwnershipSummary() {
       if (userChanged || !allCards.length) {
         await initializeApp();
       } else {
-        await loadDatabase();
-        showScreen(activeScreen || "home");
+        // A tab resume or camera picker should not trigger a 58k-row catalog reload.
+        // Shared prices are subscribed separately; use Refresh data for a catalog reload.
+        void CollectorGame.refresh();
+        void AdminMode.refresh();
       }
     } catch (error) {
       console.warn("Could not reconnect to Supabase when returning to the app:", error);
@@ -8552,6 +8554,8 @@ async function identifyNewCardPhoto() {
   }
 
   const button = document.getElementById("identifyNewCardButton");
+  if(button?.disabled)return;
+  const scanUser=String(currentUser?.id||"");
   if (button) {
     button.disabled = true;
     button.textContent = "Identifying...";
@@ -8559,7 +8563,7 @@ async function identifyNewCardPhoto() {
 
   try {
     const data = await identifyCardFromImage(file, backFile);
-    if (data) {
+    if (data && String(currentUser?.id||"")===scanUser && !document.getElementById("addCardModal")?.classList.contains("hidden") && document.getElementById("addCardPhoto")?.files?.[0]===file) {
       showAddCardMode("manual");
       renderAIIdentificationReview(data);
       const catalogResult = showAutomaticCatalogMatch(data);
@@ -9610,8 +9614,10 @@ async function saveOwnershipRecord(
     throw new Error("You must be logged in.");
   }
 
+  const savingUserId=String(currentUser.id);
   const resolvedCardId =
     await resolveOwnershipCardId(cardId);
+  if(String(currentUser?.id)!==savingUserId)throw Error("Session changed before saving. Sign in again.");
 
   if (!resolvedCardId) {
     throw new Error(
@@ -9621,7 +9627,7 @@ async function saveOwnershipRecord(
 
   // One row per user/card. Quantity represents duplicate copies.
   const data = {
-    user_id: currentUser.id,
+    user_id: savingUserId,
     card_id: resolvedCardId,
     quantity: Math.max(
       0,
@@ -9666,6 +9672,7 @@ async function saveOwnershipRecord(
     throw result.error;
   }
 
+  if(String(currentUser?.id)!==savingUserId)throw Error("Session changed. Check your collection after signing in again.");
   const localRow =
     result.data || {
       ...data,
@@ -9677,7 +9684,7 @@ async function saveOwnershipRecord(
   const existingIndex =
     allOwnership.findIndex(
       item =>
-        String(item.user_id) === String(currentUser.id) &&
+        String(item.user_id) === savingUserId &&
         String(item.card_id) === String(resolvedCardId)
     );
 
@@ -9687,7 +9694,6 @@ async function saveOwnershipRecord(
     allOwnership.push(localRow);
   }
 
-  CatalogExplorer.invalidateOwnership();
   // Keep both catalog-ID and UUID indexes up to date without downloading the master catalog again.
   for(const id of new Set([String(cardId),String(resolvedCardId),String(resolveCatalogCardId(resolvedCardId))])){
     ownershipByUserCard.set(String(localRow.user_id)+"|"+id,localRow);
@@ -10358,6 +10364,7 @@ document.getElementById("ownershipPossession")?.addEventListener("change", event
 // SAVE OWNERSHIP MODAL
 // ============================================================
 
+let ownershipSaveInProgress=false;
 async function saveOwnershipFromModal(
   event
 ) {
@@ -10366,6 +10373,7 @@ async function saveOwnershipFromModal(
     event.stopPropagation();
   }
 
+  if(ownershipSaveInProgress)return;
   if (!selectedCard) {
     showToast(
       "No card selected.",
@@ -10502,6 +10510,10 @@ async function saveOwnershipFromModal(
       gradingCompany;
   }
 
+  ownershipSaveInProgress=true;
+  const submit=document.querySelector("#ownershipForm button[type=submit]");
+  const oldLabel=submit?.textContent;
+  if(submit){submit.disabled=true;submit.textContent="Saving card…";}
   try {
     const savingCardId=selectedCard.card_id;
     const savingUserId=currentUser.id;
@@ -10526,7 +10538,7 @@ async function saveOwnershipFromModal(
       renderAllScreens();
     }
 
-    closeOwnershipModal();
+    closeModal("ownershipModal");
 
     // If adding/returning a card to the collection, price it only if no
     // recent attempt exists. This is safe for cards opened from the catalog.
@@ -10553,7 +10565,7 @@ async function saveOwnershipFromModal(
         "Unable to save collection information.",
       "error"
     );
-  }
+  } finally { ownershipSaveInProgress=false;if(submit){submit.disabled=false;submit.textContent=oldLabel;} }
 }
 
 
@@ -11137,6 +11149,7 @@ async function identifyCardFromImage(
   }
 
   try {
+    const recognitionUser=String(currentUser?.id||"");
     const photoStatus=document.getElementById("addCardPhotoStatus");
     if(photoStatus)photoStatus.textContent="Preparing photos…";
     const [imagePayload,backImagePayload]=await Promise.all([fileToBase64(file),backFile?fileToBase64(backFile):Promise.resolve(null)]);
@@ -11182,9 +11195,8 @@ async function identifyCardFromImage(
       );
     }
 
-    fillCardFormFromAI(
-      data
-    );
+    if(String(currentUser?.id||"")!==recognitionUser)return null;
+    fillCardFormFromAI(data);
 
     const confidence = String(data.confidence || "low").toLowerCase();
     const confidenceLabel = ["high", "medium", "low"].includes(confidence)
