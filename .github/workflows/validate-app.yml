@@ -83,3 +83,26 @@ jobs:
         env:
           PGPASSWORD: collector_test
         run: psql -h localhost -U postgres -d collector_test -v ON_ERROR_STOP=1 -f scripts/test-admin-mode.sql
+
+  validate-studio-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Run desktop and mobile browser regression checks
+        run: |
+          mkdir -p artifacts
+          node scripts/test-studio-browser.cjs
+      - name: Preserve rendered interface screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: collector-studio-screenshots
+          path: artifacts/*.png
+          if-no-files-found: ignore

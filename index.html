@@ -2065,50 +2065,15 @@
     .automatic-catalog-match p {font-size:13px;color:var(--muted);margin:8px 0 12px}
     .automatic-catalog-match .ai-candidate {display:block;width:100%;text-align:left;margin-top:7px;white-space:normal}
 
-/* 2026 collector visual refresh: warm charcoal, teal accents, spacious cards. */
-:root {
-  --bg:#f2f5f4; --surface:#ffffff; --surface-2:#e9f1ef;
-  --text:#142725; --muted:#647873; --border:#d8e5e1;
-  --accent:#087f70; --accent-hover:#07685d;
-  --shadow:0 12px 40px rgba(18,55,49,.08); --radius:18px;
-}
-body {background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;}
-.topbar {background:rgba(255,255,255,.94);backdrop-filter:blur(18px);border-bottom:1px solid var(--border);}
-.topbar-inner {gap:18px;}
-.brand-title {font-weight:800;letter-spacing:-.04em;}
-.brand-icon {background:linear-gradient(140deg,#086b60,#18b6a2);border-radius:15px;box-shadow:0 7px 22px rgba(8,127,112,.22);}
-.btn,.icon-btn,.account-button {transition:transform .16s ease,box-shadow .16s ease,background .16s ease;border-radius:12px;}
-.btn:hover,.icon-btn:hover,.account-button:hover {transform:translateY(-1px);}
-.panel,.card-tile,.modal,.stat-card,.collection-card {border-radius:var(--radius);box-shadow:var(--shadow);border-color:var(--border);}
-input,select,textarea {border-radius:12px;accent-color:var(--accent);}
-input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible {outline:3px solid rgba(8,127,112,.32);outline-offset:2px;}
-.collector-help-trigger {white-space:nowrap;background:#e5f5f0;color:#086b60;border:1px solid #bee2d6;font-weight:700;}
-.collector-support-modal {max-width:680px;width:min(94vw,680px);}
-.collector-support-intro {color:var(--muted);line-height:1.55;}
-#collectorHelpForm {display:grid;gap:10px;}
-#collectorHelpForm label,.collector-review-item label {font-weight:700;font-size:.9rem;}
-#collectorHelpForm input,#collectorHelpForm select,#collectorHelpForm textarea,.collector-review-item textarea {width:100%;padding:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);}
-.collector-review-item {padding:18px;margin:12px 0;background:var(--surface-2);border:1px solid var(--border);border-radius:16px;}
-.collector-review-top,.collector-review-actions {display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;}
-.collector-review-actions {justify-content:flex-start;margin-top:12px;}
-.collector-review-item p {white-space:pre-wrap;overflow-wrap:anywhere;}
-.collector-review-item small {color:var(--muted);}
-.collector-verified-badge {display:inline-flex;gap:4px;align-items:center;color:#087f70;font-weight:800;font-size:.75rem;padding:3px 9px;border:1px solid #8bd4c4;border-radius:100px;background:#e4f8f1;}
-@media(max-width:640px) {
- .collector-help-trigger {font-size:.76rem;padding:9px;}
- .topbar-inner {gap:8px;}
- .collector-support-modal {max-height:88dvh;overflow:auto;}
-}
-@media(prefers-reduced-motion:reduce) { .btn,.icon-btn,.account-button {transition:none;} }
-
 </style>
-  <link rel="stylesheet" href="assets/collector-edition.css?v=20261210" />
+  
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
   <script src="assets/collector-game.js?v=4"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=4"></script>
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/admin-mode.js?v=1"></script>
+  <link rel="stylesheet" href="assets/collector-studio.css?v=1" />
 </head>
 
 <body>
@@ -2121,9 +2086,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
     <div class="auth-card">
 
-      <div class="auth-logo">🃏</div>
+      <div class="auth-logo" aria-label="Sports Card Database">SC</div>
 
-      <h1>Sports Card Database</h1>
+      <h1>Sports Card Database</h1><p class="studio-auth-caption">Your collection. Your game.</p>
 
       <div class="auth-tabs">
         <button
@@ -2253,32 +2218,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
       <div class="topbar-inner">
 
-        <div class="brand">
-
-          <div class="brand-icon">
-            🃏
-          </div>
-
-          <div>
-            <div class="brand-title">
-              Sports Card Database
-            </div>
-          </div>
-
-        </div>
-
-
-        <div class="top-search">
-
-          <input
-            id="globalSearch"
-            type="search"
-            placeholder="Search cards, players, teams, sets..."
-            oninput="globalSearch()">
-
-        </div>
-
-
+        <button class="brand" type="button" onclick="showScreen('home')" aria-label="Sports Card Database home">
+          <span class="brand-icon">SC</span><span><span class="brand-title">Sports Card<span class="studio-brand-db"> DB</span></span><span class="brand-subtitle">Collector Studio</span></span>
+        </button>
+        <form class="top-search" onsubmit="event.preventDefault();performGlobalSearch(document.getElementById('globalSearch').value)">
+          <svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="globalSearch" type="search" placeholder="Search cards, players, sets…" aria-label="Search catalog" autocomplete="off">
+          <button type="submit" aria-label="Search"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+        </form>
         <div class="header-actions">
 
 
@@ -2306,11 +2252,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 
     <nav class="mobile-collector-nav" aria-label="Mobile navigation">
-      <button type="button" data-screen="home" onclick="showScreen('home')"><span aria-hidden="true">⌂</span>Home</button>
-      <button type="button" data-screen="catalog" onclick="showScreen('catalog')"><span aria-hidden="true">⌕</span>Catalog</button>
-      <button type="button" class="mobile-collector-add" onclick="openAddCardModal()" aria-label="Add a card"><span aria-hidden="true">+</span>Add</button>
-      <button type="button" data-screen="collection" onclick="showScreen('collection')"><span aria-hidden="true">▦</span>Collection</button>
-      <button type="button" data-screen="community" onclick="showScreen('community')"><span aria-hidden="true">♧</span>Community</button>
+      <button type="button" data-screen="home"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+      <button type="button" data-screen="catalog"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>Catalog</button>
+      <button type="button" class="mobile-collector-add" onclick="openAddCardModal()" aria-label="Add a card"><span class="studio-mobile-add-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Add</button>
+      <button type="button" data-screen="collection"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg>Collection</button>
+      <button type="button" id="studioMoreNav" onclick="openStudioMenu()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>More</button>
     </nav>
 
     <!-- APPLICATION BODY -->
@@ -2320,156 +2266,15 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
       <!-- SIDEBAR -->
 
-      <aside class="sidebar">
-
-        <div class="sidebar-section">
-
-          <div class="sidebar-label">
-            Main
-          </div>
-
-          <button
-            id="navHome"
-            class="nav-btn active"
-            onclick="showScreen('home')">
-
-            <span class="nav-icon">🏠</span>
-            Home
-
-          </button>
-
-          <button
-            id="navCatalog"
-            class="nav-btn"
-            onclick="showScreen('catalog')">
-
-            <span class="nav-icon">📚</span>
-            Card Catalog
-
-          </button>
-
-          <button
-            id="navCollection"
-            class="nav-btn"
-            onclick="showScreen('collection')">
-
-            <span class="nav-icon">🗃️</span>
-            My Collection
-
-          </button>
-
-          <button
-            id="navAdd"
-            class="nav-btn"
-            onclick="openAddCardModal()">
-
-            <span class="nav-icon">➕</span>
-            Add Card
-
-          </button>
-
-        </div>
-
-
-        <div class="sidebar-section">
-
-          <div class="sidebar-label">
-            Marketplace
-          </div>
-
-          <button
-            id="navForSale"
-            class="nav-btn"
-            onclick="showScreen('forsale')">
-
-            <span class="nav-icon">🏷️</span>
-            For Sale
-
-          </button>
-
-          <button
-            id="navSold"
-            class="nav-btn"
-            onclick="showScreen('sold')">
-
-            <span class="nav-icon">💵</span>
-            Sold
-
-          </button>
-
-          <button
-            id="navTraded"
-            class="nav-btn"
-            onclick="showScreen('traded')">
-
-            <span class="nav-icon">🔄</span>
-            Traded
-
-          </button>
-
-        </div>
-
-
-        <div class="sidebar-section">
-
-          <div class="sidebar-label">
-            Explore
-          </div>
-
-          <button id="navPlayers" class="nav-btn" onclick="showScreen('players')"><span class="nav-icon">👤</span>Players</button>
-          <button
-            id="navSets"
-            class="nav-btn"
-            onclick="showScreen('sets')">
-
-            <span class="nav-icon">📦</span>
-            Sets
-
-          </button>
-
-          <button
-            id="navCommunity"
-            class="nav-btn"
-            onclick="showScreen('community')">
-
-            <span class="nav-icon">👥</span>
-            Community
-
-          </button>
-
-          <button
-            id="navLeaderboard"
-            class="nav-btn"
-            onclick="showScreen('leaderboard')">
-
-            <span class="nav-icon">🏆</span>
-            Game Center
-
-          </button>
-
-        </div>
-
-
-        <div
-          id="adminNavSection"
-          class="sidebar-section hidden">
-
-          <div class="sidebar-label">
-            Administration
-          </div>
-
-          <button
-            id="navAdmin"
-            class="nav-btn"
-            onclick="showScreen('admin')">
-
-            <span class="nav-icon">⚙️</span>
-            Admin
-
-          </button>
-
-        </div>
-
+      <aside class="sidebar" aria-label="Desktop navigation">
+        <button id="navAdd" class="nav-btn studio-add" type="button" onclick="openAddCardModal()"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Add a card</button>
+        <div class="sidebar-section"><div class="sidebar-label">Workspace</div>
+        <button id="navHome" class="nav-btn active" type="button" onclick="showScreen('home')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span>Overview</button><button id="navCollection" class="nav-btn" type="button" onclick="showScreen('collection')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg></span>My Collection</button><button id="navCatalog" class="nav-btn" type="button" onclick="showScreen('catalog')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="m9 8 6 0m-6 4h6m-6 4h3M2 17V5a3 3 0 0 1 3-3"/></svg></span>Card Catalog</button></div>
+        <div class="sidebar-section"><div class="sidebar-label">Discover</div>
+        <button id="navPlayers" class="nav-btn" type="button" onclick="showScreen('players')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg></span>Players</button><button id="navSets" class="nav-btn" type="button" onclick="showScreen('sets')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M3 7 6 3h12l3 4M9 11h6"/></svg></span>Card Sets</button><button id="navCommunity" class="nav-btn" type="button" onclick="showScreen('community')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg></span>Community</button><button id="navLeaderboard" class="nav-btn" type="button" onclick="showScreen('leaderboard')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v8a5 5 0 0 1-10 0zm0 2H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4M12 16v5m-5 0h10"/></svg></span>Game Center</button></div>
+        <div class="sidebar-section"><div class="sidebar-label">Card activity</div>
+        <button id="navForSale" class="nav-btn" type="button" onclick="showScreen('forsale')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1"/></svg></span>For Sale</button><button id="navSold" class="nav-btn" type="button" onclick="showScreen('sold')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 8H10a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H9m3-10v12"/></svg></span>Sold</button><button id="navTraded" class="nav-btn" type="button" onclick="showScreen('traded')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg></span>Traded</button></div>
+        <div id="adminNavSection" class="sidebar-section hidden"><div class="sidebar-label">Administration</div><button id="navAdmin" class="nav-btn" type="button" onclick="showScreen('admin')"><span class="nav-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span>Review Center</button></div>
       </aside>
 
 
@@ -2486,184 +2291,25 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           id="screen-home"
           class="screen">
 
-          <div class="hero collector-hero">
-            <div class="collector-hero-copy"><span class="collector-eyebrow">YOUR COLLECTION HQ</span>
-              <h1>Collect what you love.</h1>
-              <p>Discover cards, track your collection and research values in one place.</p>
-              <div class="collector-hero-actions"><button class="btn btn-primary" onclick="openAddCardModal()">＋ Scan or add a card</button><button class="btn" onclick="showScreen('collection')">View collection</button></div>
+          <div class="studio-title-row"><div><span class="studio-kicker">Overview</span><h1 class="studio-title">My collection</h1><p id="studioWelcome">Track, organize and discover your cards.</p></div><div class="studio-title-actions"><button class="btn" onclick="showScreen('collection')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg>View collection</button><button class="btn btn-primary" onclick="openAddCardModal()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>Scan / add card</button></div></div>
+          <div class="studio-dashboard-top">
+            <div class="studio-portfolio">
+              <div><span class="studio-portfolio-label">Collection value · priced cards</span><strong id="statCollectionValue" class="studio-portfolio-value">$0.00</strong><p class="studio-portfolio-note">Estimated subtotal from the available pricing evidence. Unpriced cards are not counted.</p></div>
+              <div><div class="studio-coverage-row"><span>Pricing coverage</span><strong id="studioPriceCoverage">0 / 0 cards priced</strong></div><progress class="studio-coverage" id="studioCoverageBar" max="1" value="0" aria-label="Percentage of owned cards with prices"></progress></div>
+              <button class="btn" onclick="refreshCollectionPrices()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a7 7 0 0 1 12-3l3 6M4 12l3 6a7 7 0 0 0 12-3"/></svg>Refresh prices</button>
             </div>
-            <div class="collector-hero-art" aria-hidden="true"><span></span><span></span><span>SC<br><small>COLLECTOR</small></span></div>
-            <div class="hero-search"><input id="homeSearchInput" type="search" placeholder="Search players, sets or card numbers…" oninput="homeSearch()"><button class="btn" onclick="showScreen('catalog')">Explore catalog</button></div>
+            <section id="collectorHomeProgress" aria-label="Collector level and progress" aria-live="polite"><div class="game-empty">Loading collector progress…</div></section>
           </div>
-
-          <div class="stats-grid">
-
-            <div class="stat-card">
-
-              <div class="stat-label">
-                Catalog Cards
-              </div>
-
-              <div
-                id="statCatalogCards"
-                class="stat-value">
-                0
-              </div>
-
-            </div>
-
-
-            <div class="stat-card">
-
-              <div class="stat-label">
-                My Unique Cards
-              </div>
-
-              <div
-                id="statMyCards"
-                class="stat-value">
-                0
-              </div>
-
-            </div>
-
-
-            <div class="stat-card">
-
-              <div class="stat-label">
-                Quantity Owned
-              </div>
-
-              <div
-                id="statMyQuantity"
-                class="stat-value">
-                0
-              </div>
-
-            </div>
-
-
-            <div class="stat-card">
-
-              <div class="stat-label">
-                Collection Value
-              </div>
-
-              <div
-                id="statCollectionValue"
-                class="stat-value">
-                $0.00
-              </div>
-
-            </div>
-
-          </div>
-
-
-          <section id="collectorHomeProgress" aria-label="Collector level and progress" aria-live="polite"><div class="game-empty">Loading collector progress…</div></section>
-
-          <div
-            id="homeSearchResults"
-            class="card-grid"
-            style="margin-bottom:22px;">
-          </div>
-
-
-          <div class="collector-section-heading"><h2>Explore your collection</h2><p>Everything you need to collect, organize and discover.</p></div>
-          <div class="quick-grid">
-            <button class="quick-card" onclick="showScreen('players')"><div class="quick-icon">👤</div><div class="quick-title">Browse Players</div></button>
-
-            <button
-              class="quick-card"
-              onclick="openAddCardModal()">
-
-              <div class="quick-icon">
-                ➕
-              </div>
-
-              <div class="quick-title">
-                Add a Card
-              </div>
-
-            </button>
-
-
-            <button
-              class="quick-card"
-              onclick="showScreen('collection')">
-
-              <div class="quick-icon">
-                🗃️
-              </div>
-
-              <div class="quick-title">
-                My Collection
-              </div>
-
-            </button>
-
-
-            <button
-              class="quick-card"
-              onclick="showScreen('forsale')">
-
-              <div class="quick-icon">
-                🏷️
-              </div>
-
-              <div class="quick-title">
-                Cards For Sale
-              </div>
-
-            </button>
-
-
-            <button
-              class="quick-card"
-              onclick="showScreen('sets')">
-
-              <div class="quick-icon">
-                📦
-              </div>
-
-              <div class="quick-title">
-                Browse Sets
-              </div>
-
-            </button>
-
-
-            <button
-              class="quick-card"
-              onclick="showScreen('community')">
-
-              <div class="quick-icon">
-                👥
-              </div>
-
-              <div class="quick-title">
-                Community Cards
-              </div>
-
-            </button>
-
-
-            <button
-              class="quick-card"
-              onclick="showScreen('leaderboard')">
-
-              <div class="quick-icon">
-                🏆
-              </div>
-
-              <div class="quick-title">
-                Game Center
-              </div>
-
-            </button>
-
-          </div>
-
+          <div class="studio-stats"><div class="studio-stat"><span class="studio-stat-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg></span><div><div class="stat-label">Unique cards</div><div class="stat-value" id="statMyCards">—</div></div></div><div class="studio-stat"><span class="studio-stat-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h2"/></svg></span><div><div class="stat-label">Copies owned</div><div class="stat-value" id="statMyQuantity">—</div></div></div><div class="studio-stat"><span class="studio-stat-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="m9 8 6 0m-6 4h6m-6 4h3M2 17V5a3 3 0 0 1 3-3"/></svg></span><div><div class="stat-label">Catalog cards</div><div class="stat-value" id="statCatalogCards">—</div></div></div></div>
+          <section class="studio-section"><div class="studio-section-head"><div><h2>Your collection at a glance</h2><p>Based on your current collection, not your sold or traded cards.</p></div></div>
+            <div class="studio-dashboard-grid"><div class="studio-panel"><div class="studio-section-head"><div><h3>Recently added</h3><p class="studio-panel-subtitle">Latest cards in your collection</p></div><button class="studio-text-button" onclick="showScreen('collection')">View all <svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div><div id="studioRecentCards" class="studio-recent-list"></div></div>
+            <div class="studio-panel"><h3>Collection by sport</h3><p class="studio-panel-subtitle">Unique owned cards</p><div id="studioSportAllocation" class="studio-allocation"></div></div></div>
+          </section>
+          <section class="studio-section"><div class="studio-section-head"><div><h2>Explore</h2><p>Find your next addition or follow your progress.</p></div></div><div class="studio-explore">
+            <button type="button" onclick="showScreen('catalog')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="m9 8 6 0m-6 4h6m-6 4h3M2 17V5a3 3 0 0 1 3-3"/></svg><strong>Card catalog</strong><span>Search the shared card library.</span></button><button type="button" onclick="showScreen('players')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg><strong>Players</strong><span>Discover player collections.</span></button><button type="button" onclick="showScreen('sets')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M3 7 6 3h12l3 4M9 11h6"/></svg><strong>Sets & checklists</strong><span>Track your missing cards.</span></button><button type="button" onclick="showScreen('leaderboard')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v8a5 5 0 0 1-10 0zm0 2H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4M12 16v5m-5 0h10"/></svg><strong>Game Center</strong><span>Levels, rewards and rankings.</span></button>
+          </div></section>
+          <section class="studio-section hidden" id="studioSearchArea"><div class="studio-section-head"><h2>Search results</h2></div><div id="homeSearchResults" class="card-grid"></div></section>
+          <input type="search" id="homeSearchInput" class="hidden" aria-hidden="true" tabindex="-1">
         </section>
 
 
@@ -2709,6 +2355,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 
           <div class="catalog-discovery-links"><button type="button" class="btn" onclick="showScreen('players')">Browse players →</button><button type="button" class="btn" onclick="showScreen('sets')">Browse sets →</button></div>
+          <details class="studio-filters" id="catalogFilterPanel" open><summary>Search & filters<span class="studio-filter-count" id="catalogFilterCount"></span></summary>
           <div class="search-filter-bar">
 
             <input
@@ -2716,7 +2363,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
               class="search-field"
               type="search"
               placeholder="Search catalog..."
-              oninput="renderCatalog()">
+              aria-label="Search catalog cards">
 
             <select
               id="catalogSport"
@@ -2747,6 +2394,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             <select id="catalogSort" class="field" onchange="renderCatalog()" aria-label="Sort cards"><option value="name">Name A–Z</option><option value="year">Newest year</option><option value="number">Card number</option><option value="value">Highest cached value</option></select>
 
           </div>
+          </details>
 
 
           <div class="browse-result-heading"><strong id="catalogResultCount" aria-live="polite">0 cards</strong><button type="button" class="btn" onclick="clearCatalogFilters()">Clear filters</button></div>
@@ -2793,6 +2441,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
           </div>
 
 
+          <details class="studio-filters" id="collectionFilterPanel" open><summary>Search & filters<span class="studio-filter-count" id="collectionFilterCount"></span></summary>
           <div class="search-filter-bar">
 
             <input
@@ -2800,7 +2449,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
               class="search-field"
               type="search"
               placeholder="Search my collection..."
-              oninput="renderCollection()">
+              aria-label="Search collection">
 
             <select
               id="collectionSport"
@@ -2840,6 +2489,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
             </select>
 
+            <select id="collectionSort" class="field" onchange="renderCollection()" aria-label="Sort collection"><option value="recent">Recently added</option><option value="name">Name A–Z</option><option value="value">Highest value</option><option value="year">Newest year</option></select>
             <select
               id="collectionGrade"
               class="field"
@@ -2852,8 +2502,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
             </select>
 
           </div>
+          </details>
 
 
+          <div class="studio-collection-tabs" role="group" aria-label="Collection status"><button type="button" data-collection-status="" aria-pressed="true" onclick="setStudioCollectionStatus(this.dataset.collectionStatus)">All cards</button><button type="button" data-collection-status="Collection" aria-pressed="false" onclick="setStudioCollectionStatus(this.dataset.collectionStatus)">In collection</button><button type="button" data-collection-status="For Sale" aria-pressed="false" onclick="setStudioCollectionStatus(this.dataset.collectionStatus)">For sale</button><button type="button" data-collection-status="Sold" aria-pressed="false" onclick="setStudioCollectionStatus(this.dataset.collectionStatus)">Sold</button><button type="button" data-collection-status="Traded" aria-pressed="false" onclick="setStudioCollectionStatus(this.dataset.collectionStatus)">Traded</button></div>
           <div id="collectionSummary" class="collection-summary" aria-live="polite"></div>
           <div class="collection-view-switch" role="group" aria-label="Collection display style">
             <button id="collectionGridView" type="button" aria-label="Grid view" aria-pressed="true" onclick="setCollectionView('grid')">▦</button>
@@ -3095,6 +2747,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
   </div>
 
 
+  <div id="studioMenuModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event,'studioMenuModal')"><div class="modal modal-small"><div class="modal-header"><h3>Explore &amp; manage</h3><button class="modal-close" type="button" aria-label="Close" onclick="closeModal('studioMenuModal')">×</button></div><div class="modal-body studio-mobile-menu"><div class="studio-menu-heading">Discover</div><button class="btn" type="button" onclick="studioNavigate('players')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg>Players</button><button class="btn" type="button" onclick="studioNavigate('sets')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M3 7 6 3h12l3 4M9 11h6"/></svg>Sets & checklists</button><button class="btn" type="button" onclick="studioNavigate('leaderboard')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v8a5 5 0 0 1-10 0zm0 2H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4M12 16v5m-5 0h10"/></svg>Game Center</button><button class="btn" type="button" onclick="studioNavigate('community')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg>Community</button><div class="studio-menu-heading">Card activity</div><button class="btn" type="button" onclick="studioNavigate('forsale')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1"/></svg>For sale</button><button class="btn" type="button" onclick="studioNavigate('sold')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 8H10a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H9m3-10v12"/></svg>Sold</button><button class="btn" type="button" onclick="studioNavigate('traded')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg>Traded</button><button class="btn hidden" id="studioAdminMenu" type="button" onclick="studioNavigate('admin')"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Review Center</button><div class="studio-menu-heading">Account</div><button class="btn" type="button" onclick="closeModal('studioMenuModal');openAccountModal()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg>My profile</button><button class="btn" type="button" onclick="closeModal('studioMenuModal');document.querySelector('.collector-help-trigger')?.click()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 3h.01"/></svg>Help &amp; feedback</button><button class="btn" type="button" onclick="closeModal('studioMenuModal');refreshData()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a7 7 0 0 1 12-3l3 6M4 12l3 6a7 7 0 0 0 12-3"/></svg>Refresh data</button></div></div></div>
+
   <!-- ==========================================
        CARD DETAIL MODAL
        ========================================== -->
@@ -3104,7 +2758,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
     class="modal-backdrop hidden"
     onclick="closeModalOnBackdrop(event, 'cardDetailModal')">
 
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Card details">
 
       <div class="modal-header">
 
@@ -5482,6 +5136,9 @@ function getCurrentUserOwnershipSummary() {
 
   function showScreen(screenName) {
     if(screenName==="admin"&&!AdminMode.isActive())screenName="home";
+    const changed=activeScreen!==screenName;
+    document.getElementById("studioMoreNav")?.classList.toggle("active",!["home","catalog","collection"].includes(screenName));
+    if(changed)window.scrollTo(0,0);
     activeScreen =
       screenName;
 
@@ -5871,7 +5528,7 @@ function getCurrentUserOwnershipSummary() {
         ? money(value)
         : price && Number(price.estimated_value) > 0
           ? money(price.estimated_value)
-          : "No reliable value";
+          : "Unpriced";
 
     const rewardCard = getSupabaseCard(card.card_id);
     const rewardXP = CollectorGame.rarityXP(rewardCard);
@@ -5911,10 +5568,7 @@ function getCurrentUserOwnershipSummary() {
                 >
               `
               : `
-                <div class="card-placeholder">
-                  <div>▧</div>
-                  <span>No image available</span>
-                </div>
+                ${studioCardPlaceholder(card)}
               `
           }
 
@@ -5938,7 +5592,7 @@ function getCurrentUserOwnershipSummary() {
 
           <div class="card-tile-bottom">
 
-            <strong class="card-tile-price">
+            <strong class="card-tile-price ${numberValue(value)>0?"":"unpriced"}">
               ${escapeHtml(displayPriceText)}
             </strong>
 
@@ -5967,85 +5621,28 @@ function getCurrentUserOwnershipSummary() {
   // HOME
   // ============================================================
 
+  function openStudioMenu(){document.getElementById("studioAdminMenu")?.classList.toggle("hidden",!AdminMode.isActive());openModal("studioMenuModal");}
+  function studioNavigate(screen){closeModal("studioMenuModal");showScreen(screen);}
+  function setStudioCollectionStatus(status){const select=document.getElementById("collectionPossession");if(select)select.value=status;renderCollection();}
+  function studioCardPlaceholder(card){return `<div class="card-placeholder"><div class="studio-card-placeholder" aria-label="Catalog image unavailable"><span class="studio-card-year">${escapeHtml(card.year_made||"CARD")}</span><strong>${escapeHtml(card.name||"Catalog card")}</strong><small>${escapeHtml([card.card_brand,card.card_number?"#"+String(card.card_number).replace(/^#/,""):"",card.parallel].filter(Boolean).join(" · "))}</small><span class="studio-card-no-image">Image unavailable</span></div></div>`;}
   function renderHome() {
-    void CollectorGame.refresh({force:true});
-
-    const cardsCount =
-      document.getElementById(
-        "statCatalogCards"
-      );
-
-    if (cardsCount) {
-      cardsCount.textContent =
-        allCards.length.toLocaleString();
+    void CollectorGame.refresh();
+    const summary=getCurrentUserOwnershipSummary(),owned=summary.activeOwnership,entries=owned.map(o=>({o,c:getCard(o.card_id)})).filter(x=>x.c);
+    const put=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
+    put("studioWelcome",currentProfile?.display_name?"Welcome back, "+currentProfile.display_name+". Here is your collection at a glance.":"Track, organize and discover your cards.");
+    put("statCatalogCards",allCards.length.toLocaleString());put("statMyCards",owned.length.toLocaleString());put("statMyQuantity",summary.quantity.toLocaleString());put("statCollectionValue",money(summary.collectionValue));
+    const priced=entries.filter(({c})=>getDisplayValue(c)>0).length;
+    put("studioPriceCoverage",priced.toLocaleString()+" / "+owned.length.toLocaleString()+" cards priced");
+    const bar=document.getElementById("studioCoverageBar");if(bar){bar.max=Math.max(1,owned.length);bar.value=priced;}
+    const recent=document.getElementById("studioRecentCards");
+    if(recent){
+      const rows=entries.slice().sort((a,b)=>Date.parse(b.o.created_at||0)-Date.parse(a.o.created_at||0)).slice(0,5);
+      recent.innerHTML=rows.length?rows.map(({o,c},i)=>{const photo=getOwnedPhoto(o,"front")||getCardImage(c,"front"),v=getDisplayValue(c);return '<button class="studio-recent-row" data-studio-recent="'+i+'" type="button"><span class="studio-thumb">'+(photo?'<img src="'+escapeHtml(photo)+'" loading="lazy" alt="" onerror="this.remove()">':escapeHtml(c.card_number?"#"+c.card_number:"SC"))+'</span><span class="studio-recent-name"><strong>'+escapeHtml(c.name)+'</strong><small>'+escapeHtml([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · "))+'</small></span><span class="studio-recent-price"><strong>'+escapeHtml(v>0?money(v):"Unpriced")+'</strong><small>'+numberValue(o.quantity)+' owned</small></span></button>';}).join(""):'<div class="studio-empty"><strong>Start building your collection</strong>Scan a card or choose an existing card from the catalog.<br><button type="button" class="btn btn-primary" onclick="openAddCardModal()">Add your first card</button></div>';
+      recent.querySelectorAll("[data-studio-recent]").forEach(button=>button.onclick=()=>openCardDetail(rows[Number(button.dataset.studioRecent)].c));
     }
-
-    const ownedCards =
-      getCurrentUserOwnershipSummary().activeOwnership;
-
-    const uniqueCards =
-      document.getElementById(
-        "statMyCards"
-      );
-
-    if (uniqueCards) {
-      uniqueCards.textContent =
-        ownedCards.length.toLocaleString();
-    }
-
-    const collectionCount =
-      document.getElementById(
-        "statMyQuantity"
-      );
-
-    if (collectionCount) {
-      collectionCount.textContent =
-        ownedCards.reduce(
-          (total, item) =>
-            total +
-            numberValue(item.quantity),
-          0
-        ).toLocaleString();
-    }
-
-    const collectionValue =
-      document.getElementById(
-        "statCollectionValue"
-      );
-
-    if (collectionValue) {
-
-      const value =
-        getCurrentUserOwnershipSummary().collectionValue;
-
-      collectionValue.textContent =
-        money(value);
-    }
-
-    const forSale =
-      document.getElementById(
-        "homeForSaleCount"
-      );
-
-    if (forSale) {
-
-      const count =
-        getCurrentUserOwnershipSummary().forSaleCount;
-
-      forSale.textContent =
-        count.toLocaleString();
-    }
-
-    // Home should show dashboard statistics, not a wall of
-    // catalog cards. Catalog cards are shown only when the user
-    // intentionally searches from the Home search box.
-    const container =
-      document.getElementById(
-        "homeSearchResults"
-      );
-
-    if (container) {
-      container.innerHTML = "";
+    const allocation=document.getElementById("studioSportAllocation");if(allocation){
+      const counts=new Map();for(const {c} of entries){const sport=clean(c.sport)||"Unclassified";counts.set(sport,(counts.get(sport)||0)+1);}
+      allocation.innerHTML=counts.size?[...counts].sort((a,b)=>b[1]-a[1]).map(([sport,count])=>{const percent=Math.round(count/Math.max(1,entries.length)*100);return '<div class="studio-allocation-row"><div class="studio-allocation-label"><span>'+escapeHtml(sport)+'</span><strong>'+count.toLocaleString()+' · '+percent+'%</strong></div><div class="studio-allocation-track"><span style="width:'+percent+'%"></span></div></div>';}).join(""):'<div class="studio-empty">Your sport breakdown will appear as you add cards.</div>';
     }
   }
 
@@ -6086,6 +5683,7 @@ function getCurrentUserOwnershipSummary() {
     const cards =
       getCatalogFilteredCards();
 
+    const filterCount=document.getElementById("catalogFilterCount");if(filterCount){const n=["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
     const count =
       document.getElementById(
         "catalogResultCount"
@@ -6231,7 +5829,7 @@ function getCurrentUserOwnershipSummary() {
         .join(" ")
         .toLowerCase();
 
-      if (search && !searchable.includes(search)) return;
+      if (search && !CatalogExplorer.matches(search,searchable)) return;
 
       if (sport && clean(card.sport) !== sport) return;
 
@@ -6254,6 +5852,9 @@ function getCurrentUserOwnershipSummary() {
       cards.push(card);
     });
 
+    const sort=document.getElementById("collectionSort")?.value||"recent";
+    const nameSort=(a,b)=>clean(a.name).localeCompare(clean(b.name));
+    cards.sort((a,b)=>sort==="name"?nameSort(a,b):sort==="value"?getDisplayValue(b)-getDisplayValue(a)||nameSort(a,b):sort==="year"?Number(b.year_made||0)-Number(a.year_made||0)||nameSort(a,b):Date.parse(getOwnership(b.card_id)?.created_at||0)-Date.parse(getOwnership(a.card_id)?.created_at||0)||nameSort(a,b));
     return cards;
   }
 
@@ -6271,6 +5872,7 @@ function getCurrentUserOwnershipSummary() {
     const cards =
       getCollectionFilteredCards();
 
+    const filterCount=document.getElementById("collectionFilterCount");if(filterCount){const n=["collectionSearch","collectionSport","collectionPossession","collectionGrade"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
     const summary = document.getElementById("collectionSummary");
     const toolbar = document.getElementById("collectionBulkToolbar");
     const visibleIds = new Set(cards.map(card => String(card.card_id)));
@@ -6278,10 +5880,11 @@ function getCurrentUserOwnershipSummary() {
       if (!visibleIds.has(id)) selectedCollectionCardIds.delete(id);
     }
     const quantityTotal = cards.reduce((sum, card) => sum + numberValue(getOwnership(card.card_id)?.quantity), 0);
+    document.querySelectorAll("[data-collection-status]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.collectionStatus===(document.getElementById("collectionPossession")?.value||""))));
     const valueTotal = cards.reduce((sum, card) => {
       const ownership = getOwnership(card.card_id);
       if (["Sold", "Traded"].includes(clean(ownership?.possession))) return sum;
-      const unitValue = numberValue(ownership?.value) > 0 ? numberValue(ownership.value) : numberValue(getDisplayValue(card));
+      const unitValue = numberValue(getDisplayValue(card));
       return sum + unitValue * numberValue(ownership?.quantity);
     }, 0);
     if (summary) summary.innerHTML = `
@@ -6524,15 +6127,16 @@ function getCurrentUserOwnershipSummary() {
     const communityCardIds = new Set();
 
     allOwnership.forEach(ownership => {
-      if (numberValue(ownership.quantity) <= 0) return;
+      if (numberValue(ownership.quantity) <= 0||!["Collection","For Sale"].includes(ownership.possession)) return;
       const catalogCardId = resolveCatalogCardId(ownership.card_id);
       if (catalogCardId) communityCardIds.add(String(catalogCardId));
     });
 
+    const search=clean(document.getElementById("communitySearch")?.value);
     const cardsWithOwners = [];
     for (const cardId of communityCardIds) {
       const card = getCard(cardId);
-      if (card) cardsWithOwners.push(card);
+      if (card&&CatalogExplorer.matches(search,[card.name,card.year_made,card.card_brand,card.card_series,card.card_number,card.parallel,card.team,card.sport].join(" "))) cardsWithOwners.push(card);
       if (cardsWithOwners.length >= 60) break;
     }
 
@@ -6864,10 +6468,7 @@ function getCurrentUserOwnershipSummary() {
                   >
                 `
                 : `
-                  <div class="card-placeholder large">
-                    <div>▧</div>
-                    <span>No image available</span>
-                  </div>
+                  ${studioCardPlaceholder(card)}
                 `
             }
 
@@ -6941,6 +6542,110 @@ function getCurrentUserOwnershipSummary() {
 
 
           <div class="browse-card-links">${CatalogExplorer.cardLinks(card)}</div>
+          <div class="studio-card-primary-actions">
+            <button type="button" class="btn btn-primary" onclick="${selectedOwnership?"openEditOwnership":"openAddOwnership"}(${escapeHtml(JSON.stringify(String(card.card_id)))})">${selectedOwnership?"Edit my card":"Add to collection"}</button>
+            <button type="button" class="btn" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button>
+          </div>
+          <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Exact-card estimates, not a guaranteed sale price.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
+
+            ${
+              price
+                ? `
+                  <div class="price-box">
+
+                    <div>
+                      <span>${Number(price.estimated_value) > 0 ? (price.source === "ebay_sold_comps" ? "Estimated Market Value (Sold Comps)" : price.source === "cardpricer_reference" ? "Estimated Reference Value (CardPricer)" : "Estimated Value (Active Listings)") : "Pricing Check — No Reliable Estimate"}</span>
+                      <strong>
+                        ${
+                          Number(price.estimated_value) > 0
+                            ? money(price.estimated_value)
+                            : "No reliable value"
+                        }
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Confidence</span>
+                      <strong>
+                        ${escapeHtml(
+                          Number(price.estimated_value) > 0
+                            ? (price.confidence ? String(price.confidence) + "/100" : "Unknown")
+                            : (price.confidence ? "Low (" + String(price.confidence) + "/100)" : "Unknown")
+                        )}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Source</span>
+                      <strong>
+                        ${escapeHtml(
+                          price.source === "ebay_sold_comps"
+                            ? "eBay Sold Listings"
+                            : price.source === "cardpricer_reference"
+                              ? "CardPricer Reference API"
+                              : price.source === "ebay_active_asking"
+                                ? "eBay Active Listings"
+                                : price.source || "Unknown"
+                        )}
+                      </strong>
+                    </div>
+
+                    ${
+                      Number(price.low_price) > 0 && Number(price.high_price) > 0 && Number(price.listing_count) > 1
+                        ? "<div><span>Observed Range</span><strong>" + money(price.low_price) + "–" + money(price.high_price) + "</strong></div>"
+                        : ""
+                    }
+
+                    ${
+                      Number(price.listing_count) > 0
+                        ? "<div><span>" + (Number(price.estimated_value) > 0 ? "Matched Listings" : "Listings Found (not enough to value)") + "</span><strong>" + escapeHtml(price.listing_count) + "</strong></div>"
+                        : ""
+                    }
+
+                    <div>
+                      <span>Updated</span>
+                      <strong>
+                        ${formatDateTime(
+                          price.fetched_at
+                        )}
+                      </strong>
+                    </div>
+
+                  </div>
+
+                  ${
+                    price.price_note
+                      ? `
+                        <p class="price-note">
+                          ${escapeHtml(
+                            price.price_note
+                          )}
+                        </p>
+                      `
+                      : ""
+                  }
+
+                  ${
+                    price.source === "cardpricer_reference"
+                      ? '<p class="price-note">Reference data provided by <a href="https://cardpricer.co" target="_blank" rel="noopener noreferrer">CardPricer</a>. This is a reference estimate, not a guarantee of sale value.</p>'
+                      : ""
+                  }
+
+                `
+                : `
+                  <div class="empty-inline price-empty">
+                    ${
+                      !clean(card.card_number)
+                        ? "<strong>Pricing needs more card details.</strong><span>This catalog record has no card number. Add the exact card number and confirm the set and parallel before trusting a price match. We will not guess a value for an unidentified card.</span>"
+                        : "<strong>No reliable price is recorded yet.</strong><span>The available sources have not produced a sufficiently reliable match for this card. Verify the catalog details and try Get Price again later.</span>"
+                    }
+                  </div>
+                `
+            }
+
+          </div>
+
+
           <div class="detail-fields">
             ${buildCardDetailFields(card)}
           </div>
@@ -7074,108 +6779,6 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
-          <div class="detail-section">
-
-            <h3>Pricing</h3>
-
-            ${
-              price
-                ? `
-                  <div class="price-box">
-
-                    <div>
-                      <span>${Number(price.estimated_value) > 0 ? (price.source === "ebay_sold_comps" ? "Estimated Market Value (Sold Comps)" : price.source === "cardpricer_reference" ? "Estimated Reference Value (CardPricer)" : "Estimated Value (Active Listings)") : "Pricing Check — No Reliable Estimate"}</span>
-                      <strong>
-                        ${
-                          Number(price.estimated_value) > 0
-                            ? money(price.estimated_value)
-                            : "No reliable value"
-                        }
-                      </strong>
-                    </div>
-
-                    <div>
-                      <span>Confidence</span>
-                      <strong>
-                        ${escapeHtml(
-                          Number(price.estimated_value) > 0
-                            ? (price.confidence ? String(price.confidence) + "/100" : "Unknown")
-                            : (price.confidence ? "Low (" + String(price.confidence) + "/100)" : "Unknown")
-                        )}
-                      </strong>
-                    </div>
-
-                    <div>
-                      <span>Source</span>
-                      <strong>
-                        ${escapeHtml(
-                          price.source === "ebay_sold_comps"
-                            ? "eBay Sold Listings"
-                            : price.source === "cardpricer_reference"
-                              ? "CardPricer Reference API"
-                              : price.source === "ebay_active_asking"
-                                ? "eBay Active Listings"
-                                : price.source || "Unknown"
-                        )}
-                      </strong>
-                    </div>
-
-                    ${
-                      Number(price.low_price) > 0 && Number(price.high_price) > 0 && Number(price.listing_count) > 1
-                        ? "<div><span>Observed Range</span><strong>" + money(price.low_price) + "–" + money(price.high_price) + "</strong></div>"
-                        : ""
-                    }
-
-                    ${
-                      Number(price.listing_count) > 0
-                        ? "<div><span>" + (Number(price.estimated_value) > 0 ? "Matched Listings" : "Listings Found (not enough to value)") + "</span><strong>" + escapeHtml(price.listing_count) + "</strong></div>"
-                        : ""
-                    }
-
-                    <div>
-                      <span>Updated</span>
-                      <strong>
-                        ${formatDateTime(
-                          price.fetched_at
-                        )}
-                      </strong>
-                    </div>
-
-                  </div>
-
-                  ${
-                    price.price_note
-                      ? `
-                        <p class="price-note">
-                          ${escapeHtml(
-                            price.price_note
-                          )}
-                        </p>
-                      `
-                      : ""
-                  }
-
-                  ${
-                    price.source === "cardpricer_reference"
-                      ? '<p class="price-note">Reference data provided by <a href="https://cardpricer.co" target="_blank" rel="noopener noreferrer">CardPricer</a>. This is a reference estimate, not a guarantee of sale value.</p>'
-                      : ""
-                  }
-
-                `
-                : `
-                  <div class="empty-inline price-empty">
-                    ${
-                      !clean(card.card_number)
-                        ? "<strong>Pricing needs more card details.</strong><span>This catalog record has no card number. Add the exact card number and confirm the set and parallel before trusting a price match. We will not guess a value for an unidentified card.</span>"
-                        : "<strong>No reliable price is recorded yet.</strong><span>The available sources have not produced a sufficiently reliable match for this card. Verify the catalog details and try Get Price again later.</span>"
-                    }
-                  </div>
-                `
-            }
-
-          </div>
-
-
           <div class="detail-actions">
 
             <button
@@ -7202,35 +6805,16 @@ function getCurrentUserOwnershipSummary() {
               selectedOwnership
                 ? `
                   <button
-                    class="btn btn-primary"
-                    onclick="openEditOwnership(${escapeHtml(JSON.stringify(String(card.card_id)))})"
-                  >
-                    Edit My Card
-                  </button>
-
-                  <button
                     class="btn btn-danger"
                     onclick="removeFromMyCollection(${escapeHtml(JSON.stringify(String(card.card_id)))}, this)"
                   >
                     Remove From My Collection
                   </button>
                 `
-                : `
-                  <button
-                    class="btn btn-primary"
-                    onclick="openAddOwnership(${escapeHtml(JSON.stringify(String(card.card_id)))})"
-                  >
-                    Add To My Collection
-                  </button>
-                `
+                : ""
             }
 
-            <button
-              class="btn btn-secondary"
-              onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)"
-            >
-              ${price ? "Refresh Price" : "Get Price"}
-            </button>
+
 
           </div>
 
@@ -7350,8 +6934,8 @@ function getCurrentUserOwnershipSummary() {
       );
 
     if (catalogSearch) {
-      catalogSearch.value =
-        value;
+      catalogSearch.value = value;
+      const filters=document.getElementById("catalogFilterPanel");if(filters)filters.open=true;
     }
 
     renderCatalog();
@@ -7509,9 +7093,7 @@ function getCurrentUserOwnershipSummary() {
             event.key === "Enter"
           ) {
 
-            performGlobalSearch(
-              globalSearch.value
-            );
+            // The header search form handles Enter and the submit button.
 
           }
 
@@ -8072,6 +7654,7 @@ function getCurrentUserOwnershipSummary() {
   async function startup() {
 
     initializeTheme();
+    if(window.matchMedia("(max-width: 800px)").matches){for(const id of ["catalogFilterPanel","collectionFilterPanel"]){const d=document.getElementById(id);if(d)d.open=false;}}
 
     setupEvents();
     setupSharedPriceUpdates();

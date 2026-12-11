@@ -1,0 +1,77 @@
+// Real Chromium browser smoke tests, using local fixtures only. Never sign in
+// to the production project or make a live Supabase/Google/eBay request.
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const mime = {".html":"text/html",".css":"text/css",".js":"application/javascript"};
+const root=process.cwd();
+const server=http.createServer((req,res)=>{
+  const file=path.resolve(root,"."+new URL(req.url,"http://localhost").pathname.replace(/^\/$/,"/index.html"));
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);return res.end();}
+  res.setHeader("Content-Type",mime[path.extname(file)]||"text/plain");fs.createReadStream(file).pipe(res);
+});
+const stub=`window.supabase={createClient:()=>{
+ const q=()=>{const b={select:()=>b,eq:()=>b,order:()=>b,range:()=>b,limit:()=>b,single:async()=>({data:null,error:null}),maybeSingle:async()=>({data:null,error:null}),then:resolve=>Promise.resolve({data:[],error:null}).then(resolve)};return b;};
+ return {auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},channel:()=>({on(){return this},subscribe(){return this}}),from:q,storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:""}})})},rpc:async(name)=>({data:name==="collector_game_state"?{xp:160,earned_count:5,pending_count:0,weekly_count:3,weekly_rare_count:1,rare_count:1,active_count:5,blocked_count:0,recent_rewards:[]}:name==="collector_admin_mode"?{eligible:false,active:false}:[],error:null})};
+}};`;
+(async()=>{
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+ const url="http://127.0.0.1:"+server.address().port;
+ const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ try{
+  for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:740}]){
+   const page=await browser.newPage({viewport});
+   const errors=[];page.on("pageerror",e=>errors.push(e.message));
+   await page.route("**/*",route=>{const u=route.request().url();if(u.startsWith(url))return route.continue();if(u.includes("supabase-js"))return route.fulfill({contentType:"application/javascript",body:stub});if(u.includes("JsBarcode"))return route.fulfill({contentType:"application/javascript",body:"window.JsBarcode=()=>{};"});return route.abort();});
+   await page.goto(url);await page.waitForFunction(()=>typeof showApplication==="function"&&typeof CollectorGame!=="undefined");
+   await page.waitForTimeout(100);
+   await page.evaluate(()=>{
+    currentUser={id:"collector-fixture",email:"test@example.invalid"};
+    currentProfile={id:currentUser.id,username:"collector",display_name:"Collector",role:"user"};
+    allProfiles=[currentProfile];
+    allSports=[{id:"baseball",name:"Baseball"},{id:"football",name:"Football"}];
+    allSets=[{card_set_id:"set-2025",name:"2025 Topps Baseball",sport:"Baseball",year_made:2025,card_brand:"Topps",card_series:"Series 1",card_count:350},{card_set_id:"set-football",name:"2025 Panini Prizm",sport:"Football",year_made:2025,card_brand:"Panini",card_series:"Prizm",card_count:300}];
+    allCards=Array.from({length:14},(_,i)=>({card_id:"fixture-"+i,id:"00000000-0000-4000-8000-"+String(i+1).padStart(12,"0"),name:i===0?"A long player name with several parts":i===1?"Player Two":"Player "+(i+1),player_name:i===0?"A long player name with several parts":i===1?"Player Two":"Player "+(i+1),sport:i<10?"Baseball":"Football",year_made:2025,card_brand:i<10?"Topps":"Panini",card_series:i<10?"Series 1":"Prizm",card_set_id:i<10?"set-2025":"set-football",card_number:String(i+1),parallel:i===1?"Gold Refractor":"Base",print_run:i===1?99:null,verified:i<3,rookie:i===2,game_catalog_trusted:i<3,numbered:i===1}));
+    allSupabaseCards=allCards;
+    cardById=new Map(allCards.map(c=>[c.card_id,c]));setById=new Map(allSets.map(c=>[c.card_set_id,c]));
+    supabaseCardById=new Map(allCards.map(c=>[c.id,c]));supabaseCardByCatalogId=new Map(allCards.map(c=>[c.card_id,c]));
+    allOwnership=[0,1,2,3,4].map((n,i)=>({user_id:currentUser.id,card_id:allCards[n].id,quantity:i===0?2:1,possession:i===4?"Sold":"Collection",created_at:new Date(Date.now()-i*86400000).toISOString(),value:9999}));
+    ownershipByUserCard=new Map(allOwnership.map(o=>[o.user_id+"|"+o.card_id,o]));ownershipsByCard=new Map(allOwnership.map(o=>[o.card_id,[o]]));
+    allPrices=[{card_id:allCards[0].id,source:"ebay_active_asking",estimated_value:2.5,fetched_at:new Date().toISOString(),listing_count:5},{card_id:allCards[1].id,source:"ebay_active_asking",estimated_value:20,fetched_at:new Date().toISOString(),listing_count:2}];
+    CatalogExplorer.invalidate();populateAllFilters();showApplication();updateUserInterface();showScreen("home");
+   });
+   await page.waitForTimeout(200);
+   const checkOverflow=async label=>{const result=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));assert(result.scroll<=result.width+2,label+" horizontal overflow: "+JSON.stringify(result));};
+   await checkOverflow("home "+viewport.width);
+   assert.equal(await page.locator("#statCollectionValue").innerText(),"$25.00");
+   assert.equal(await page.locator("#statMyCards").innerText(),"4");
+   assert.equal(await page.locator("#studioPriceCoverage").innerText(),"2 / 4 cards priced");
+   assert.equal(await page.locator("#studioRecentCards .studio-recent-row").count(),4);
+   await page.screenshot({path:"artifacts/home-"+viewport.width+".png",fullPage:true});
+   if(viewport.width<=800){await page.locator("#studioMoreNav").click();assert(await page.locator("#studioMenuModal").isVisible());await page.locator("#studioMenuModal button").filter({hasText:"Players"}).click();}else await page.locator("#navPlayers").click();
+   await checkOverflow("players "+viewport.width);
+   assert((await page.locator("#playersResults .browse-directory-card").count())>0);
+   await page.locator("#playersResults .browse-directory-card").first().click();await checkOverflow("player profile "+viewport.width);
+   await page.evaluate(()=>showScreen("sets"));await page.locator("#setsResults .browse-directory-card").first().click();await checkOverflow("set detail "+viewport.width);
+   await page.evaluate(()=>showScreen("catalog"));await checkOverflow("catalog "+viewport.width);
+   assert.equal(await page.locator("#catalogResults .card-tile").count(),14);
+   assert.equal(await page.locator("#catalogResults .studio-card-placeholder").count(),14);
+   await page.screenshot({path:"artifacts/catalog-"+viewport.width+".png",fullPage:true});
+   await page.evaluate(()=>showScreen("collection"));await checkOverflow("collection "+viewport.width);
+   await page.locator('[data-collection-status="Collection"]').click();assert.equal(await page.locator("#collectionResults .card-tile").count(),4);
+   await page.locator("#collectionListView").click();assert(await page.locator("#collectionResults").evaluate(e=>e.classList.contains("collection-list")));await checkOverflow("list "+viewport.width);
+   await page.locator("#collectionGridView").click();
+   await page.evaluate(()=>showScreen("leaderboard"));await checkOverflow("game center "+viewport.width);
+   await page.evaluate(()=>openAccountModal());assert(await page.locator("#accountModal").isVisible());await checkOverflow("account "+viewport.width);await page.evaluate(()=>closeModal("accountModal"));
+   await page.evaluate(()=>openAddCardModal());assert(await page.locator("#addCardModal").isVisible());await checkOverflow("add card "+viewport.width);
+   await page.screenshot({path:"artifacts/add-card-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("addCardModal"));
+   // Use cached fixture price to avoid any automatic external request.
+   await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
+   await page.screenshot({path:"artifacts/detail-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("cardDetailModal"));
+   assert.deepEqual(errors,[],"Unexpected browser error at "+viewport.width);
+   await page.close();console.log("PASS: rendered screens, navigation, filters, ownership/price dashboard and overflow at "+viewport.width+"px");
+  }
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);server.close();process.exitCode=1;});

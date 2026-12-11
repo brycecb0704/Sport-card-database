@@ -14,7 +14,10 @@ moderation = Path("supabase/migrations/008_admin_review_requests.sql").read_text
 
 checks = {
     "moon toggle removed": 'id="themeToggle"' not in html,
-    "new visual theme integrated": "--accent:#087f70" in html,
+    "unified studio design integrated": 'href="assets/collector-studio.css?v=' in html and 'href="assets/collector-edition.css' not in html,
+    "mobile access to all main screens": all("studioNavigate(\'"+x+"\')" in html for x in ("players","sets","leaderboard","community","forsale","sold","traded","admin")),
+    "real collection dashboard": all(x in html for x in ("studioPriceCoverage","studioRecentCards","studioSportAllocation","getCurrentUserOwnershipSummary()")),
+    "catalog and collection filters accessible": 'id="catalogFilterPanel"' in html and 'id="collectionFilterPanel"' in html,
     "support module loaded": 'src="assets/collector-support.js"' in html,
     "support sends requests to database": 'from("support_requests").insert(payload)' in support,
     "admin queue updates requests": 'from("support_requests").update(' in support,
