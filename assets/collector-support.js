@@ -144,7 +144,7 @@
     }));
     target.querySelectorAll("[data-approve-card]").forEach(button=>button.addEventListener("click",async()=>{
       if(!admin()||!confirm("Approve the current catalog details and close this review?"))return;
-      button.disabled=true;try{const {data:card,error}=await supabaseClient.from("cards").select("*").eq("id",button.dataset.approveCard).single();if(error||!card)throw error||Error("Card not found");await approveCard(card,button.dataset.reviewId);notify("Card approved. Review completed.","success");void CollectorGame.refresh({force:true});void loadQueue();}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
+      button.disabled=true;try{const {data:card,error}=await supabaseClient.from("cards").select("*").eq("id",button.dataset.approveCard).single();if(error||!card)throw error||Error("Card not found");await approveCard(card,button.dataset.reviewId);applyReviewedCatalogCard({...card,verified:true,game_catalog_blocked:false},allSupabaseSets.find(x=>String(x.id)===String(card.card_set_id)));notify("Card approved. Review completed.","success");void CollectorGame.refresh({force:true});void loadQueue();}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
     }));
     target.querySelectorAll("[data-import-set]").forEach(button=>button.addEventListener("click",async()=>{
       button.disabled=true;try{await ChecklistImport.open(button.dataset.importSet,target);}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
@@ -170,9 +170,9 @@
           <p class="muted">Check the exact card and source checklist. Correct the fields below, then approve. Your collector’s ownership stays intact.</p>
           <label>Player / card name<input class="field" id="reviewCardName" required minlength="2" maxlength="120" value="${safe(card.name)}"></label>
           <label>Card number<input class="field" id="reviewCardNumber" required maxlength="36" value="${safe(card.card_number)}"></label>
-          <label>Brand<input class="field" id="reviewCardBrand" required maxlength="80" value="${safe(card.card_brand)}"></label>
-          <label>Series / subset<input class="field" id="reviewCardSeries" required maxlength="120" value="${safe(card.card_series)}"></label>
-          <p class="muted">Year: ${safe(card.year_made)} · Existing set: ${safe(getSetName(getCard(card.id)||card)||"Not linked")}. Set or year conflicts require catalog reconciliation.</p>
+          <label>Exact set / year / brand<select class="field" id="reviewCardSet" required><option value="">Choose an existing set</option>${allSupabaseSets.slice().sort((a,b)=>Number(b.year||0)-Number(a.year||0)||String(a.name).localeCompare(String(b.name))).map(set=>'<option value="'+safe(set.id)+'" '+(String(set.id)===String(card.card_set_id)?"selected":"")+'>'+safe([set.year,set.brand,set.name,set.series!==set.name?set.series:""].filter(Boolean).join(" · "))+'</option>').join("")}</select></label>
+          <label>Variant type<input class="field" id="reviewVariantType" maxlength="80" value="${safe(card.variant_type)}"></label>
+          <p class="muted">If the correct set is missing, import or reconcile its checklist before approving this card.</p>
           <label for="rarityParallel">Parallel (blank means base)</label><input class="field" id="rarityParallel" maxlength="80" value="${safe(card.parallel)}">
           <label for="rarityRun">Print run (e.g. 25 for /25)</label><input class="field" id="rarityRun" type="number" min="1" max="2147483647" step="1" value="${safe(card.print_run)}">
           <div class="collector-rarity-flags">${flags.map(([key,label])=>'<label><input type="checkbox" data-rarity="'+key+'" '+(card[key]?'checked':'')+'> '+safe(label)+'</label>').join("")}</div>
@@ -180,7 +180,7 @@
         target.prepend(form);
         form.querySelector("[data-cancel]").onclick=()=>form.remove();
         async function submit(approve){
-          if(!form.reportValidity())return;
+          if(approve&&!form.reportValidity())return;
           if(!confirm(approve?"Confirm these catalog rarity facts and approve this card?":"Exclude this card from competitive XP and rankings? Its ownership will not be deleted."))return;
           const status=form.querySelector("[data-review-status]");
           const buttons=Array.from(form.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
@@ -190,15 +190,28 @@
             for(const [key] of flags)payload["p_"+key]=form.querySelector('[data-rarity="'+key+'"]').checked;
             if(!admin())throw Error("Admin Mode expired. Enable it again.");
             if(approve){
-              const identity={p_card_id:card.id,p_name:form.querySelector("#reviewCardName").value.trim(),p_card_number:form.querySelector("#reviewCardNumber").value.trim(),p_card_brand:form.querySelector("#reviewCardBrand").value.trim(),p_card_series:form.querySelector("#reviewCardSeries").value.trim()};
-              if(!card.card_set_id||!card.year_made)throw Error("This card has no complete set/year relationship. Reconcile that identity before approving.");
+              const set=allSupabaseSets.find(x=>String(x.id)===form.querySelector("#reviewCardSet").value);
+              if(!set||!set.year||!set.brand||!set.sport_id)throw Error("Choose a complete matching set.");
+              const name=form.querySelector("#reviewCardName").value.trim(),number=form.querySelector("#reviewCardNumber").value.trim();
+              if(name.length<2||!number)throw Error("Card name and number are required.");
               if(payload.p_numbered&&!payload.p_print_run)throw Error("Enter the print run for a numbered card.");
-              if(/\b(unknown|uncertain|unconfirmed|ambiguous)\b/i.test(payload.p_parallel))throw Error("Resolve the parallel before approving.");
-              if(identity.p_card_brand!==String(card.card_brand||"")||identity.p_card_series!==String(card.card_series||""))throw Error("Brand/series changes may require a different set. Use the matching set checklist rather than changing this linked card to another product.");
-              const change=await supabaseClient.rpc("admin_review_card",identity);if(change.error)throw change.error;
+              if(/\\b(unknown|uncertain|unconfirmed|ambiguous)\\b/i.test(payload.p_parallel))throw Error("Resolve the parallel before approving.");
+              const patch={name,card_number:number,card_set_id:set.id,year_made:set.year,card_brand:set.brand,card_series:set.series||set.name,sport_id:set.sport_id,variant_type:form.querySelector("#reviewVariantType").value.trim()||null,parallel:payload.p_parallel||null,print_run:payload.p_print_run,verified:true,game_catalog_blocked:false,game_catalog_trusted:false,numbered:payload.p_numbered||!!payload.p_print_run};
+              for(const [key] of flags)if(key!=="numbered")patch[key]=payload["p_"+key];
+              // Existing Admin Mode RLS enforces authorization; one row update
+              // applies the complete identity and rarity together.
+              const norm=v=>String(v??"").trim().toLowerCase();
+              const comparableParallel=v=>["base","regular","standard","base card"].includes(norm(v))?"":norm(v);
+              const {data:candidates,error:lookupError}=await supabaseClient.from("cards").select("id,name,card_number,parallel,print_run,variant_type").eq("card_set_id",set.id).eq("card_number",number);
+              if(lookupError)throw lookupError;
+              if((candidates||[]).some(c=>c.id!==card.id&&norm(c.name)===norm(name)&&comparableParallel(c.parallel)===comparableParallel(patch.parallel)&&Number(c.print_run||0)===Number(patch.print_run||0)&&norm(c.variant_type)===norm(patch.variant_type)))throw Error("Another exact catalog card already exists. Reconcile the duplicate instead of overwriting this row.");
+              const {data:saved,error}=await supabaseClient.from("cards").update(patch).eq("id",card.id).eq("updated_at",card.updated_at).select("*").maybeSingle();
+              if(error||!saved)throw error||Error("The card changed or Admin Mode expired. Reopen the review.");
+              applyReviewedCatalogCard(saved,set);
+            }else{
+              const {error}=await supabaseClient.rpc("admin_review_card_rarity",payload);
+              if(error)throw error;
             }
-            const {error}=await supabaseClient.rpc("admin_review_card_rarity",payload);
-            if(error)throw error;
             if(approve)await resolveReview(requestId);
             notify(approve?"Card corrected and approved. Review completed.":"Card excluded from competition.","success");
             form.remove();if(typeof CollectorGame!=="undefined")void CollectorGame.refresh({force:true});void loadQueue();
