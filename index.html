@@ -4209,7 +4209,7 @@
     const newestFirst = (a, b) =>
       new Date(b.fetched_at || 0) - new Date(a.fetched_at || 0);
     const newestAttempt=recent.slice().sort(newestFirst)[0];
-    if(newestAttempt?.price_note?.startsWith("Catalog identity needs review:"))return newestAttempt;
+    if(/^(Catalog identity needs review:|Catalog identification incomplete:)/.test(newestAttempt?.price_note||""))return newestAttempt;
     const reference = recent
       .filter(price => price.source === "cardpricer_reference" && Number(price.estimated_value) > 0)
       .sort(newestFirst)[0];
@@ -10983,7 +10983,7 @@ function showPriceBatchReport(rows,remaining,busy){
     document.body.appendChild(modal);
   }
   const summary=rows.filter(r=>r.status==="priced").length;
-  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Catalog review needed",no_match:"No reliable match",error:"Request failed",pending:"Searching…"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p></article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another batch to protect free-tier limits.</p>':"");
+  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:"Searching…"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p></article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another batch to protect free-tier limits.</p>':"");
   if(!busy)showToast(summary+" of "+rows.length+" cards priced. See the detailed results.",summary?"success":"info");
 }
 async function runPriceBatch(ids,remaining=0){
@@ -11132,7 +11132,7 @@ async function performCardPriceRefresh(
     const usableEstimate = Number(refreshedPrice?.estimated_value);
     if (!Number.isFinite(usableEstimate) || usableEstimate <= 0) {
       recordPriceAttempt(cardId,refreshedPrice.identity_needs_review||String(refreshedPrice.price_note||"").startsWith("Catalog identity needs review:")?"review":"no_match",refreshedPrice.price_note||"No reliable estimate. "+Number(refreshedPrice.listing_count||0)+" matching listings.",refreshedPrice);
-      if (!silent) showToast(refreshedPrice?.identity_needs_review ? (refreshedPrice.price_note || "Catalog identity needs review.") : "No reliable price found for this exact card yet.", "info");
+      if (!silent) showToast(refreshedPrice?.identity_needs_review ? (refreshedPrice.price_note || "Card details need correction.") : "No reliable price found for this exact card yet.", "info");
       return false;
     }
     recordPriceAttempt(cardId,"priced",money(usableEstimate)+" · "+String(refreshedPrice.price_note||refreshedPrice.source),refreshedPrice);
