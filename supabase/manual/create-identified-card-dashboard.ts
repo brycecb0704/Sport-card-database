@@ -26,6 +26,8 @@ export function sheetRows(table:SheetTable):Record<string,unknown>[] {
   return (table.rows||[]).map(row=>Object.fromEntries(cols.map((key,i)=>[key,row.c?.[i]?.v??""])));
 }
 export function canonicalCard(row:Record<string,unknown>):TrustedCard|null {
+  // Exported AI entries are catalog copies, not independent verification.
+  if(str(row.source).toLowerCase()==="ai catalog export")return null;
   const id=str(row.card_id)||str(row.id),year=Number(row.year),brand=str(row.brand),set=str(row.set_name),number=str(row.card_number);
   if(!stableId(id)||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!brand||!set||!number)return null;
   const print=str(row.print_run),run=/^\d+$/.test(print)?Number(print):null;
