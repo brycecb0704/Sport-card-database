@@ -21,6 +21,6 @@ jobs:
           version: latest
 
       - name: Deploy refresh-card-price
-        run: supabase functions deploy refresh-card-price --project-ref nsctktkfwrxgerrjkqij
+        run: supabase functions deploy refresh-card-price --project-ref nsctktkfwrxgerrjkqij --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
