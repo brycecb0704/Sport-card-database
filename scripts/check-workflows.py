@@ -36,7 +36,7 @@ checks = {
     "new card creation is rate limited": "recent.length>=20" in creation,
     "price lookup does not reload whole catalog": "const refreshedPrice = result.data;\n    await loadDatabase();" not in html,
     "silent automatic price lookup supported": "forceRefresh = false,\n  silent = false" in html,
-    "new card saves a first owned copy": "await ensureFirstOwnership(created,ownerId)" in html and "ignoreDuplicates:true" in html,
+    "new card saves a first owned copy": "await saveIdentifiedOwnership(created,ownerId)" in html and "ignoreDuplicates:true" in html,
     "admin queue separate from feedback": 'byId("collectorHelpForm").hidden=true' in support and "data-approve-card" in support,
     "batch results distinguish errors and matches": all(x in html for x in ("Card details need correction","No reliable match","Request failed","priceBatchReport")),
     "raw pricing filters graded references": "titleIsGraded" in pricing and "isRaw" in pricing,
