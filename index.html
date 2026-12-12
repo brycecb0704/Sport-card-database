@@ -4415,10 +4415,24 @@
 
   const GOOGLE_CATALOG_SPORT = "Baseball";
 
-  function googleSheetValue(row, key) {
-    if (!row) return "";
-    const value = row[key];
-    return value == null ? "" : String(value).trim();
+  const googleSheetAliases={
+    card_number:["card_number","cardnumber","card_no","card_num","card","number","collector_number"],
+    year:["year","year_made","yearmade","release_year"],
+    brand:["brand","card_brand","manufacturer"],
+    set_name:["set_name","setname","set","product_name"],
+    series:["series","card_series","cardseries"],
+    player_name:["player_name","playername","name","player"],
+    variant:["variant","variant_type","variation_type"],
+    autograph:["autograph","autographed"],insert:["insert","insert_card"],
+    card_id:["card_id","cardid","id"]
+  };
+  function googleSheetValue(row,key){
+    if(!row)return "";
+    for(const alias of googleSheetAliases[key]||[key]){
+      const value=row[alias]==null?"":String(row[alias]).trim();
+      if(value&&!/^(null|undefined|n\/a)$/i.test(value))return value;
+    }
+    return "";
   }
 
   function sheetBoolean(value) {
@@ -4492,8 +4506,10 @@
     const rows = (table.rows || []).map(row => {
       const result = {};
       (row.c || []).forEach((cell, index) => {
-        result[cols[index] || ("column_" + index)] =
-          cell && cell.v != null ? cell.v : "";
+        const key=cols[index]||("column_"+index);
+        // Preserve the displayed card identifier, including letters and leading zeroes.
+        const exactText=googleSheetAliases.card_number.includes(key)||googleSheetAliases.card_id.includes(key);
+        result[key]=cell?(exactText?(cell.f??cell.v??""):(cell.v??cell.f??"")):"";
       });
       return result;
     });
@@ -4806,7 +4822,13 @@
       });
 
     const verifiedByCatalogId=new Map(allSupabaseCards.filter(c=>c.verified&&c.card_number&&c.card_set_id).map(c=>[String(c.card_id),c]));
-    const reviewedSheetCards=sheetCards.map(master=>{const db=verifiedByCatalogId.get(String(master.card_id));const set=db&&supabaseSetsById.get(String(db.card_set_id));return db&&set?mergeReviewedCatalogCard(master,db,set,sportsById.get(String(db.sport_id))?.name):master;});
+    const dbCardsByStableId=new Map(allSupabaseCards.map(c=>[String(c.card_id),c]));
+    const reviewedSheetCards=sheetCards.map(master=>{
+      const db=verifiedByCatalogId.get(String(master.card_id)),set=db&&supabaseSetsById.get(String(db.card_set_id));
+      if(db&&set)return mergeReviewedCatalogCard(master,db,set,sportsById.get(String(db.sport_id))?.name);
+      const bridge=dbCardsByStableId.get(String(master.card_id));
+      return !clean(master.card_number)&&clean(bridge?.card_number)?{...master,card_number:bridge.card_number}:master;
+    });
     allCards = [...reviewedSheetCards, ...supabaseOnlyCards].sort(
       (a, b) => clean(a.name).localeCompare(clean(b.name))
     );
@@ -9590,7 +9612,8 @@ async function ensureSupabaseCard(catalogCard) {
   if (!catalogCard?.card_id) throw new Error("Selected card has no catalog ID.");
   const key = String(catalogCard.card_id);
   const indexed = getSupabaseCard(key);
-  if (indexed?.id) return indexed;
+  const needsNumber=c=>c&&!clean(c.card_number)&&!c.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(c.source));
+  if (indexed?.id&&!needsNumber(indexed)) return indexed;
   if (pendingCatalogBridges.has(key)) return pendingCatalogBridges.get(key);
 
   const task = (async () => {
@@ -9598,8 +9621,8 @@ async function ensureSupabaseCard(catalogCard) {
       .eq("card_id", key).maybeSingle();
     if (existing.error) throw existing.error;
     let linked = existing.data;
-    if (!linked) {
-      // The backend creates/reuses a shared record and resolves its set/sport.
+    if (!linked||needsNumber(linked)) {
+      // The server can recover a missing number from the exact authoritative sheet row.
       const result = await supabaseClient.functions.invoke("create-identified-card", {
         body: {
           mode: "bridge",
@@ -9626,8 +9649,13 @@ async function ensureSupabaseCard(catalogCard) {
     if (!linked?.id) throw new Error("Catalog linking returned no card ID.");
     supabaseCardById.set(String(linked.id), linked);
     supabaseCardByCatalogId.set(String(linked.card_id), linked);
-    if (!allSupabaseCards.some(item => String(item.id) === String(linked.id))) {
-      allSupabaseCards.push(linked);
+    const index=allSupabaseCards.findIndex(item=>String(item.id)===String(linked.id));
+    if(index<0)allSupabaseCards.push(linked);else allSupabaseCards[index]=linked;
+    if(clean(linked.card_number)&&!clean(catalogCard.card_number)){
+      const repaired={...catalogCard,card_number:linked.card_number};
+      cardById.set(key,repaired);
+      const i=allCards.findIndex(c=>String(c.card_id)===key);if(i>=0)allCards[i]=repaired;
+      CatalogExplorer.invalidate();
     }
     return linked;
   })();
@@ -11076,6 +11104,8 @@ async function runPriceBatch(ids,remaining=0){
       const ok=await refreshCardPrice(row.id,true,true);
       const result=priceAttemptResults.get(String(resolveCatalogCardId(row.id)||row.id));
       Object.assign(row,result||{status:ok?"priced":"error",message:ok?"Price saved":"No response from the pricing function."});
+      const current=getCard(row.id);
+      if(current)row.identity=[current.year_made,current.card_brand,getSetName(current),current.card_number?"#"+current.card_number:"Number unavailable",current.parallel].filter(Boolean).join(" · ");
       showPriceBatchReport(rows,remaining,true);
     }
     showPriceBatchReport(rows,remaining,false);
@@ -11142,6 +11172,13 @@ async function performCardPriceRefresh(
   if (!silent) showToast("Refreshing price...", "info");
 
   try {
+    const catalog=getCard(cardId),bridge=getSupabaseCard(cardId);
+    if(catalog&&bridge&&!clean(bridge.card_number)&&!bridge.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(bridge.source))){
+      try{
+        const repaired=await ensureSupabaseCard(catalog);
+        if(repaired?.id)resolvedPriceCardId=repaired.id;
+      }catch(e){console.warn("Card number recovery failed; continuing price lookup.",e);}
+    }
     const result =
       await supabaseClient
         .functions
