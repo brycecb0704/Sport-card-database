@@ -5,8 +5,8 @@ Deno.test("pricing identity, safe master reconciliation and two-comparable evide
  if(boundary<0)throw Error("Function entry point missing");
  const path=await Deno.makeTempFile({suffix:".ts"});
  try{
-  await Deno.writeTextFile(path,source.slice(0,boundary)+"\nexport {pricingIdentity,evaluateListing,enoughEvidence,compatibleMaster,canonicalCard,numberInTitle};");
-  const {pricingIdentity,evaluateListing,enoughEvidence,compatibleMaster,canonicalCard,numberInTitle}=await import("file://"+path);
+  await Deno.writeTextFile(path,source.slice(0,boundary)+"\nexport {pricingIdentity,evaluateListing,enoughEvidence,compatibleMaster,canonicalCard,numberInTitle,resolveLegacyPricingIdentity};");
+  const {pricingIdentity,evaluateListing,enoughEvidence,compatibleMaster,canonicalCard,numberInTitle,resolveLegacyPricingIdentity}=await import("file://"+path);
   const assert=(v:unknown,m:string)=>{if(!v)throw Error(m);};
   const card={card_id:"2020-topps-series-1-example",name:"Aaron Civale",year_made:2020,card_brand:"Topps",card_series:"Series 1",card_number:"223",parallel:null,variant_type:"Base",source:"Cardboard Checklist",verified:false,game_catalog_trusted:false,game_catalog_blocked:false};
   const set="2020 Topps Baseball";
@@ -22,7 +22,17 @@ Deno.test("pricing identity, safe master reconciliation and two-comparable evide
   assert(!matches("2020 Topps Aaron Civale #223 lot of 5"),"Lot cannot price base");
   assert(!numberInTitle("2020 Topps Aaron Civale 223/499","223"),"Serial numerator is not card number");
   assert(Boolean(pricingIdentity({...card,card_number:null},set).unresolved),"Missing card number");
-  assert(Boolean(pricingIdentity({...card,parallel:"Insert"},set).unresolved),"Generic insert requires exact subset");
+  assert(Boolean(pricingIdentity({...card,parallel:"Insert"},set).unresolved),"Generic numeric insert requires exact subset");
+  const corrected=resolveLegacyPricingIdentity({...card,parallel:"Insert",insert_card:true},set);
+  assert(corrected.corrected,"Documented legacy Civale row corrected");
+  assert(!pricingIdentity(corrected.card,corrected.setName).unresolved,"Civale pricing no longer blocked");
+  assert(evaluateListing("2020 Topps Series 1 Aaron Civale #223 RC",corrected.card,card.name,corrected.setName).matched,"Civale exact base listing");
+  assert(!resolveLegacyPricingIdentity({...card,parallel:"Gold",insert_card:true},set).corrected,"Never replace specific parallel");
+  assert(!resolveLegacyPricingIdentity({...card,parallel:"Insert",verified:true},set).corrected,"Do not overwrite reviewed identity");
+  const coded={...card,name:"Pete Alonso",year_made:2026,card_number:"CA-2",parallel:"Insert",variant_type:"Insert",insert_card:true};
+  assert(!pricingIdentity(coded,"2026 Topps Baseball").unresolved,"Exact printed insert code supports pricing");
+  assert(evaluateListing("2026 Topps Pete Alonso Cover Athletes CA-2",coded,coded.name,"2026 Topps Baseball").matched,"Exact coded insert");
+  assert(!evaluateListing("2026 Topps Pete Alonso Cover Athletes CA-3",coded,coded.name,"2026 Topps Baseball").matched,"Wrong insert number rejected");
   assert(Boolean(pricingIdentity({...card,parallel:"Chrome"},set).unresolved),"Generic Chrome label is ambiguous");
   assert(!pricingIdentity({...card,parallel:"Chrome"},"2020 Topps Chrome Baseball").unresolved,"Explicit Chrome product can price");
   assert(!pricingIdentity({...card,parallel:"Gold",print_run:99,numbered:true},set).unresolved,"Named numbered parallel resolved");
