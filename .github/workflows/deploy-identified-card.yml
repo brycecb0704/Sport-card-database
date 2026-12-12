@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "supabase/functions/create-identified-card/**"
+      - ".github/workflows/deploy-identified-card.yml"
 
 jobs:
   deploy:
@@ -18,6 +19,7 @@ jobs:
         uses: supabase/setup-cli@v1
         with:
           version: latest
+          github-token: ${{ github.token }}
       - name: Deploy create-identified-card
         run: supabase functions deploy create-identified-card --project-ref nsctktkfwrxgerrjkqij --yes
         env:
