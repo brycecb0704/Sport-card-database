@@ -130,7 +130,7 @@
       ${item.card_id?`<small>Card UUID: ${safe(item.card_id)}</small>`:""}
       ${!["new_card_review","card_correction","price_review"].includes(item.category)?`<label>Optional internal note<textarea data-note="${safe(item.id)}" rows="2">${safe(item.admin_note)}</textarea></label>`:""}
       <div class="collector-review-actions">
-      ${item.card_id&&["new_card_review","card_correction"].includes(item.category)?`<button type="button" class="btn btn-primary" data-approve-card="${safe(item.card_id)}" data-review-id="${safe(item.id)}">✓ ${item.category==="new_card_review"?"Approve":"Confirm as correct"}</button>`:`<button class="btn" data-status="resolved" data-request="${safe(item.id)}">✓ Resolve</button>`}
+      ${item.card_id&&["new_card_review","card_correction"].includes(item.category)?`<button type="button" class="btn btn-primary" data-approve-card="${safe(item.card_id)}" data-review-id="${safe(item.id)}">✓ ${item.category==="new_card_review"?"Confirm as correct":"Confirm as correct"}</button>`:`<button class="btn" data-status="resolved" data-request="${safe(item.id)}">✓ Resolve</button>`}
       <button class="btn" data-status="rejected" data-request="${safe(item.id)}">Reject</button>
       ${item.card_set_id&&item.category==="missing_set_review"&&["open","in_review"].includes(item.status)?`<button type="button" class="btn btn-primary" data-import-set="${safe(item.card_set_id)}">Import full checklist</button>`:""}
       ${item.card_id?`<button class="btn" data-verify="${safe(item.card_id)}" data-review-id="${safe(item.id)}">Review &amp; correct</button><button class="btn" data-reprice="${safe(item.card_id)}">Refresh price</button>`:""}
@@ -143,8 +143,8 @@
       notify("Request updated.","success");void loadQueue();
     }));
     target.querySelectorAll("[data-approve-card]").forEach(button=>button.addEventListener("click",async()=>{
-      if(!admin()||!confirm("Approve the current catalog details and close this review?"))return;
-      button.disabled=true;try{const {data:card,error}=await supabaseClient.from("cards").select("*").eq("id",button.dataset.approveCard).single();if(error||!card)throw error||Error("Card not found");await approveCard(card,button.dataset.reviewId);applyReviewedCatalogCard({...card,verified:true,game_catalog_blocked:false},allSupabaseSets.find(x=>String(x.id)===String(card.card_set_id)));notify("Card approved. Review completed.","success");void CollectorGame.refresh({force:true});void loadQueue();}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
+      if(!admin()||!confirm("Confirm the catalog details and close this review? Ownership is already available."))return;
+      button.disabled=true;try{const {data:card,error}=await supabaseClient.from("cards").select("*").eq("id",button.dataset.approveCard).single();if(error||!card)throw error||Error("Card not found");await approveCard(card,button.dataset.reviewId);applyReviewedCatalogCard({...card,verified:true,game_catalog_blocked:false},allSupabaseSets.find(x=>String(x.id)===String(card.card_set_id)));notify("Catalog details confirmed. Review completed.","success");void CollectorGame.refresh({force:true});void loadQueue();}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
     }));
     target.querySelectorAll("[data-import-set]").forEach(button=>button.addEventListener("click",async()=>{
       button.disabled=true;try{await ChecklistImport.open(button.dataset.importSet,target);}catch(error){notify(String(error?.message||error),"error");}finally{button.disabled=false;}
