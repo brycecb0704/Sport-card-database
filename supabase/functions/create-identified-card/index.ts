@@ -4,7 +4,7 @@
 // rarity flag, or verified status from an untrusted browser.
 const SHEET_ID="11AXYyiJEzQDKZjIvtz0UppIR_By5aF6vv5-KNqvy4zI";
 type Column={id?:string,label?:string,type?:string};
-type SheetTable={cols?:Column[],rows?:{c?:({v?:unknown}|null)[]}[]};
+type SheetTable={cols?:Column[],rows?:{c?:({v?:unknown,f?:unknown}|null)[]}[]};
 export type TrustedCard={
   card_id:string;name:string;year_made:number;card_number:string;card_brand:string;
   set_name:string;card_series:string;sport:string;parallel:string;variant_type:string|null;
@@ -24,28 +24,76 @@ export function parseSheet(body:string):SheetTable {
 }
 export function sheetRows(table:SheetTable):Record<string,unknown>[] {
   const cols=(table.cols||[]).map((c,i)=>field(c.label||c.id||"column_"+i));
-  return (table.rows||[]).map(row=>Object.fromEntries(cols.map((key,i)=>[key,row.c?.[i]?.v??""])));
+  return (table.rows||[]).map(row=>Object.fromEntries(cols.map((key,i)=>[key,(["card_number","cardnumber","card_no","card_num","card","number","collector_number","card_id","cardid","id"].includes(key)?row.c?.[i]?.f??row.c?.[i]?.v:row.c?.[i]?.v)??""])));
+}
+const sheetAliases:Record<string,string[]>={
+ card_number:["card_number","cardnumber","card_no","card_num","card","number","collector_number"],
+ year:["year","year_made","yearmade","release_year"],
+ brand:["brand","card_brand","manufacturer"],
+ set_name:["set_name","setname","set","product_name"],
+ series:["series","card_series","cardseries"],
+ player_name:["player_name","playername","name","player"],
+ variant:["variant","variant_type","variation_type"],
+ autograph:["autograph","autographed"],
+ insert:["insert","insert_card"],
+ card_id:["card_id","cardid","id"]
+};
+function sheetValue(row:Record<string,unknown>,key:string):string{
+ for(const alias of sheetAliases[key]||[key]){
+  const v=str(row[alias]);if(v&&!/^(null|undefined|n\/a)$/i.test(v))return v;
+ }
+ return "";
+}
+// CSV export preserves mixed numeric/alphanumeric card numbers and leading zeros.
+export function csvRows(csv:string):Record<string,unknown>[]{
+ const rows:string[][]=[];let row:string[]=[],cell="",quoted=false;
+ for(let i=0;i<csv.length;i++){
+  const ch=csv[i];
+  if(quoted){if(ch==='"'&&csv[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=false;else cell+=ch;}
+  else if(ch==='"'&&!cell)quoted=true;
+  else if(ch===","){row.push(cell);cell="";}
+  else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&csv[i+1]==="\n")i++;row.push(cell);rows.push(row);row=[];cell="";}
+  else cell+=ch;
+ }
+ if(quoted)throw Error("Incomplete CSV");
+ if(cell||row.length){row.push(cell);rows.push(row);}
+ const header=(rows.shift()||[]).map(field);
+ if(!header.some(h=>sheetAliases.card_id.includes(h))||!header.some(h=>sheetAliases.card_number.includes(h))||!header.some(h=>sheetAliases.player_name.includes(h)))throw Error("Cards CSV headers missing");
+ return rows.filter(r=>r.some(Boolean)).map(r=>Object.fromEntries(header.map((h,i)=>[h,r[i]??""])));
+}
+let csvCache:{rows:Record<string,unknown>[],until:number}|null=null;
+async function lookupCsvCards(ids:string[]):Promise<Map<string,TrustedCard>>{
+ if(!csvCache||csvCache.until<Date.now()){
+  const url=new URL("https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/export");
+  url.searchParams.set("format","csv");url.searchParams.set("sheet","Cards");
+  const gid=Deno.env.get("GOOGLE_CATALOG_CARDS_GID");if(gid&&/^\d+$/.test(gid))url.searchParams.set("gid",gid);
+  const r=await fetch(url,{signal:AbortSignal.timeout(15000)});
+  if(!r.ok||Number(r.headers.get("content-length")||0)>25000000)throw Error("Cards CSV unavailable");
+  const csv=await r.text();if(csv.length>25000000)throw Error("Cards CSV too large");
+  csvCache={rows:csvRows(csv),until:Date.now()+10*60000};
+ }
+ return exactCards(csvCache.rows,ids);
 }
 export function canonicalCard(row:Record<string,unknown>):TrustedCard|null {
   // Exported AI entries are catalog copies, not independent verification.
   if(str(row.source).toLowerCase()==="ai catalog export")return null;
-  const id=str(row.card_id)||str(row.id),year=Number(row.year),brand=str(row.brand),set=str(row.set_name),number=str(row.card_number);
+  const id=sheetValue(row,"card_id"),year=Number(sheetValue(row,"year")),brand=sheetValue(row,"brand"),set=sheetValue(row,"set_name"),number=sheetValue(row,"card_number");
   if(!stableId(id)||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!brand||!set||!number)return null;
   const print=str(row.print_run),run=/^\d+$/.test(print)?Number(print):null;
   return {
-    card_id:id,name:str(row.player_name)||set+" #"+number,year_made:year,card_number:number,
-    card_brand:brand,set_name:set,card_series:str(row.series)||set,sport:"Baseball",
-    parallel:str(row.parallel),variant_type:str(row.variant)||null,rookie:truth(row.rookie),
-    autographed:truth(row.autograph),relic:truth(row.relic),patch:truth(row.patch),
+    card_id:id,name:sheetValue(row,"player_name")||set+" #"+number,year_made:year,card_number:number,
+    card_brand:brand,set_name:set,card_series:sheetValue(row,"series")||set,sport:"Baseball",
+    parallel:str(row.parallel),variant_type:sheetValue(row,"variant")||null,rookie:truth(row.rookie),
+    autographed:truth(sheetValue(row,"autograph")),relic:truth(row.relic),patch:truth(row.patch),
     numbered:truth(row.numbered)||(run!==null&&run>0),
     print_run:run!==null&&Number.isSafeInteger(run)&&run>0&&run<=2147483647?run:null,
-    insert_card:truth(row.insert),short_print:truth(row.short_print),variation:truth(row.variation)
+    insert_card:truth(sheetValue(row,"insert")),short_print:truth(row.short_print),variation:truth(row.variation)
   };
 }
 export function exactCards(rows:Record<string,unknown>[],ids:string[]):Map<string,TrustedCard> {
   const out=new Map<string,TrustedCard>(),counts=new Map<string,number>(),wanted=new Set(ids);
   for(const row of rows){
-    const id=str(row.card_id)||str(row.id);
+    const id=sheetValue(row,"card_id");
     if(!wanted.has(id))continue;
     counts.set(id,(counts.get(id)||0)+1);
     const card=canonicalCard(row);
@@ -55,7 +103,7 @@ export function exactCards(rows:Record<string,unknown>[],ids:string[]):Map<strin
   return out;
 }
 export function buildIdQuery(columns:Column[],ids:string[]):string|null {
-  const keyCols=columns.filter(c=>["card_id","id"].includes(field(c.label||c.id))&&/^[A-Z]+$/.test(c.id||""));
+  const keyCols=columns.filter(c=>sheetAliases.card_id.includes(field(c.label||c.id))&&/^[A-Z]+$/.test(c.id||""));
   const filters:string[]=[];
   for(const id of [...new Set(ids)].filter(stableId)){
     for(const c of keyCols){
@@ -79,16 +127,22 @@ async function querySheet(query:string):Promise<SheetTable>{
 export async function lookupTrustedCards(ids:string[]):Promise<Map<string,TrustedCard>>{
   const wanted=[...new Set(ids)].filter(stableId).slice(0,10);
   if(!wanted.length)return new Map();
+  let result=new Map<string,TrustedCard>();
+  try{
   if(!metadata||metadata.until<Date.now()){
     const header=await querySheet("select * limit 1");
     metadata={cols:header.cols||[],until:Date.now()+15*60000};
   }
   const query=buildIdQuery(metadata.cols,wanted);
-  if(!query)return new Map();
+  if(!query)throw Error("No stable ID column");
   const table=await querySheet(query);
   const rows=sheetRows(table);
-  if(rows.length>=100)return new Map();
-  return exactCards(rows,wanted);
+  if(rows.length>=100)throw Error("Ambiguous query");
+  result=exactCards(rows,wanted);
+  }catch(e){console.warn("Typed sheet lookup unavailable",String(e));}
+  const missing=wanted.filter(id=>!result.has(id));
+  if(missing.length)try{for(const [id,card] of await lookupCsvCards(missing))result.set(id,card);}catch(e){console.warn("Raw CSV fallback unavailable",String(e));}
+  return result;
 }
 export function trustedRarity(card:TrustedCard){
   return {rookie:card.rookie,autographed:card.autographed,relic:card.relic,patch:card.patch,
@@ -191,10 +245,21 @@ Deno.serve(async request=>{
       const catalogId=clean(card.card_id,180);
       if(!catalogId||!/^[-a-zA-Z0-9_:.]+$/.test(catalogId))return json({error:"Invalid catalog ID"},422);
       const found=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
-      if(found[0])return json({success:true,created:false,card:found[0]});
+      const existing=found[0];
+      const needsNumber=existing&&!clean(existing.card_number,36)&&!existing.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(existing.source));
+      if(existing&&!needsNumber)return json({success:true,created:false,card:existing});
       let canonical:TrustedCard|null=null;
       try{canonical=(await lookupTrustedCards([catalogId])).get(catalogId)??null;}
       catch(error){console.warn("Master catalog lookup unavailable; bridge remains pending",error);}
+      if(existing){
+        // Repair only a blank number from the exact same independently loaded sheet ID.
+        // Preserve the shared UUID, ownership, all flags and the existing set.
+        if(canonical&&norm(existing.name)===norm(canonical.name)&&Number(existing.year_made)===canonical.year_made&&(!existing.card_brand||norm(existing.card_brand)===norm(canonical.card_brand))){
+          const updated=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&updated_at=eq."+encodeURIComponent(existing.updated_at)+"&game_catalog_blocked=eq.false",{card_number:canonical.card_number});
+          if(updated.ok&&updated.rows.length===1)return json({success:true,created:false,repaired:true,card:updated.rows[0]});
+        }
+        return json({success:true,created:false,card:existing});
+      }
       const facts=canonical||card;
       const name=clean(facts.name,120),number=clean(facts.card_number,36),brand=clean(facts.card_brand,80);
       const year=Number(facts.year_made),sport=clean(facts.sport,50);
