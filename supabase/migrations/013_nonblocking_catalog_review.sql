@@ -1,6 +1,5 @@
 -- Accept complete catalog identities immediately; admin review is post-add.
 -- Keep verified/master trust distinct from basic acceptance to protect rarity XP.
-begin;
 create or replace function public.collector_card_auto_confirmed(c public.cards)
 returns boolean language sql immutable set search_path=public as $$
  select not c.game_catalog_blocked
@@ -63,4 +62,3 @@ select o.user_id,c.id,public.collector_card_xp(c)
 from public.card_ownership o join public.cards c on c.id=o.card_id
 where public.collector_card_eligible(c) and o.quantity>0 and o.possession in ('Collection','For Sale')
 on conflict(user_id,card_id) do nothing;
-commit;
