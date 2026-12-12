@@ -136,5 +136,40 @@ do $$ begin
  exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+-- Migration 013: complete unreviewed cards earn basic credit immediately.
+alter table public.cards add column card_brand text, add column card_set_id uuid,
+ add column variant_type text, add column created_by uuid;
+create table public.support_requests(user_id uuid,card_id uuid,category text,subject text,details text);
+insert into public.card_sets values ('30000000-0000-0000-0000-000000000001');
+update public.cards set card_brand='Topps',card_set_id='30000000-0000-0000-0000-000000000001';
+insert into public.cards(id,name,year_made,card_number,card_series,card_brand,sport_id,card_set_id,print_run) values
+('20000000-0000-0000-0000-000000000005','Player C',2026,'5','Series 1','Topps','10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',1);
+insert into public.card_ownership values
+('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000005',1,'Collection');
+\ir ../supabase/migrations/013_nonblocking_catalog_review.sql
+do $ begin
+ if not exists(select 1 from public.collector_card_rewards where card_id='20000000-0000-0000-0000-000000000005' and xp=10) then raise exception 'Backfill missing basic reward';end if;
+end $;
+insert into public.cards(id,name,year_made,card_number,card_series,card_brand,sport_id,card_set_id,parallel,print_run,created_by) values
+('20000000-0000-0000-0000-000000000006','Player D',2026,'6','Series 1','Topps','10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','Gold',1,'00000000-0000-0000-0000-000000000001'),
+('20000000-0000-0000-0000-000000000007','Player E',2026,'7','Series 1','Topps','10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','Unknown',null,'00000000-0000-0000-0000-000000000001');
+insert into public.card_ownership values
+('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000006',1,'Collection'),
+('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000007',1,'Collection');
+do $ begin
+ if (select count(*) from public.support_requests where category='new_card_review')<>2 then raise exception 'New cards must be queued regardless of eligibility';end if;
+ if not exists(select 1 from public.collector_card_rewards where card_id='20000000-0000-0000-0000-000000000006' and xp=10) then raise exception 'New card basic reward missing';end if;
+ if exists(select 1 from public.collector_card_rewards where card_id='20000000-0000-0000-0000-000000000007') then raise exception 'Unresolved identity earned XP';end if;
+ if not exists(select 1 from public.card_ownership where card_id='20000000-0000-0000-0000-000000000007') then raise exception 'Review blocked ownership';end if;
+end $;
+update public.cards set verified=true where id='20000000-0000-0000-0000-000000000006';
+do $ begin
+ if not exists(select 1 from public.collector_card_rewards where card_id='20000000-0000-0000-0000-000000000006' and xp=120) then raise exception 'Rarity review failed to upgrade XP';end if;
+end $;
+update public.cards set game_catalog_blocked=true where id='20000000-0000-0000-0000-000000000006';
+do $ begin
+ if exists(select 1 from public.collector_card_rewards where card_id='20000000-0000-0000-0000-000000000006') then raise exception 'Admin exclusion failed';end if;
+ if not exists(select 1 from public.card_ownership where card_id='20000000-0000-0000-0000-000000000006') then raise exception 'Admin exclusion deleted ownership';end if;
+end $;
 rollback;
 \echo Collector database tests passed.
