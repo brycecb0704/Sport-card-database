@@ -38,7 +38,7 @@ checks = {
     "silent automatic price lookup supported": "forceRefresh = false,\n  silent = false" in html,
     "new card saves a first owned copy": "await ensureFirstOwnership(created,ownerId)" in html and "ignoreDuplicates:true" in html,
     "admin queue separate from feedback": 'byId("collectorHelpForm").hidden=true' in support and "data-approve-card" in support,
-    "batch results distinguish errors and matches": all(x in html for x in ("Catalog review needed","No reliable match","Request failed","priceBatchReport")),
+    "batch results distinguish errors and matches": all(x in html for x in ("Card details need correction","No reliable match","Request failed","priceBatchReport")),
     "raw pricing filters graded references": "titleIsGraded" in pricing and "isRaw" in pricing,
     "collection actions available": all('setOwnershipAction(\''+x+'\')' in html for x in ("Bought","Sold","Traded","Graded","For Sale")),
     "no duplicate async keyword": "async async function" not in html,
