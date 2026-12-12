@@ -122,6 +122,24 @@ async function querySheet(query:string):Promise<SheetTable>{
 }
 // A batch is limited and fail-closed: missing IDs, duplicate IDs, unknown
 // headers, network errors and unstable row-number IDs never become trusted.
+// Repairing a number does not require unrelated metadata or rarity to be complete.
+export function exactSheetNumber(rows:Record<string,unknown>[],id:string){
+ if(!stableId(id))return null;
+ const matches=rows.filter(r=>sheetValue(r,"card_id")===id);
+ if(matches.length!==1)return null;
+ const r=matches[0],number=sheetValue(r,"card_number"),name=sheetValue(r,"player_name"),year=Number(sheetValue(r,"year")),brand=sheetValue(r,"brand");
+ if(!number||!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||str(r.source).toLowerCase()==="ai catalog export")return null;
+ return {card_number:number,name,year_made:year,card_brand:brand};
+}
+async function lookupSheetNumber(id:string){
+ if(!stableId(id))return null;
+ try{
+  if(!metadata||metadata.until<Date.now()){const header=await querySheet("select * limit 1");metadata={cols:header.cols||[],until:Date.now()+15*60000};}
+  const query=buildIdQuery(metadata.cols,[id]);
+  if(query){const rows=sheetRows(await querySheet(query));const match=exactSheetNumber(rows,id);if(match)return match;}
+ }catch(e){console.warn("Typed card number lookup failed",String(e));}
+ try{await lookupCsvCards([id]);return exactSheetNumber(csvCache?.rows||[],id);}catch(e){console.warn("Raw card number lookup failed",String(e));return null;}
+}
 export async function lookupTrustedCards(ids:string[]):Promise<Map<string,TrustedCard>>{
   const wanted=[...new Set(ids)].filter(stableId).slice(0,10);
   if(!wanted.length)return new Map();
