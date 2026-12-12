@@ -78,8 +78,7 @@ function listingTotalPrice(item: Record<string, any>): number | null {
   const shipping = Array.isArray(item.shippingOptions)
     ? item.shippingOptions
         .map((option: Record<string, any>) => {
-          const rawCost = option?.shippingCost?.value;
-          const cost = rawCost !== null && rawCost !== undefined && String(rawCost).trim() !== "" && Number(rawCost) === 0 ? 0 : parseMoney(rawCost);
+          const cost = parseMoney(option?.shippingCost?.value);
           const shippingCurrency = String(option?.shippingCost?.currency ?? currency).toUpperCase();
           return cost !== null && shippingCurrency === "USD" ? cost : null;
         })
@@ -193,13 +192,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
   // Resolve brand before the parallel checks because the matcher uses it to
   // distinguish the target product from unrelated variations.
   const brand = String(card.card_brand ?? card.card_sets?.brand ?? "").trim();
-  if (/^(unknown|uncertain|unconfirmed)$/i.test(parallel)) return { matched: false, score: 0, reasons: [] as string[] };
-  const run = Number(card.print_run);
-  const serialRuns = [...title.matchAll(/(?:\b\d+\s*)?\/\s*(\d+)\b/g)].map(m => Number(m[1]));
-  if (run > 0 && !serialRuns.includes(run)) return { matched: false, score: 0, reasons: [] as string[] };
   if (parallel) {
-    if(!card.numbered&&!run&&serialRuns.length)return {matched:false,score:0,reasons:[] as string[]};
-    if (normalize(parallel) === "gold" && /\bgold\s+(wave|foil|refractor|shimmer|mojo|vinyl|laser|sparkle)\b/i.test(title)) return { matched: false, score: 0, reasons: [] as string[] };
     if (!phraseInTitle(title, parallel)) return { matched: false, score: 0, reasons: [] as string[] };
     score += 15;
     reasons.push("parallel");
@@ -211,7 +204,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
       String(card.card_series ?? card.card_sets?.series ?? ""),
       setName,
     ].join(" "));
-    const parallelTerms = /\b(refractor|foilfractor|rainbow foil|gold(?:\s+foil|\s+stars)?|vintage stock|independence day|advanced stats|mother'?s day|father'?s day|memorial day|clear variation|printing plate|platinum|superfractor|orange(?:\s+border)?|purple(?:\s+border)?|yellow border|blue(?:\s+border)?|black(?:\s+border)?|pink(?:\s+parallel)?|silver|parallel|variation|image variation|photo variation|short print)\b/i;
+    const parallelTerms = /\b(refractor|foilfractor|rainbow foil|gold(?:\s+foil|\s+stars)?|vintage stock|independence day|advanced stats|mother'?s day|father'?s day|memorial day|clear variation|printing plate|platinum|superfractor|orange(?:\s+border)?|purple(?:\s+border)?|yellow border|blue(?:\s+border)?|black(?:\s+border)?|pink(?:\s+parallel)?|sapphire|parallel|variation|image variation|photo variation|short print)\b/i;
     const chromeIsTargetProduct = /\bchrome\b/i.test(productIdentity);
     const chromeMismatch = !chromeIsTargetProduct && /\bchrome\b/i.test(title);
     if (!card.numbered && !card.print_run &&
@@ -220,7 +213,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
     }
 
     // Do not mix serial-numbered parallels into a base-card estimate.
-    const serialMentioned = serialRuns.length > 0;
+    const serialMentioned = /\b\d+\s*\/\s*\d+\b/.test(title);
     if ((card.numbered || card.print_run) && !serialMentioned) {
       return { matched: false, score: 0, reasons: [] as string[] };
     }
@@ -252,21 +245,6 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
   const setMatched = Boolean(setName && phraseInTitle(title, setName));
   const seriesMatched = Boolean(series && phraseInTitle(title, series));
-  const targetIdentity = normalize([brand, series, setName].filter(Boolean).join(" "));
-  const alternateProducts = [
-    "chrome", "update", "heritage", "opening day", "big league", "archives",
-    "fire", "gallery", "stadium club", "bowman", "donruss", "prizm",
-    "select", "optic", "mosaic", "finest", "gypsy queen", "allen and ginter",
-    "allen & ginter", "pro debut", "living set", "heritage minor league",
-  ];
-  const targetSeries=targetIdentity.match(/\bseries\s+([12])\b/),actualSeries=normalize(title).match(/\bseries\s+([12])\b/);
-  if(targetSeries&&actualSeries&&targetSeries[1]!==actualSeries[1])return {matched:false,score:0,reasons:[] as string[]};
-  const conflictingProduct = alternateProducts.some((term) =>
-    phraseInTitle(title, term) && !phraseInTitle(targetIdentity, term)
-  );
-  if (conflictingProduct) {
-    return { matched: false, score: 0, reasons: [] as string[] };
-  }
   if (setName || series) {
     if (setMatched || seriesMatched) {
       score += setMatched ? 10 : 8;
@@ -277,6 +255,19 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
       // Without that anchor, same-player inserts and memorabilia cards can be
       // mistaken for one another.
       if (!cardNumber) {
+        return { matched: false, score: 0, reasons: [] as string[] };
+      }
+      const targetIdentity = normalize([brand, series, setName].filter(Boolean).join(" "));
+      const alternateProducts = [
+        "chrome", "update", "heritage", "opening day", "big league", "archives",
+        "fire", "gallery", "stadium club", "bowman", "donruss", "prizm",
+        "select", "optic", "mosaic", "finest", "gypsy queen", "allen and ginter",
+        "allen & ginter", "pro debut", "living set", "heritage minor league",
+      ];
+      const conflictingProduct = alternateProducts.some((term) =>
+        phraseInTitle(title, term) && !phraseInTitle(targetIdentity, term)
+      );
+      if (conflictingProduct) {
         return { matched: false, score: 0, reasons: [] as string[] };
       }
       // The prior checks guarantee the title contains the exact player, year,
@@ -349,7 +340,6 @@ function buildSearchQueries(card: Record<string, any>, playerName: string, setNa
   const person = playerName || String(card.name ?? "");
   const candidates = [
     buildSearchQuery(card, person, setName),
-    [year, brand, series, person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
     [year, person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
     [person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
     [year, brand, person, number ? "#" + number : "", parallel].filter(Boolean).join(" "),
@@ -483,9 +473,7 @@ Deno.serve(async (request: Request) => {
       const freshRows = cacheRows.filter((row: Record<string, any>) => {
         const timestamp = Date.parse(String(row.fetched_at ?? ""));
         const supportedSource = ["cardpricer_reference", "ebay_active_asking"].includes(String(row.source ?? ""));
-        return supportedSource && (!correction.corrected || String(row.price_note??"").includes("Legacy insert label corrected")) && Number.isFinite(timestamp) && timestamp >= freshCutoff &&
-          row.estimated_value !== null && row.estimated_value !== undefined &&
-          Number.isFinite(Number(row.estimated_value)) && Number(row.estimated_value) > 0;
+        return supportedSource && (!correction.corrected || String(row.price_note??"").includes("Legacy insert label corrected")) && Number.isFinite(timestamp) && timestamp >= freshCutoff;
       });
       // Prefer stronger evidence over a newer active-asking fallback.
       const sourcePriority = (source: unknown) => {
@@ -548,7 +536,7 @@ Deno.serve(async (request: Request) => {
             const rowSet = String(row.set_name ?? row.setName ?? row.set ?? row.series ?? row.card_set ?? "");
             const rowBrand = String(row.manufacturer ?? row.brand ?? "");
             const rowParallel = String(row.parallel ?? row.variation ?? row.variant ?? row.parallel_name ?? row.parallelName ?? "");
-            const targetParallel = String(cardForMatch.parallel ?? "").trim();
+            const targetParallel = baseParallel(cardForMatch.parallel);
             const price = parseMoney(row.current_price ?? row.currentPrice ?? row.market_price ?? row.marketPrice ?? row.price_usd ?? row.priceUsd ?? row.estimated_value ?? row.price);
             const playerMatches =
               normalize(rowPlayer) === normalize(person) ||
@@ -594,9 +582,6 @@ Deno.serve(async (request: Request) => {
           if (matches.length) {
             const prices = matches.map((row: Record<string, any>) => parseMoney(row.current_price ?? row.currentPrice ?? row.market_price ?? row.marketPrice ?? row.price_usd ?? row.priceUsd ?? row.estimated_value ?? row.price)).filter((p: number | null): p is number => p !== null);
             const referenceValue = median(prices);
-            // Conflicting marks for an ostensibly identical card are not
-            // trustworthy enough to publish as a reference valuation.
-            // Let the existing active-listing fallback handle this case.
             const referenceSpread = prices.length ? Math.max(...prices) / Math.min(...prices) : Infinity;
             if (referenceValue !== null && referenceValue > 0 && referenceSpread <= 2) {
               const chosen = matches[0];
@@ -764,8 +749,7 @@ Deno.serve(async (request: Request) => {
       const spread = q3 - q1;
       const lower = Math.max(0, q1 - 1.5 * spread);
       const upper = q3 + 1.5 * spread;
-      const trimmed = matches.filter((item) => item.price >= lower && item.price <= upper);
-      if (trimmed.length >= 3) filtered = trimmed;
+      filtered = matches.filter((item) => item.price >= lower && item.price <= upper);
     }
 
     const prices = filtered.map((item) => item.price);
@@ -792,26 +776,16 @@ Deno.serve(async (request: Request) => {
     // Active asking prices are seller expectations, not market value. Keep the
     // raw asking median separately and apply a conservative 25% adjustment for
     // the displayed fallback estimate. Do not publish an estimate from fewer
-    // than three comparable listings; a tiny sample is too easy to skew.
+    // than two comparable listings; a tiny sample is too easy to skew.
     const askingBasedEstimate = askingMedian === null ? null : Math.round(askingMedian * 0.75 * 100) / 100;
-    // Reject highly scattered active asks rather than publishing an
-    // authoritative-looking value from unrelated variants or conditions.
-    const spreadRatio = askingMedian && lowPrice !== null && highPrice !== null
-      ? (highPrice - lowPrice) / askingMedian : Infinity;
-    const enoughConsistentListings = filtered.length >= 2 && spreadRatio <= 2.0 && (filtered.length!==2||Math.max(...prices)/Math.min(...prices)<=2);
-    // Legacy lookup may search without a number, but a generic product/insert
-    // cannot establish one exact card from a mixture of different listings.
-    const identityIncomplete=!String(cardForMatch.card_number??"").trim() &&
-      (!String(setName??"").trim()||/^(?:\d{4}\s+)?(?:topps\s+)?(?:baseball|base|series [12]|insert)$/i.test(setName.trim())||
-       /^(?:insert|base|unknown)?$/i.test(String(cardForMatch.parallel??"").trim()));
-    const estimatedValue = enoughConsistentListings&&!identityIncomplete ? askingBasedEstimate : null;
-    const priceNote = (identityIncomplete?"Card number or exact subset is missing. Marketplace search ran; no exact value assigned. ":"") + (correction.corrected?"Legacy insert label corrected to the published Series 1 base rookie. ":"") + (filtered.length === 0
+    const estimatedValue = filtered.length >= 2 ? askingBasedEstimate : null;
+    const priceNote = (correction.corrected?"Legacy insert label corrected to the published Series 1 base rookie. ":"") + (!String(cardForMatch.card_number??"").trim()?"Provisional set-based estimate: printed card number unavailable; exact identity unconfirmed. ":"") + (filtered.length === 0
       ? "No sufficiently close active eBay listings matched this card. No value was estimated. This search covers active asking prices, not completed sales."
       : "Active asking prices only—not confirmed sales. " + filtered.length + " matching listing(s); asking median $" +
         (askingMedian === null ? "unknown" : askingMedian.toFixed(2)) + ". " +
-        (enoughConsistentListings&&!identityIncomplete
+        (filtered.length >= 2
           ? "Fallback estimate is 25% below the asking median to account for seller pricing above market; this is only a rough proxy until sold comps are available."
-          : "Listings were too few or too widely spread to estimate market value. Asking median is shown for reference only; no estimated value was published.") +
+          : "Too few matching listings to estimate market value. Asking median is shown for reference only; no estimated value was published.") +
         (filtered.length < 5 || confidence < 70
           ? " Low confidence: verify the exact set, card number, parallel, and condition."
           : "") +
