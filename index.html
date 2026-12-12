@@ -2068,7 +2068,7 @@
 </style>
   
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
-  <script src="assets/collector-game.js?v=4"></script>
+  <script src="assets/collector-game.js?v=5"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=4"></script>
   <script src="assets/checklist-import.js?v=2"></script>
@@ -6350,7 +6350,7 @@ function getCurrentUserOwnershipSummary() {
       ["Description / Notes", card.notes],
       ["Source", card.source],
       ["Source URL", card.source_url],
-      ["Verified", yesNo(card.verified)]
+      ["Admin verified", yesNo(card.verified)]
     ].filter(row => clean(row[1]) !== "");
 
     body.innerHTML = `
@@ -6535,7 +6535,7 @@ function getCurrentUserOwnershipSummary() {
 
 
           <div class="game-card-meta">
-            ${(()=>{const c=getSupabaseCard(card.card_id),xp=CollectorGame.rarityXP(c);return xp?'<span class="game-card-reward">'+escapeHtml(CollectorGame.rarityLabel(xp))+' · '+xp+' XP for first eligible ownership</span>':c?.game_catalog_blocked?'<span class="muted">Excluded from competition</span>':'<span class="muted">XP pending catalog confirmation</span>';})()}
+            ${(()=>{const c=getSupabaseCard(card.card_id),xp=CollectorGame.rarityXP(c);return xp?'<span class="game-card-reward">'+escapeHtml(CollectorGame.rarityLabel(xp))+' · '+xp+' XP for first eligible ownership</span>':c?.game_catalog_blocked?'<span class="muted">Excluded from competition</span>':'<span class="muted">XP needs identity review</span>';})()}
           </div>
           <div class="badge-row">
 
@@ -8309,7 +8309,7 @@ function searchCatalogFromAI() {
   document.getElementById("addCardManualResults")?.scrollIntoView?.({behavior:"smooth",block:"nearest"});
 }
 
-// Create a shared unverified card only after explicit confirmation.
+// The Add button is the confirmation; moderation never delays ownership.
 async function createIdentifiedCard() {
   const data = latestAIIdentification;
   if (!data || !currentUser) { showToast("Identify a card and sign in first.", "error"); return; }
@@ -8330,8 +8330,6 @@ async function createIdentifiedCard() {
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
   }
-  const confirmed = confirm("Add one copy of " + name + " #" + number + " to your collection and submit the new shared catalog entry for admin review?");
-  if (!confirmed) return;
   const button = document.getElementById("createIdentifiedCardButton");
   if(button?.disabled)return;
   const ownerId=String(currentUser.id);
@@ -8370,7 +8368,7 @@ async function createIdentifiedCard() {
     clearAIIdentificationReview();
     closeModal("addCardModal");
     openOwnershipEditor(card.card_id);
-    showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Admin review pending.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
+    showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Sent to admin for routine review.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
     if (needsCardPriceRefresh(card)) {
       void refreshCardPrice(card.card_id, false, true);
     }
@@ -8524,7 +8522,7 @@ async function priceIdentifiedCatalogMatch(data) {
   if (matches.length !== 1) {
     say(matches.length > 1 || catalogResult.possible.length
       ? "Similar catalog cards exist. The exact variant is not confirmed, so no automatic match or new card was selected."
-      : "No exact catalog match. A new shared entry requires confirmation.");
+      : "No exact catalog match. Add the identified card to your collection and catalog; admin review follows.");
     return;
   }
   const card = matches[0];
@@ -8699,7 +8697,7 @@ function createManualMissingCard(event) {
   };
   latestAIIdentification = data;
   renderAIIdentificationReview(data);
-  // Require explicit review and confirmation before writing shared data.
+  // The explicit Add button saves the card immediately; admin review follows.
   document.getElementById("addCardAIReview")?.scrollIntoView({behavior:"smooth",block:"nearest"});
   void priceIdentifiedCatalogMatch(data);
 }
@@ -8771,14 +8769,28 @@ async function chooseCardFromLibrary(cardId) {
     return;
   }
 
-  // A Library selection is already a catalog card. Never send it
-  // through the catalog-card creation/edit form: only save ownership.
-  selectedCatalogCardId = null;
-  editingCardId = null;
-  selectedCard = card;
-
-  closeModal("addCardModal");
-  await openOwnershipEditor(card.card_id);
+  // A catalog selection is an add action. Save the first copy immediately,
+  // without changing any existing grade, quantity or ownership status.
+  const ownerId = String(currentUser.id);
+  try {
+    const linked = await ensureSupabaseCard(card);
+    if (String(currentUser?.id)!==ownerId) throw Error("Session changed. Sign in again.");
+    const owned = await ensureFirstOwnership(linked,ownerId);
+    selectedCatalogCardId = null;
+    editingCardId = null;
+    selectedCard = card;
+    updateUserInterface();
+    renderAllScreens();
+    closeModal("addCardModal");
+    openOwnershipEditor(card.card_id);
+    showToast(["Collection","For Sale"].includes(owned.possession)&&Number(owned.quantity)>0
+      ? "Card saved in your collection."
+      : "Existing ownership found. Update its status or quantity if needed.","success");
+    if(needsCardPriceRefresh(card))void refreshCardPrice(card.card_id,false,true);
+  } catch(error) {
+    console.error("Catalog ownership save:",error);
+    showToast("Could not save the card: "+String(error?.message||error),"error");
+  }
 }
 
 
@@ -12183,6 +12195,6 @@ if (
 // ============================================================
 
 </script>    
-<script src="assets/collector-support.js?v=4" defer></script>
+<script src="assets/collector-support.js?v=5" defer></script>
 </body>
 </html>
