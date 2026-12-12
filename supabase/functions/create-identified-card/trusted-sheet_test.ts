@@ -1,4 +1,4 @@
-import {buildIdQuery,canonicalCard,exactCards,parseSheet,sheetRows,stableId,trustedRarity} from "./trusted-sheet.ts";
+import {buildIdQuery,canonicalCard,exactCards,parseSheet,sheetRows,stableId,trustedRarity,csvRows,exactSheetNumber} from "./trusted-sheet.ts";
 const assert=(ok:unknown,message:string)=>{if(!ok)throw Error(message);};
 const eq=(actual:unknown,expected:unknown)=>assert(JSON.stringify(actual)===JSON.stringify(expected),JSON.stringify(actual)+" != "+JSON.stringify(expected));
 const row={card_id:"base-123",year:2026,brand:"Topps",set_name:"Series 1",series:"Series 1",card_number:"123",player_name:"Player A",parallel:"Gold",print_run:25,rookie:"yes",autograph:"TRUE",patch:"false",numbered:"1"};
@@ -32,4 +32,16 @@ Deno.test("Google visualization response is parsed as JSON, never evaluated",()=
   eq(result,[{card_id:"base-123",year:2026}]);
   let failed=false;try{parseSheet("alert('not JSON')");}catch{failed=true;}
   assert(failed,"Non-GViz payload must fail");
+});
+
+Deno.test("card numbers survive alternative headers, formatted cells and raw CSV",()=>{
+ const display=sheetRows({cols:[{id:"A",label:"Card ID"},{id:"B",label:"Card #"}],rows:[{c:[{v:"base-123"},{v:7,f:"007"}]}]});
+ eq(display[0].card,"007");
+ const csv=csvRows('Card ID,Name,Year Made,Card Brand,Card #,Set Name\r\nbase-123,"Player, A",2026,Topps,T91-13,\r\nbase-124,Player B,2026,Topps,007,Series 1\r\n');
+ eq(exactSheetNumber(csv,"base-123")?.card_number,"T91-13");
+ eq(exactSheetNumber(csv,"base-124")?.card_number,"007");
+ eq(exactSheetNumber([...csv,csv[0]],"base-123"),null);
+ eq(exactSheetNumber(csv,"missing"),null);
+ eq(exactSheetNumber([{...csv[0],source:"AI catalog export"}],"base-123"),null);
+ eq(canonicalCard(csv[1])?.card_number,"007");
 });
