@@ -243,6 +243,8 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
   // recognizable product/set. This recovers legitimate sales without blending
   // obvious Chrome, Update, Heritage, or other products into a base-card price.
   const series = String(card.card_series ?? card.card_sets?.series ?? "").trim();
+  const targetSeries=normalize([series,setName].join(" ")).match(/\bseries\s+([12])\b/),actualSeries=normalize(title).match(/\bseries\s+([12])\b/);
+  if(targetSeries&&actualSeries&&targetSeries[1]!==actualSeries[1])return {matched:false,score:0,reasons:[] as string[]};
   const setMatched = Boolean(setName && phraseInTitle(title, setName));
   const seriesMatched = Boolean(series && phraseInTitle(title, series));
   if (setName || series) {
