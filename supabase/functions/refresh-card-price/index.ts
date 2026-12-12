@@ -148,6 +148,11 @@ function resolveLegacyPricingIdentity(card:Record<string,any>,setName:string){
 
 function evaluateListing(title: string, card: Record<string, any>, playerName: string, setName: string) {
   if (isExcludedListing(title)) return { matched: false, score: 0, reasons: [] as string[] };
+  const kind=normalize([card.parallel,card.variant_type].filter(Boolean).join(" "));
+  const auto=Boolean(card.autographed||/\b(auto|autograph|autorelic)\b/.test(kind));
+  const relic=Boolean(card.relic||card.patch||/\b(relic|patch|autorelic|memorabilia)\b/.test(kind));
+  if(auto!==/\b(auto(?:graph(?:ed)?)?|signed|signatures?)\b/i.test(title)||
+     relic!==/\b(relic|patch|jersey|memorabilia|game.used)\b/i.test(title))return {matched:false,score:0,reasons:[] as string[]};
 
   const person = playerName || String(card.name ?? "");
   if (!person || !phraseInTitle(title, person)) {
@@ -193,6 +198,7 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
   const serialRuns = [...title.matchAll(/(?:\b\d+\s*)?\/\s*(\d+)\b/g)].map(m => Number(m[1]));
   if (run > 0 && !serialRuns.includes(run)) return { matched: false, score: 0, reasons: [] as string[] };
   if (parallel) {
+    if(!card.numbered&&!run&&serialRuns.length)return {matched:false,score:0,reasons:[] as string[]};
     if (normalize(parallel) === "gold" && /\bgold\s+(wave|foil|refractor|shimmer|mojo|vinyl|laser|sparkle)\b/i.test(title)) return { matched: false, score: 0, reasons: [] as string[] };
     if (!phraseInTitle(title, parallel)) return { matched: false, score: 0, reasons: [] as string[] };
     score += 15;
@@ -253,6 +259,8 @@ function evaluateListing(title: string, card: Record<string, any>, playerName: s
     "select", "optic", "mosaic", "finest", "gypsy queen", "allen and ginter",
     "allen & ginter", "pro debut", "living set", "heritage minor league",
   ];
+  const targetSeries=targetIdentity.match(/\bseries\s+([12])\b/),actualSeries=normalize(title).match(/\bseries\s+([12])\b/);
+  if(targetSeries&&actualSeries&&targetSeries[1]!==actualSeries[1])return {matched:false,score:0,reasons:[] as string[]};
   const conflictingProduct = alternateProducts.some((term) =>
     phraseInTitle(title, term) && !phraseInTitle(targetIdentity, term)
   );
@@ -462,7 +470,7 @@ Deno.serve(async (request: Request) => {
 
     // Shared price cache: normal/bulk requests reuse a result for 24 hours.
     // Only an explicit detail-screen refresh bypasses the cache.
-    const forceRefresh = body.force_refresh === true || correction.corrected;
+    const forceRefresh = body.force_refresh === true;
     if (!forceRefresh) {
       const cachedRows = await fetchJson(
         supabaseUrl + "/rest/v1/card_prices?card_id=eq." + encodeURIComponent(String(card.id)) +
@@ -475,7 +483,7 @@ Deno.serve(async (request: Request) => {
       const freshRows = cacheRows.filter((row: Record<string, any>) => {
         const timestamp = Date.parse(String(row.fetched_at ?? ""));
         const supportedSource = ["cardpricer_reference", "ebay_active_asking"].includes(String(row.source ?? ""));
-        return supportedSource && Number.isFinite(timestamp) && timestamp >= freshCutoff &&
+        return supportedSource && (!correction.corrected || String(row.price_note??"").includes("Legacy insert label corrected")) && Number.isFinite(timestamp) && timestamp >= freshCutoff &&
           row.estimated_value !== null && row.estimated_value !== undefined &&
           Number.isFinite(Number(row.estimated_value)) && Number(row.estimated_value) > 0;
       });
@@ -594,7 +602,7 @@ Deno.serve(async (request: Request) => {
               const chosen = matches[0];
               const confidenceLabel = String(chosen.provenance?.confidence?.label ?? "unknown");
               const confidenceScore = Number(chosen.provenance?.confidence?.score ?? 0);
-              const note = "Free CardPricer reference mark from its public card-price API. This is not a fresh exact-card sold-comps search. Verify condition, parallel, and provenance. Confidence: " + confidenceLabel + ".";
+              const note = (correction.corrected?"Legacy insert label corrected to the published Series 1 base rookie. ":"")+"Free CardPricer reference mark from its public card-price API. This is not a fresh exact-card sold-comps search. Verify condition, parallel, and provenance. Confidence: " + confidenceLabel + ".";
               const referenceRecord = {
                 card_id: card.id,
                 source: "cardpricer_reference",
