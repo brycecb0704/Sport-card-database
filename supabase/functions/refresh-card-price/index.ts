@@ -265,12 +265,12 @@ function pricingIdentity(card:Record<string,any>,setName:string){
  const insert=Boolean(card.insert_card||p==="insert"||v==="insert");
  const auto=Boolean(card.autographed||["autograph","auto","auto relic","autorelic"].some(x=>p===x||v===x));
  const relic=Boolean(card.relic||card.patch||["relic","patch","auto relic","autorelic","memorabilia"].some(x=>p===x||v===x));
- const parallel=generic.includes(p)?"":p==="chrome"&&/\bchrome\b/.test(product)?"":String(card.parallel??"").trim();
+ const parallel=!p||generic.includes(p)?"":p==="chrome"&&/\bchrome\b/.test(product)?"":String(card.parallel??"").trim();
  const namedVariant=v&&!generic.includes(v)&&v!==p?v:"";
  const unresolved=(!identityNumber(card.card_number)||!card.year_made||!String(card.card_brand??"").trim()||!setName||/^(base|baseball|insert|unknown set)$/i.test(setName.trim()))?"Card number, year, brand or full set identity is missing from the catalog.":
   /\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(p+" "+v)?"Exact variant is unresolved.":
   p==="chrome"&&!/\bchrome\b/.test(product)?"Chrome is ambiguous without an exact Chrome product or subset.":
-  (insert&&!namedVariant&&!parallel&&/^(base|baseball|series [12]|update(?: series)?)$/i.test(String(card.card_series??"").trim()))?"Generic Insert label does not identify the exact insert subset.":
+  (insert&&!namedVariant&&!parallel&&!/^(?=.*[a-z])[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(identityNumber(card.card_number))&&/^(?:base|baseball|series [12]|update(?: series)?|(?:\d{4} )?topps baseball)?$/i.test(String(card.card_series??"").trim()))?"Generic Insert label does not identify the exact insert subset.":
   (card.numbered&&!Number(card.print_run))?"Numbered card is missing its print run.":"";
  return {parallel,insert,auto,relic,namedVariant,unresolved};
 }
@@ -662,7 +662,7 @@ Deno.serve(async (request: Request) => {
 
     // Shared price cache: normal/bulk requests reuse a result for 24 hours.
     // Only an explicit detail-screen refresh bypasses the cache.
-    const forceRefresh = body.force_refresh === true || repaired || correction.corrected || discoveryOnly;
+    const forceRefresh = body.force_refresh === true || repaired || discoveryOnly;
     if (!forceRefresh) {
       const cachedRows = await fetchJson(
         supabaseUrl + "/rest/v1/card_prices?card_id=eq." + encodeURIComponent(String(card.id)) +
@@ -675,7 +675,7 @@ Deno.serve(async (request: Request) => {
       const freshRows = cacheRows.filter((row: Record<string, any>) => {
         const timestamp = Date.parse(String(row.fetched_at ?? ""));
         const supportedSource = ["cardpricer_reference", "ebay_active_asking"].includes(String(row.source ?? ""));
-        return supportedSource && Number.isFinite(timestamp) && timestamp >= freshCutoff &&
+        return supportedSource && (!correction.corrected || String(row.price_note??"").includes("Legacy insert label corrected for pricing")) && Number.isFinite(timestamp) && timestamp >= freshCutoff &&
           row.estimated_value !== null && row.estimated_value !== undefined &&
           Number.isFinite(Number(row.estimated_value)) && Number(row.estimated_value) > 0;
       });
