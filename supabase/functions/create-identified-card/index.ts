@@ -115,10 +115,10 @@ export function buildIdQuery(columns:Column[],ids:string[]):string|null {
   return filters.length?"select * where ("+filters.join(" or ")+") limit 100":null;
 }
 let metadata:{cols:Column[],until:number}|null=null;
-async function querySheet(query:string):Promise<SheetTable>{
+async function querySheet(query:string,timeout=7000):Promise<SheetTable>{
   const url=new URL("https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq");
   url.searchParams.set("tqx","out:json");url.searchParams.set("sheet","Cards");url.searchParams.set("tq",query);
-  const response=await fetch(url,{signal:AbortSignal.timeout(7000)});
+  const response=await fetch(url,{signal:AbortSignal.timeout(timeout)});
   if(!response.ok)throw Error("Master sheet unavailable");
   return parseSheet(await response.text());
 }
@@ -184,7 +184,7 @@ Deno.serve(async request=>{
   if(!url||!service)return json({error:"Service configuration unavailable"},503);
   if(!token?.startsWith("Bearer "))return json({error:"Sign in required"},401);
   const adminHeaders={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
-  const get=async(path:string)=>{const r=await fetch(url+"/rest/v1/"+path,{headers:adminHeaders});if(!r.ok)throw Error("Catalog read failed");return await r.json();};
+  const get=async(path:string)=>{const r=await fetch(url+"/rest/v1/"+path,{headers:adminHeaders});if(!r.ok){const detail=await r.text();console.error("Catalog read failed",path.split("?")[0],r.status,detail.slice(0,400));throw Error("Catalog database read failed (HTTP "+r.status+").");}return await r.json();};
   const post=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"POST",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,status:r.status,rows:r.ok?await r.json():[],detail:r.ok?"":await r.text()};};
   const patch=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"PATCH",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,rows:r.ok?await r.json():[]};};
   async function resolveBridgeSet(set:string,year:number,brand:string,series:string,sport:string,sportId:string|null,userId:string){
@@ -259,26 +259,38 @@ Deno.serve(async request=>{
     if(!card||typeof card!=="object")return json({error:"Card details required"},400);
     // Bridge existing Google Sheets catalog IDs without permitting clients
     // to write arbitrary shared card rows directly.
+    // A repair is an optional, separate request. Ownership creation never waits
+    // on a full spreadsheet export or on repairing a pre-existing row.
+    if(payload?.mode==="repair-number"){
+      const catalogId=clean(card.card_id,180);
+      if(!stableId(catalogId))return json({error:"Invalid catalog ID"},422);
+      const found=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
+      const existing=found[0];
+      if(!existing)return json({error:"Catalog record not found"},404);
+      if(clean(existing.card_number,36)||existing.game_catalog_blocked||!["Google Sheets bridge","Cardboard Checklist"].includes(String(existing.source)))return json({success:true,repaired:false,card:existing});
+      const canonical=await lookupSheetNumber(catalogId);
+      if(canonical&&norm(existing.name)===norm(canonical.name)&&Number(existing.year_made)===canonical.year_made&&(!existing.card_brand||norm(existing.card_brand)===norm(canonical.card_brand))){
+        const updated=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&updated_at=eq."+encodeURIComponent(existing.updated_at)+"&game_catalog_blocked=eq.false",{card_number:canonical.card_number});
+        if(updated.ok&&updated.rows.length===1)return json({success:true,repaired:true,card:updated.rows[0]});
+      }
+      return json({success:true,repaired:false,card:existing});
+    }
     if(payload?.mode==="bridge"){
       const catalogId=clean(card.card_id,180);
       if(!catalogId||!/^[-a-zA-Z0-9_:.]+$/.test(catalogId))return json({error:"Invalid catalog ID"},422);
       const found=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
-      const existing=found[0];
-      const needsNumber=existing&&!clean(existing.card_number,36)&&!existing.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(existing.source));
-      if(existing&&!needsNumber)return json({success:true,created:false,card:existing});
-      if(existing){
-        const canonical=await lookupSheetNumber(catalogId);
-        // Repair only a blank number from the exact same independently loaded sheet ID.
-        // Preserve the shared UUID, ownership, all flags and the existing set.
-        if(canonical&&norm(existing.name)===norm(canonical.name)&&Number(existing.year_made)===canonical.year_made&&(!existing.card_brand||norm(existing.card_brand)===norm(canonical.card_brand))){
-          const updated=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&updated_at=eq."+encodeURIComponent(existing.updated_at)+"&game_catalog_blocked=eq.false",{card_number:canonical.card_number});
-          if(updated.ok&&updated.rows.length===1)return json({success:true,created:false,repaired:true,card:updated.rows[0]});
-        }
-        return json({success:true,created:false,card:existing});
-      }
+      if(found[0])return json({success:true,created:false,card:found[0]});
       let canonical:TrustedCard|null=null;
-      try{canonical=(await lookupTrustedCards([catalogId])).get(catalogId)??null;}
-      catch(error){console.warn("Master catalog lookup unavailable; bridge remains pending",error);}
+      // Fast exact-ID lookup only. Never download the entire catalog in an add
+      // request. If Google is slow, save the previously loaded row as unverified.
+      try{
+        if(!metadata||metadata.until<Date.now()){
+          const header=await querySheet("select * limit 1",1800);
+          metadata={cols:header.cols||[],until:Date.now()+15*60000};
+        }
+        const query=buildIdQuery(metadata.cols,[catalogId]);
+        if(query)canonical=exactCards(sheetRows(await querySheet(query,1800)),[catalogId]).get(catalogId)??null;
+      }catch(error){console.warn("Optional master lookup failed; saving unverified bridge",String(error));}
       const facts=canonical||card;
       const name=clean(facts.name,120),number=clean(facts.card_number,36),brand=clean(facts.card_brand,80);
       const year=Number(facts.year_made),sport=clean(facts.sport,50);
@@ -302,7 +314,8 @@ Deno.serve(async request=>{
       const retry=await get("cards?card_id=eq."+encodeURIComponent(catalogId)+"&select=*&limit=1");
       if(retry[0])return json({success:true,created:false,card:retry[0]});
       console.error("Bridge create failed",created.status,created.detail.slice(0,300));
-      return json({error:"Unable to link catalog card"},502);
+      let code="";try{code=String(JSON.parse(created.detail).code||"");}catch{}
+      return json({error:"Unable to save the catalog link (database HTTP "+created.status+(code?", "+code:"")+").",stage:"catalog_insert"},502);
     }
     const name=clean(card.name??card.player??card.player_name,120);
     const year=Number(card.year_made??card.year);
@@ -364,6 +377,7 @@ Deno.serve(async request=>{
     const conflict=await get("cards?identity_key=eq."+encodeURIComponent(identity)+"&select=*&limit=1");
     if(conflict[0])return json({success:true,created:false,card:conflict[0]});
     console.error("Card create failed",inserted.status,inserted.detail.slice(0,300));
-    return json({error:"Could not save the new shared card. Please try again."},502);
-  }catch(error){console.error("create-identified-card",error);return json({error:"Unable to process the identified card."},500);}
+    let code="";try{code=String(JSON.parse(inserted.detail).code||"");}catch{}
+    return json({error:"Could not save the new shared card (database HTTP "+inserted.status+(code?", "+code:"")+").",stage:"catalog_insert"},502);
+  }catch(error){console.error("create-identified-card",error);return json({error:error instanceof Error&&error.message.startsWith("Catalog database read failed")?error.message:"Unable to process the identified card. Check the creation function logs.",stage:"catalog_processing"},500);}
 });
