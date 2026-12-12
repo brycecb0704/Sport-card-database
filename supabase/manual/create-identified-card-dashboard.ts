@@ -123,6 +123,24 @@ async function querySheet(query:string):Promise<SheetTable>{
 }
 // A batch is limited and fail-closed: missing IDs, duplicate IDs, unknown
 // headers, network errors and unstable row-number IDs never become trusted.
+// Repairing a number does not require unrelated metadata or rarity to be complete.
+export function exactSheetNumber(rows:Record<string,unknown>[],id:string){
+ if(!stableId(id))return null;
+ const matches=rows.filter(r=>sheetValue(r,"card_id")===id);
+ if(matches.length!==1)return null;
+ const r=matches[0],number=sheetValue(r,"card_number"),name=sheetValue(r,"player_name"),year=Number(sheetValue(r,"year")),brand=sheetValue(r,"brand");
+ if(!number||!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||str(r.source).toLowerCase()==="ai catalog export")return null;
+ return {card_number:number,name,year_made:year,card_brand:brand};
+}
+async function lookupSheetNumber(id:string){
+ if(!stableId(id))return null;
+ try{
+  if(!metadata||metadata.until<Date.now()){const header=await querySheet("select * limit 1");metadata={cols:header.cols||[],until:Date.now()+15*60000};}
+  const query=buildIdQuery(metadata.cols,[id]);
+  if(query){const rows=sheetRows(await querySheet(query));const match=exactSheetNumber(rows,id);if(match)return match;}
+ }catch(e){console.warn("Typed card number lookup failed",String(e));}
+ try{await lookupCsvCards([id]);return exactSheetNumber(csvCache?.rows||[],id);}catch(e){console.warn("Raw card number lookup failed",String(e));return null;}
+}
 export async function lookupTrustedCards(ids:string[]):Promise<Map<string,TrustedCard>>{
   const wanted=[...new Set(ids)].filter(stableId).slice(0,10);
   if(!wanted.length)return new Map();
@@ -252,10 +270,8 @@ Deno.serve(async request=>{
       const existing=found[0];
       const needsNumber=existing&&!clean(existing.card_number,36)&&!existing.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(existing.source));
       if(existing&&!needsNumber)return json({success:true,created:false,card:existing});
-      let canonical:TrustedCard|null=null;
-      try{canonical=(await lookupTrustedCards([catalogId])).get(catalogId)??null;}
-      catch(error){console.warn("Master catalog lookup unavailable; bridge remains pending",error);}
       if(existing){
+        const canonical=await lookupSheetNumber(catalogId);
         // Repair only a blank number from the exact same independently loaded sheet ID.
         // Preserve the shared UUID, ownership, all flags and the existing set.
         if(canonical&&norm(existing.name)===norm(canonical.name)&&Number(existing.year_made)===canonical.year_made&&(!existing.card_brand||norm(existing.card_brand)===norm(canonical.card_brand))){
@@ -264,6 +280,9 @@ Deno.serve(async request=>{
         }
         return json({success:true,created:false,card:existing});
       }
+      let canonical:TrustedCard|null=null;
+      try{canonical=(await lookupTrustedCards([catalogId])).get(catalogId)??null;}
+      catch(error){console.warn("Master catalog lookup unavailable; bridge remains pending",error);}
       const facts=canonical||card;
       const name=clean(facts.name,120),number=clean(facts.card_number,36),brand=clean(facts.card_brand,80);
       const year=Number(facts.year_made),sport=clean(facts.sport,50);
