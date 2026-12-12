@@ -8398,7 +8398,7 @@ async function createIdentifiedCard() {
     closeModal("addCardModal");
     openOwnershipEditor(card.card_id);
     showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Sent to admin for routine review.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
-    if (needsCardPriceRefresh(card)) {
+    if (needsCardPriceRefresh(card,true)) {
       void refreshCardPrice(card.card_id, false, true);
     }
   } catch (error) {
@@ -8819,7 +8819,7 @@ async function chooseCardFromLibrary(cardId) {
     showToast(["Collection","For Sale"].includes(owned.possession)&&Number(owned.quantity)>0
       ? "Card saved in your collection."
       : "Existing ownership found. Update its status or quantity if needed.","success");
-    if(needsCardPriceRefresh(card))void refreshCardPrice(card.card_id,false,true);
+    if(needsCardPriceRefresh(card,true))void refreshCardPrice(card.card_id,false,true);
   } catch(error) {
     console.error("Catalog ownership save:",error);
     showToast("Could not save the card: "+String(error?.message||error),"error");
@@ -10232,7 +10232,7 @@ async function saveCardFromForm(event) {
     // per-card cooldown so repeated adds/opens do not burn marketplace credits.
     if (!wasEditingExistingCard && savedCard?.id) {
       const cardForPricing = getCard(savedCard.card_id) || savedCard;
-      if (needsCardPriceRefresh(cardForPricing)) {
+      if (needsCardPriceRefresh(cardForPricing,true)) {
         refreshCardPrice(cardForPricing.card_id, false, true).catch(error =>
           console.warn("Automatic price lookup after adding card failed:", error)
         );
@@ -10687,7 +10687,7 @@ async function saveOwnershipFromModal(
     // If adding/returning a card to the collection, price it only if no
     // recent attempt exists. This is safe for cards opened from the catalog.
     const cardForPricing = getCard(savingCardId);
-    if (cardForPricing && quantity > 0 && needsCardPriceRefresh(cardForPricing)) {
+    if (cardForPricing && quantity > 0 && needsCardPriceRefresh(cardForPricing,true)) {
       refreshCardPrice(cardForPricing.card_id).catch(error =>
         console.warn("Automatic price lookup after saving ownership failed:", error)
       );
@@ -11044,7 +11044,7 @@ function generateBarcode(
 // calls or Soldgraph's limited credits.
 const automaticPricingFailures = new Map();
 
-function needsCardPriceRefresh(cardOrId) {
+function needsCardPriceRefresh(cardOrId, explicitSave=false) {
   if (!cardOrId) return false;
   const card = typeof cardOrId === "object" ? cardOrId : getCard(cardOrId);
   if (!card) return false;
@@ -11053,7 +11053,7 @@ function needsCardPriceRefresh(cardOrId) {
   // Suppress repeated auto-retries for cards that the backend could not price.
   // A manual refresh still bypasses this short local cooldown.
   const failedAt = automaticPricingFailures.get(String(card.card_id || cardOrId)) || 0;
-  if (failedAt && Date.now() - failedAt < 30 * 60 * 1000) return false;
+  if (!explicitSave && failedAt && Date.now() - failedAt < 15 * 60 * 1000) return false;
   // Only current supported pricing sources count as a successful attempt.
   // Ignore any legacy sold-source rows left over from the removed integration.
   const records = allPrices.filter(price =>
@@ -11063,12 +11063,14 @@ function needsCardPriceRefresh(cardOrId) {
       String(price.card_id) === String(card.card_id || cardOrId)
     )
   );
-  const latestAttempt = records
-    .map(price => new Date(price.fetched_at || 0).getTime())
-    .filter(Number.isFinite)
+  const latestSuccess = records.filter(price=>Number.isFinite(Number(price.estimated_value))&&Number(price.estimated_value)>0)
+    .map(price => new Date(price.fetched_at || 0).getTime()).filter(Number.isFinite)
     .reduce((latest, time) => Math.max(latest, time), 0);
-
-  return !latestAttempt || Date.now() - latestAttempt > 24 * 60 * 60 * 1000;
+  if(latestSuccess&&Date.now()-latestSuccess<=24*60*60*1000)return false;
+  // A failed attempt must not masquerade as a cached price on an explicit add.
+  if(explicitSave)return true;
+  const latestAttempt=records.map(price=>Date.parse(price.fetched_at||"")).filter(Number.isFinite).reduce((latest,time)=>Math.max(latest,time),0);
+  return !latestAttempt||Date.now()-latestAttempt>15*60*1000;
 }
 
 // Deliberately capped at five cards per click because each refresh may use a
