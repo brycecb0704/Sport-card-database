@@ -877,6 +877,7 @@ Deno.serve(async (request: Request) => {
     }
 
     const token = await getEbayAccessToken(ebayClientId!, ebayClientSecret!);
+    // Discovery searches include the core identifying facts even when an insert code is missing.
     const searchQueries = buildSearchQueries(cardForMatch, playerName || String(card.name ?? ""), setName);
     const summariesById = new Map<string, Record<string, any>>();
     let successfulSearches = 0;
