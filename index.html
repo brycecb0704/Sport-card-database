@@ -8779,7 +8779,7 @@ async function chooseCardFromLibrary(cardId) {
   // A catalog selection is an add action. Save the first copy immediately,
   // without changing any existing grade, quantity or ownership status.
   const ownerId = String(currentUser.id);
-  const scanPhotos=selectedScanPhotos();
+  const scanPhotos=latestAIIdentification&&findAIInCatalog(latestAIIdentification).exact.some(c=>String(c.card_id)===String(cardId))?selectedScanPhotos():null;
   if(catalogRepair && (catalogRepair.userId!==ownerId || !clean(card.card_number) || !confirm("Replace the incomplete catalog link with "+card.name+" #"+card.card_number+"? Your collection details will be preserved.")))return;
   try {
     const linked = await ensureSupabaseCard(card);
@@ -9662,6 +9662,9 @@ async function saveIdentifiedOwnership(card,userId){
   const repair=catalogRepair;
   if(String(currentUser?.id)!==String(userId)||repair.userId!==String(userId))throw Error("Session changed.");
   if(!card.card_number)throw Error("Select a card with a known card number.");
+  const old=getCard(repair.oldCatalogId);
+  const normRepair=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,"");
+  if(!old||normRepair(old.name)!==normRepair(card.name)||Number(old.year_made)!==Number(card.year_made)||normRepair(old.card_brand)!==normRepair(card.card_brand))throw Error("The replacement must match the original player, year and brand. No ownership was moved.");
   if(String(repair.oldUuid)===String(card.id))throw Error("Select a different, complete catalog entry.");
   const existing=await supabaseClient.from("card_ownership").select("*").eq("user_id",userId).eq("card_id",card.id).maybeSingle();
   if(existing.error)throw existing.error;
