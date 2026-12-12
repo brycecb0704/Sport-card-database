@@ -6548,6 +6548,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="studio-card-primary-actions">
             <button type="button" class="btn btn-primary" onclick="${selectedOwnership?"openEditOwnership":"openAddOwnership"}(${escapeHtml(JSON.stringify(String(card.card_id)))})">${selectedOwnership?"Edit my card":"Add to collection"}</button>
             <button type="button" class="btn" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button>
+            ${selectedOwnership&&!clean(card.card_number)?'<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(card.card_id)))+')">Re-identify card</button>':""}
           </div>
           <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Exact-card estimates, not a guaranteed sale price.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
 
@@ -8005,6 +8006,7 @@ function closeOwnershipModal() {
 // ============================================================
 
 function resetAddCardForm() {
+  catalogRepair = null;
   clearAIIdentificationReview();
   const manualSearch = document.getElementById("addCardManualSearch");
   if (manualSearch) manualSearch.value = "";
@@ -8267,6 +8269,7 @@ function copyPhotoToOwnedBackField(file) {
 }
 
 let latestAIIdentification = null;
+let catalogRepair = null;
 
 function renderAIIdentificationReview(data) {
   latestAIIdentification = data || null;
@@ -8334,6 +8337,8 @@ async function createIdentifiedCard() {
   if(button?.disabled)return;
   const ownerId=String(currentUser.id);
   let createdRecord=null;
+  const scanPhotos=selectedScanPhotos();
+  if(catalogRepair && (catalogRepair.userId!==ownerId || !confirm("Replace the incomplete catalog link with "+name+" #"+number+"? Your collection details will be preserved.")))return;
   if (button) { button.disabled = true; button.textContent = "Adding card…"; }
   try {
     const result = await supabaseClient.functions.invoke("create-identified-card", {
@@ -8363,8 +8368,10 @@ async function createIdentifiedCard() {
     if(!card){card={...created,card_id:String(created.card_id),sport,player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
     if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
     if(button)button.textContent="Saving your copy…";
-    const ownership=await ensureFirstOwnership(created,ownerId);
+    const ownership=await saveIdentifiedOwnership(created,ownerId);
+    void saveScanPhotos(ownership,created.card_id,ownerId,scanPhotos);
     updateUserInterface();renderAllScreens();
+    catalogRepair=null;
     clearAIIdentificationReview();
     closeModal("addCardModal");
     openOwnershipEditor(card.card_id);
@@ -8374,7 +8381,7 @@ async function createIdentifiedCard() {
     }
   } catch (error) {
     console.error("Create identified card:", error);
-    if(createdRecord&&String(currentUser?.id)===ownerId){
+    if(createdRecord&&!catalogRepair&&String(currentUser?.id)===ownerId){
       closeModal("addCardModal");openOwnershipEditor(createdRecord.card_id);
       showToast("Catalog entry saved, but ownership was not confirmed. Press Save in your collection editor to finish adding it. "+String(error?.message||error),"error");
     }else showToast(error.message || "Unable to create shared card.", "error");
@@ -8445,7 +8452,7 @@ function showAutomaticCatalogMatch(data) {
   const info = card => [card.year_made,getSetName(card),card.card_number ? "#"+card.card_number : "",card.parallel].filter(Boolean).join(" · ");
   if (result.exact.length === 1) {
     const card = result.exact[0];
-    section.innerHTML = '<strong>✓ Exact catalog match found automatically</strong><p>'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</p><button type="button" class="btn btn-primary" id="aiAddMatchedCard">Add this card to my collection</button>';
+    section.innerHTML = '<strong>✓ Exact catalog match found automatically</strong><p>'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</p><button type="button" class="btn btn-primary" id="aiAddMatchedCard">'+(catalogRepair?'Use this exact card for my existing collection entry':'Add this card to my collection')+'</button>';
     panel.appendChild(section);
     section.querySelector("#aiAddMatchedCard").addEventListener("click",()=>chooseCardFromLibrary(card.card_id));
   } else if (result.exact.length > 1 || (result.blocking || result.possible).length) {
@@ -8581,7 +8588,7 @@ async function identifyNewCardPhoto() {
       const catalogResult = showAutomaticCatalogMatch(data);
       // High-confidence, unambiguous matches proceed straight to the
       // ownership editor; the user never has to search the catalog.
-      if (catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
+      if (!catalogRepair && catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
         const matchedCard = catalogResult.exact[0];
         await chooseCardFromLibrary(matchedCard.card_id);
         // Shared cached pricing runs independently of the ownership editor.
@@ -8772,10 +8779,14 @@ async function chooseCardFromLibrary(cardId) {
   // A catalog selection is an add action. Save the first copy immediately,
   // without changing any existing grade, quantity or ownership status.
   const ownerId = String(currentUser.id);
+  const scanPhotos=selectedScanPhotos();
+  if(catalogRepair && (catalogRepair.userId!==ownerId || !clean(card.card_number) || !confirm("Replace the incomplete catalog link with "+card.name+" #"+card.card_number+"? Your collection details will be preserved.")))return;
   try {
     const linked = await ensureSupabaseCard(card);
     if (String(currentUser?.id)!==ownerId) throw Error("Session changed. Sign in again.");
-    const owned = await ensureFirstOwnership(linked,ownerId);
+    const owned = await saveIdentifiedOwnership(linked,ownerId);
+    catalogRepair=null;
+    void saveScanPhotos(owned,linked.card_id,ownerId,scanPhotos);
     selectedCatalogCardId = null;
     editingCardId = null;
     selectedCard = card;
@@ -9645,6 +9656,70 @@ function cacheSavedOwnership(localRow,cardId){
 }
 
 // Idempotent first-copy save: never reset an existing ownership record.
+// Re-identification moves only the signed-in collector's existing ownership.
+async function saveIdentifiedOwnership(card,userId){
+  if(!catalogRepair)return ensureFirstOwnership(card,userId);
+  const repair=catalogRepair;
+  if(String(currentUser?.id)!==String(userId)||repair.userId!==String(userId))throw Error("Session changed.");
+  if(!card.card_number)throw Error("Select a card with a known card number.");
+  if(String(repair.oldUuid)===String(card.id))throw Error("Select a different, complete catalog entry.");
+  const existing=await supabaseClient.from("card_ownership").select("*").eq("user_id",userId).eq("card_id",card.id).maybeSingle();
+  if(existing.error)throw existing.error;
+  if(existing.data)throw Error("You already own the exact catalog card. No changes were made to either entry; review their quantities first.");
+  const result=await supabaseClient.from("card_ownership").update({card_id:card.id}).eq("user_id",userId).eq("card_id",repair.oldUuid).select("*").maybeSingle();
+  if(result.error||!result.data)throw result.error||Error("Original ownership could not be updated. No new copy was added.");
+  if(String(currentUser?.id)!==String(userId))throw Error("Session changed. Check your collection.");
+  allOwnership=allOwnership.filter(o=>!(String(o.user_id)===String(userId)&&String(o.card_id)===String(repair.oldUuid)));
+  for(const id of new Set([repair.oldUuid,repair.oldCatalogId])){
+    ownershipByUserCard.delete(String(userId)+"|"+String(id));
+    ownershipsByCard.set(String(id),(ownershipsByCard.get(String(id))||[]).filter(o=>String(o.user_id)!==String(userId)));
+  }
+  cacheSavedOwnership(result.data,card.card_id);
+  return result.data;
+}
+function selectedScanPhotos(){
+  return {front:document.getElementById("addCardPhoto")?.files?.[0]||null,back:document.getElementById("addCardBackPhoto")?.files?.[0]||null};
+}
+async function saveScanPhotos(owned,cardId,userId,photos){
+  // Preserve any already stored photo; ownership remains saved if upload fails.
+  if(!photos||(!photos.front&&!photos.back)||String(currentUser?.id)!==String(userId))return;
+  try{
+    const changes={};
+    for(const side of ["front","back"]){
+      if(!photos[side]||owned[side+"_photo_path"]||String(currentUser?.id)!==String(userId))continue;
+      changes[side+"_photo_path"]=await uploadCardImage(photos[side],"card-photos",side);
+    }
+    if(!Object.keys(changes).length||String(currentUser?.id)!==String(userId))return;
+    const r=await supabaseClient.from("card_ownership").update(changes).eq("user_id",userId).eq("card_id",owned.card_id).select("*").maybeSingle();
+    if(r.error)throw r.error;
+    if(r.data&&String(currentUser?.id)===String(userId)){cacheSavedOwnership(r.data,cardId);updateUserInterface();renderAllScreens();}
+  }catch(error){console.warn("Scan photo save failed",error);showToast("Card saved. Photo upload did not finish; you can add photos in Edit my card.","info");}
+}
+function beginCatalogRepair(cardId){
+  const card=getCard(cardId),userId=String(currentUser?.id||""),owned=getOwnership(cardId,userId);
+  if(!card||!owned||!userId)return showToast("Open your owned card first.","error");
+  closeModal("priceBatchReport");closeModal("cardDetailModal");
+  openAddCard();
+  catalogRepair={oldUuid:String(owned.card_id),oldCatalogId:String(card.card_id),userId};
+  showAddCardMode("photo");
+  setTextIfExists("Re-identify "+card.name,"addCardModalTitle","addCardTitle","modalAddCardTitle");
+  const status=document.getElementById("addCardPhotoStatus");
+  if(status)status.textContent="Upload the front and back of this card. Choose the exact match to repair your existing collection entry without adding another copy.";
+  // If the collector already has photos, reuse them after explicitly starting repair.
+  const load=async(side,id)=>{
+    const path=owned[side+"_photo_path"];
+    if(!path||/^https?:|^data:/i.test(path))return;
+    try{
+      const r=await supabaseClient.storage.from("card-photos").download(path);
+      if(r.error||!r.data||catalogRepair?.oldUuid!==String(owned.card_id)||String(currentUser?.id)!==userId)return;
+      const input=document.getElementById(id);if(!input||input.files?.length)return;
+      const dt=new DataTransfer();dt.items.add(new File([r.data],side+".jpg",{type:r.data.type||"image/jpeg"}));input.files=dt.files;
+      if(side==="front")previewAddCardPhoto({target:input});
+    }catch(e){console.warn("Existing photo could not be loaded",e);}
+  };
+  void load("front","addCardPhoto");void load("back","addCardBackPhoto");
+}
+
 async function ensureFirstOwnership(card,userId){
   if(String(currentUser?.id)!==String(userId))throw Error("Session changed. Sign in again.");
   const payload={user_id:userId,card_id:card.id,quantity:1,possession:"Collection"};
@@ -10983,7 +11058,7 @@ function showPriceBatchReport(rows,remaining,busy){
     document.body.appendChild(modal);
   }
   const summary=rows.filter(r=>r.status==="priced").length;
-  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:"Searching…"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p></article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another batch to protect free-tier limits.</p>':"");
+  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:"Searching…"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p>'+(!clean(getCard(r.id)?.card_number)&&getOwnership(r.id,currentUser?.id)?'<button type="button" class="btn btn-primary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(r.id)))+')">Re-identify this card</button>':'')+'</article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another batch to protect free-tier limits.</p>':"");
   if(!busy)showToast(summary+" of "+rows.length+" cards priced. See the detailed results.",summary?"success":"info");
 }
 async function runPriceBatch(ids,remaining=0){
