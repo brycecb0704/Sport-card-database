@@ -22,7 +22,7 @@ const rows = [
   {source:"ebay_active_asking",estimated_value:1.42,fetched_at:recent},
   {source:"cardpricer_reference",estimated_value:2.50,fetched_at:recent}
 ];
-const context = {cacheRows:rows,freshCutoff:now - 24 * 3600_000};
+const context = {cacheRows:rows,freshCutoff:now - 24 * 3600_000,correction:{corrected:false}};
 vm.createContext(context);
 vm.runInContext(extracted,context);
 assert.equal(context.freshRows.length,2,"Only recent, supported, positive valuations may be cached");
