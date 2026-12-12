@@ -36,6 +36,6 @@ assert(!scan.includes("40000"),"Premature 40s cutoff removed");
  const firstFn=new Function("currentUser","supabaseClient","cacheSavedOwnership",save.slice(save.indexOf("async function ensureFirstOwnership("),save.indexOf("async function saveOwnershipRecord("))+";return ensureFirstOwnership;")({id:"user"},firstClient,()=>{});
  const first=await firstFn({id:"uuid",card_id:"catalog"},"user");assert.equal(first.quantity,1);stored.quantity=7;const again=await firstFn({id:"uuid",card_id:"catalog"},"user");assert.equal(again.quantity,7);assert.equal(again.grade,"PSA 9");
  assert(!html.slice(html.indexOf("async function createIdentifiedCard()"),html.indexOf("function clearAIIdentificationReview()")).includes("Shared card created. Add your copy."));
- assert(html.includes("await ensureFirstOwnership(created,ownerId)"));
+ assert(html.includes("await saveIdentifiedOwnership(created,ownerId)"));
  console.log("Scan deadline, front/back request, timer cleanup and nonblocking ownership saves passed");
 })().catch(e=>{console.error(e);process.exitCode=1;});
