@@ -19,6 +19,14 @@ for(const [facts,expected] of [
   [{verified:false,print_run:1},0]
 ])assert.equal(xp(facts),expected,JSON.stringify(facts));
 for(const [n,bonus] of [[0,0],[1,25],[9,25],[10,75],[49,75],[50,225],[100,525],[250,1275],[500,2775],[1000,5775],[10000,5775]])assert.equal(game.milestoneXP(n),bonus);
+const complete={name:"Player A",year_made:2026,card_number:"1",card_brand:"Topps",card_series:"Series 1",sport_id:"sport",card_set_id:"set"};
+assert.equal(game.rarityXP(complete),10);
+assert.equal(game.rarityXP({...complete,print_run:1,autographed:true}),10);
+assert.equal(game.rarityXP({...complete,parallel:"Unknown"}),0);
+assert.equal(game.rarityXP({...complete,card_set_id:null}),0);
+assert.equal(game.rarityXP({...complete,numbered:true}),0);
+assert.equal(game.rarityXP({...complete,game_catalog_blocked:true}),0);
+assert.equal(game.rarityXP({...complete,verified:true,print_run:1}),120);
 assert.equal(game.rarityXP({game_catalog_trusted:true,print_run:25}),70);
 assert.equal(game.rarityXP({verified:true,game_catalog_blocked:true,print_run:1}),0);
 assert.equal(game.rarityXP({game_catalog_trusted:true,game_catalog_blocked:true,print_run:1}),0);
