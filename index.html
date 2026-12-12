@@ -9612,8 +9612,7 @@ async function ensureSupabaseCard(catalogCard) {
   if (!catalogCard?.card_id) throw new Error("Selected card has no catalog ID.");
   const key = String(catalogCard.card_id);
   const indexed = getSupabaseCard(key);
-  const needsNumber=c=>c&&!clean(c.card_number)&&!c.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(c.source));
-  if (indexed?.id&&!needsNumber(indexed)) return indexed;
+  if (indexed?.id) return indexed;
   if (pendingCatalogBridges.has(key)) return pendingCatalogBridges.get(key);
 
   const task = (async () => {
@@ -9621,8 +9620,8 @@ async function ensureSupabaseCard(catalogCard) {
       .eq("card_id", key).maybeSingle();
     if (existing.error) throw existing.error;
     let linked = existing.data;
-    if (!linked||needsNumber(linked)) {
-      // The server can recover a missing number from the exact authoritative sheet row.
+    if (!linked) {
+      // Add only needs a relational card ID. Optional number repair belongs to pricing.
       const result = await supabaseClient.functions.invoke("create-identified-card", {
         body: {
           mode: "bridge",
@@ -9640,8 +9639,9 @@ async function ensureSupabaseCard(catalogCard) {
         }
       });
       if (result.error) {
-        let message = result.error.message || "Could not link catalog card.";
-        try { message = (await result.error.context?.clone()?.json())?.error || message; } catch {}
+        const response=result.error.context;
+        let message="Catalog link request failed"+(response?.status?" (HTTP "+response.status+")":"")+".";
+        try { const body=await response?.clone()?.json();message=body?.error||body?.message||message; } catch {}
         throw new Error(message);
       }
       linked = result.data?.card;
@@ -10704,11 +10704,10 @@ async function saveOwnershipFromModal(
       error
     );
 
-    showToast(
-      error?.message ||
-        "Unable to save collection information.",
-      "error"
-    );
+    let message=error?.message||"Unable to save collection information.";
+    try{const body=await error?.context?.clone()?.json();message=body?.error||body?.message||message;}catch{}
+    if(error?.code)message+=" ("+error.code+")";
+    showToast(message,"error");
   } finally { ownershipSaveInProgress=false;if(submit){submit.disabled=false;submit.textContent=oldLabel;} }
 }
 
@@ -11173,11 +11172,23 @@ async function performCardPriceRefresh(
 
   try {
     const catalog=getCard(cardId),bridge=getSupabaseCard(cardId);
-    if(catalog&&bridge&&!clean(bridge.card_number)&&!bridge.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(bridge.source))){
+    // Number repair is attempted only on a requested price refresh, never in Save.
+    if(forceRefresh&&catalog&&bridge&&!clean(bridge.card_number)&&!bridge.game_catalog_blocked&&["Google Sheets bridge","Cardboard Checklist"].includes(String(bridge.source))){
       try{
-        const repaired=await ensureSupabaseCard(catalog);
-        if(repaired?.id)resolvedPriceCardId=repaired.id;
-      }catch(e){console.warn("Card number recovery failed; continuing price lookup.",e);}
+        const repair=await supabaseClient.functions.invoke("create-identified-card",{timeout:12000,body:{mode:"repair-number",card:{card_id:bridge.card_id}}});
+        const repaired=repair.data?.card;
+        if(!repair.error&&repaired?.id&&clean(repaired.card_number)){
+          const key=String(repaired.card_id);
+          supabaseCardById.set(String(repaired.id),repaired);
+          supabaseCardByCatalogId.set(key,repaired);
+          const i=allSupabaseCards.findIndex(c=>String(c.id)===String(repaired.id));if(i>=0)allSupabaseCards[i]=repaired;
+          const updated={...catalog,card_number:repaired.card_number};
+          cardById.set(key,updated);
+          const j=allCards.findIndex(c=>String(c.card_id)===key);if(j>=0)allCards[j]=updated;
+          CatalogExplorer.invalidate();
+          resolvedPriceCardId=repaired.id;
+        }
+      }catch(e){console.warn("Optional card number repair failed; continuing price lookup.",e);}
     }
     const result =
       await supabaseClient
