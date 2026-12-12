@@ -54,6 +54,8 @@ jobs:
         run: deno test --allow-read --allow-write supabase/functions/refresh-card-price/pricing_test.ts
       - name: Test trusted master catalog matching
         run: deno test supabase/functions/create-identified-card/trusted-sheet_test.ts
+      - name: Test catalog bridge during sheet outages
+        run: deno test --allow-read --allow-write supabase/functions/create-identified-card/bridge_test.ts
 
   validate-collector-database:
     runs-on: ubuntu-latest
