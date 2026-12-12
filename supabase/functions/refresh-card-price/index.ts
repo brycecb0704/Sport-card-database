@@ -245,6 +245,20 @@ function compatibleMaster(card:Record<string,any>,master:TrustedCard,set:Record<
  if(set&&(normalize(set.name)!==normalize(master.set_name)||Number(set.year)!==master.year_made||normalize(set.brand)!==normalize(master.card_brand)||normalize(set.series||set.name)!==normalize(master.card_series)))return false;
  return true;
 }
+// Published checklist correction for a known legacy classification error.
+// Do not override reviewed cards or explicitly different parallels.
+function resolveLegacyPricingIdentity(card:Record<string,any>,setName:string){
+ const legacy=["Cardboard Checklist","Google Sheets bridge"].includes(String(card.source));
+ const simple=(v:unknown)=>["","base","insert"].includes(baseParallel(v));
+ if(legacy&&!card.verified&&!card.game_catalog_blocked&&normalize(card.name)==="aaron civale"&&Number(card.year_made)===2020&&normalize(card.card_brand)==="topps"&&identityNumber(card.card_number)==="223"&&
+ ["2020 topps baseball","2020 topps series 1 baseball","topps series 1","series 1"].includes(normalize(setName))&&
+ ["","base","baseball","series 1","topps series 1","2020 topps baseball"].includes(normalize(card.card_series))&&
+ simple(card.parallel)&&simple(card.variant_type)&&!card.autographed&&!card.relic&&!card.patch&&!card.numbered&&!card.print_run&&!card.short_print&&!card.variation&&
+ (card.insert_card||baseParallel(card.parallel)==="insert"||baseParallel(card.variant_type)==="insert")){
+  return {card:{...card,card_series:"Series 1",parallel:null,variant_type:"Base",insert_card:false,rookie:true},setName:"2020 Topps Series 1 Baseball",corrected:true};
+ }
+ return {card,setName,corrected:false};
+}
 function pricingIdentity(card:Record<string,any>,setName:string){
  const p=baseParallel(card.parallel),v=baseParallel(card.variant_type),product=normalize([card.card_brand,card.card_series,setName].join(" "));
  const generic=["insert","autograph","auto","relic","patch","auto relic","autorelic","memorabilia","rookie","base"];
@@ -623,14 +637,22 @@ Deno.serve(async (request: Request) => {
     // minimum set identifier rather than sending a completely generic query.
     if (!setName) setName = setSeries;
 
-    const cardForMatch = {
+    let cardForMatch = {
       ...card,
       year_made:card.year_made||setYear,card_brand:card.card_brand||setBrand,card_series:card.card_series||setSeries,
       card_sets: { name: setName, year: setYear, brand: setBrand, series: setSeries },
     };
+    const correction=resolveLegacyPricingIdentity(cardForMatch,setName);
+    cardForMatch={...cardForMatch,...correction.card};
+    setName=correction.setName;
+    if(correction.corrected)setSeries=String(cardForMatch.card_series);
     const effectiveYear = card.year_made ?? setYear;
     const facts=pricingIdentity(cardForMatch,setName);
-    if(facts.unresolved||(!linkedSet&&!masterConfirmed&&!setName)){
+    const discoveryOnly=Boolean(facts.unresolved||(!linkedSet&&!masterConfirmed&&!setName));
+    const hasSearchIdentity=Boolean((playerName||String(card.name??"").trim())&&effectiveYear&&String(cardForMatch.card_brand??"").trim());
+    // Incomplete identities still get a market discovery search.
+    // Only completely unusable identities stop before the provider lookup.
+    if(discoveryOnly&&!hasSearchIdentity){
       const record={card_id:card.id,source:PRICE_SOURCE,estimated_value:null,asking_median:null,low_price:null,high_price:null,listing_count:0,confidence:0,price_note:"Catalog identity needs review: "+(facts.unresolved||"Full set is missing."),source_url:null,fetched_at:new Date().toISOString()};
       await fetchJson(supabaseUrl+"/rest/v1/card_prices?on_conflict=card_id,source",serviceKey,{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(record)});
       return jsonResponse({...record,success:true,identity_needs_review:true,catalog_repaired:repaired});
@@ -640,7 +662,7 @@ Deno.serve(async (request: Request) => {
 
     // Shared price cache: normal/bulk requests reuse a result for 24 hours.
     // Only an explicit detail-screen refresh bypasses the cache.
-    const forceRefresh = body.force_refresh === true || repaired;
+    const forceRefresh = body.force_refresh === true || repaired || correction.corrected || discoveryOnly;
     if (!forceRefresh) {
       const cachedRows = await fetchJson(
         supabaseUrl + "/rest/v1/card_prices?card_id=eq." + encodeURIComponent(String(card.id)) +
@@ -684,8 +706,8 @@ Deno.serve(async (request: Request) => {
     try {
       const person = playerName || String(card.name ?? "");
       const year = String(effectiveYear ?? "").trim();
-      const cardNumber = String(card.card_number ?? "").trim();
-      if (person && year && cardNumber) {
+      const cardNumber = String(cardForMatch.card_number ?? "").trim();
+      if (person && year && cardNumber && !discoveryOnly) {
         // Search by player and year first, then enforce exact card identity locally.
         // Combining every identity term into q can over-filter a provider search
         // before we get a chance to compare its returned card-number/set fields.
@@ -771,7 +793,7 @@ Deno.serve(async (request: Request) => {
               const chosen = matches[0];
               const confidenceLabel = String(chosen.provenance?.confidence?.label ?? "unknown");
               const confidenceScore = Number(chosen.provenance?.confidence?.score ?? 0);
-              const note = "Free CardPricer reference mark from its public card-price API. This is not a fresh exact-card sold-comps search. Verify condition, parallel, and provenance. Confidence: " + confidenceLabel + ".";
+              const note = (correction.corrected?"Legacy insert label corrected for pricing using the published 2020 Topps Series 1 checklist. ":"") + "Free CardPricer reference mark from its public card-price API. This is not a fresh exact-card sold-comps search. Verify condition, parallel, and provenance. Confidence: " + confidenceLabel + ".";
               const referenceRecord = {
                 card_id: card.id,
                 source: "cardpricer_reference",
@@ -897,6 +919,21 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ error: "eBay listing searches failed. Check the Edge Function logs and try again." }, 502);
     }
     const summaries = [...summariesById.values()];
+    if(discoveryOnly){
+      const person=playerName||String(card.name??"");
+      const candidates=summaries.map(item=>String(item.title??"")).filter(title=>
+        !isExcludedListing(title)&&phraseInTitle(title,person)&&phraseInTitle(title,String(effectiveYear))&&
+        phraseInTitle(title,String(cardForMatch.card_brand))&&
+        (!cardForMatch.card_number||numberInTitle(title,String(cardForMatch.card_number))));
+      const examples=[...new Set(candidates)].slice(0,3);
+      const note="Catalog identification incomplete: "+(facts.unresolved||"Full set is missing.")+
+        " Marketplace search completed; "+candidates.length+" possible listings, not exact comparables. "+
+        (examples.length?"Possible matches: "+examples.join(" | ")+". ":"")+
+        "Check the printed card number and exact variant. No value assigned until the identity is clear.";
+      const record={card_id:card.id,source:PRICE_SOURCE,estimated_value:null,asking_median:null,low_price:null,high_price:null,listing_count:0,confidence:0,price_note:note,source_url:"https://www.ebay.com/sch/i.html?_nkw="+encodeURIComponent(query),fetched_at:new Date().toISOString()};
+      await fetchJson(supabaseUrl+"/rest/v1/card_prices?on_conflict=card_id,source",serviceKey,{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(record)});
+      return jsonResponse({...record,success:true,identity_needs_review:true,discovery_count:candidates.length,discovery_examples:examples,catalog_repaired:repaired});
+    }
     const matches: Array<{ title: string; price: number; itemPrice: number; shipping: number | null; url: string; score: number; reasons: string[] }> = [];
 
     for (const item of summaries) {
@@ -969,7 +1006,7 @@ Deno.serve(async (request: Request) => {
       ? (highPrice - lowPrice) / askingMedian : Infinity;
     const enoughConsistentListings = enoughEvidence(prices,spreadRatio);
     const estimatedValue = enoughConsistentListings ? askingBasedEstimate : null;
-    const priceNote = filtered.length === 0
+    const priceNote = (correction.corrected?"Legacy insert label corrected for pricing using the published 2020 Topps Series 1 checklist. ":"") + (filtered.length === 0
       ? "No sufficiently close active eBay listings matched this card. No value was estimated. This search covers active asking prices, not completed sales."
       : "Active asking prices only—not confirmed sales. " + filtered.length + " matching listing(s); asking median $" +
         (askingMedian === null ? "unknown" : askingMedian.toFixed(2)) + ". " +
@@ -979,7 +1016,7 @@ Deno.serve(async (request: Request) => {
         (filtered.length < 5 || confidence < 70
           ? " Low confidence: verify the exact set, card number, parallel, and condition."
           : "") +
-        (effectiveYear ? " Year checked: " + effectiveYear + "." : "");
+        (effectiveYear ? " Year checked: " + effectiveYear + "." : ""));
 
     console.info("Active pricing audit", JSON.stringify({
       card_id: card.id,
