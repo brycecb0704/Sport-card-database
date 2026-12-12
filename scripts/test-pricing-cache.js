@@ -29,3 +29,13 @@ assert.equal(context.freshRows.length,2,"Only recent, supported, positive valuat
 assert.equal(context.freshRows[0].estimated_value,1.42);
 assert.equal(context.freshRows[1].source,"cardpricer_reference");
 console.log("Pricing cache regression tests passed");
+
+const html=fs.readFileSync("index.html","utf8");
+const fn=html.slice(html.indexOf("function needsCardPriceRefresh("),html.indexOf("// Deliberately capped",html.indexOf("function needsCardPriceRefresh(")));
+const browser={allPrices:[{card_id:"uuid",source:"ebay_active_asking",estimated_value:null,fetched_at:recent}],automaticPricingFailures:new Map([["slug",now]]),resolveSupabaseCardId:()=> "uuid",getCard:()=>({card_id:"slug"})};
+vm.createContext(browser);vm.runInContext(fn,browser);
+assert.equal(browser.needsCardPriceRefresh("slug",true),true,"Newly saved cards retry failed valuations");
+assert.equal(browser.needsCardPriceRefresh("slug"),false,"Opening details respects failure cooldown");
+browser.allPrices[0].estimated_value=1.42;
+assert.equal(browser.needsCardPriceRefresh("slug",true),false,"Newly saved cards reuse positive cache");
+console.log("Automatic pricing trigger regression tests passed");
