@@ -11,7 +11,12 @@
     return {level:n+1,title:titles.find(t=>n+1>=t[0])[1],xp,start,next,remaining:next-xp,percent:Math.max(0,Math.min(100,100*(xp-start)/(next-start)))};
   }
   function rarityXP(c){
-    if(!c||c.game_catalog_blocked||(!c.verified&&!c.game_catalog_trusted))return 0;
+    if(!c||c.game_catalog_blocked)return 0;
+    if(!c.verified&&!c.game_catalog_trusted){
+      const fields=[c.name,c.card_number,c.card_brand,c.card_series];
+      const complete=Boolean(c.sport_id&&c.card_set_id&&Number(c.year_made)>=1880&&Number(c.year_made)<=2100&&fields.every(v=>String(v??"").trim())&&!/\b(unknown|uncertain|unconfirmed|ambiguous)\b/i.test([...fields,c.parallel,c.variant_type].join(" "))&&(!c.numbered||Number(c.print_run)>0));
+      return complete?10:0;
+    }
     const parallel=String(c.parallel??"").trim().toLowerCase(), run=Number(c.print_run);
     return Math.max(10,c.rookie||c.insert_card?15:0,
       !["","base","base card","regular","standard","unknown","uncertain","unconfirmed"].includes(parallel)?20:0,
@@ -52,7 +57,7 @@
     return `<div class="game-progress-head"><div class="game-level-emblem" aria-label="Level ${info.level}">${info.level}</div><div class="game-progress-title"><span class="game-kicker">LEVEL ${info.level} · ${html(info.title.toUpperCase())}</span><h3>${num(info.xp)} XP</h3></div><div class="game-next-level"><strong>${num(info.remaining)} XP</strong><span>to level ${info.level+1}</span></div></div>
       <progress class="game-xp-bar" max="100" value="${info.percent}" aria-label="Progress to next level"></progress>
       <div class="game-progress-foot"><span>${num(count)} rewarded cards</span><span>${earned}/${milestones.length} milestones</span></div>
-      ${pending?'<p class="game-pending">'+num(pending)+' owned cards awaiting catalog confirmation. XP unlocks after approval or master-catalog sync.</p>':""}
+      ${pending?'<p class="game-pending">'+num(pending)+' owned cards have identity issues. They stay in your collection while the issues are reviewed.</p>':""}
       ${blocked?'<p class="game-pending">'+num(blocked)+' owned cards excluded from competition by admin review.</p>':""}
       ${next?'<div class="game-next-milestone"><span>Next achievement · '+html(next[2])+'</span><strong>'+num(count)+' / '+num(next[0])+' · +'+num(next[1])+' XP</strong></div>':""}
       ${full?'':'<button class="btn game-link" type="button" onclick="showScreen(\'leaderboard\')">Explore game center &amp; rankings →</button>'}`;
@@ -121,7 +126,7 @@
       <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
       <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
       <div id="collectorBoardSearchWrap" class="game-board-search hidden"><label for="collectorBoardSearch">Find a card or player</label><input class="field" id="collectorBoardSearch" type="search" maxlength="100" placeholder="Search player, set, year, card number…"></div><div id="collectorBoardRows" aria-live="polite"></div></section>
-      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>First-time ownership of a card confirmed by the master catalog or approved by an administrator earns its highest rarity tier. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Weekly missions reward three unique cards (+20 XP), ten unique cards (+40 XP), and one Rare or better card (+15 XP), once per UTC week. Rarity is based on trusted catalog facts, not market price. Pending or excluded cards do not affect competitive rankings. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
+      <details class="game-panel game-rules"><summary>How XP and rarity work</summary><p>Complete catalog cards earn 10 XP immediately. Master-catalog or admin-confirmed rarity earns the highest supported tier. Cards with unresolved identity issues remain owned but do not earn competitive XP. Extra copies, repeated adds, changes to grades, price refreshes and logins do not earn XP.</p><div class="game-rule-grid">${[[10,"Base card"],[15,"Rookie / insert"],[20,"Parallel"],[25,"Numbered /200–/999"],[30,"Relic / patch"],[35,"Short print or /100–/199"],[40,"Autograph"],[50,"/26–/99"],[70,"/11–/25"],[90,"/2–/10"],[120,"1/1"]].map(r=>'<div><span>'+html(r[1])+'</span><strong>'+r[0]+' XP</strong></div>').join("")}</div><p>Milestone bonuses reward collection growth. Weekly missions reward three unique cards (+20 XP), ten unique cards (+40 XP), and one Rare or better card (+15 XP), once per UTC week. Rarity is based on trusted catalog facts, not market price. Pending or excluded cards do not affect competitive rankings. Ownership quantities are self-reported; competitive XP does not verify physical possession.</p></details>`;
     el.querySelectorAll("[data-game-view]").forEach(b=>b.onclick=()=>{view=b.dataset.gameView;drawView();if(view==="rankings")loadBoard();});
     el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{clearTimeout(searchTimer);mode=b.dataset.gameMode;subject="";subjectLabel="";query="";document.getElementById("collectorBoardSearch").value="";loadBoard();});
     const searchInput=document.getElementById("collectorBoardSearch");searchInput.value=query;searchInput.oninput=()=>{query=searchInput.value.trim();clearTimeout(searchTimer);searchTimer=setTimeout(loadBoard,250);};
