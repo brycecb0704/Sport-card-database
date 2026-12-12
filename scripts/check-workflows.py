@@ -29,7 +29,7 @@ checks = {
     "AI identification triggers price lookup": "void priceIdentifiedCatalogMatch(data)" in html,
     "AI identification exposes explicit shared-card action": 'onclick="createIdentifiedCard()"' in html,
     "shared creation uses authenticated edge function": 'functions.invoke("create-identified-card"' in html,
-    "shared creation requires explicit confirmation": 'const confirmed = confirm(' in html,
+    "shared creation uses explicit add action without redundant dialog": 'onclick="createIdentifiedCard()"' in html and 'const confirmed = confirm("Add one copy of "' not in html,
     "new shared cards remain unverified": "verified:false" in creation,
     "new card identity has database uniqueness guard": "identity_key:identity" in creation,
     "new card backend verifies auth session": '"/auth/v1/user"' in creation,
