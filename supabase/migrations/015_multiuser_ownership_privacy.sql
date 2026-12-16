@@ -1,6 +1,5 @@
 -- Keep personal ownership records private while sharing only active community inventory.
 -- Apply after 014. No changes to INSERT/UPDATE/DELETE ownership policies.
-begin;
 create or replace view public.community_card_ownership
 with (security_invoker=false, security_barrier=true) as
 select user_id,card_id,quantity,possession,grade,grading_company,
@@ -38,4 +37,3 @@ begin
    candidate:=base_name||'-'||replace(new.id::text,'-','')||case when attempt=1 then '' else '-'||attempt::text end;
  end loop;
 end $$;
-commit;
