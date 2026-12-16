@@ -4124,12 +4124,11 @@
 
 
   function getProfile(userId) {
-    if(String(userId)===String(currentUser?.id)&&currentProfile)return currentProfile;
     return allProfiles.find(
       profile =>
         String(profile.id) ===
         String(userId)
-    ) || null;
+    ) || (String(userId)===String(currentUser?.id)&&String(currentProfile?.id)===String(userId)?currentProfile:null);
   }
 
 
@@ -6401,7 +6400,7 @@ function getCurrentUserOwnershipSummary() {
     const card =
       cardOrId &&
       typeof cardOrId === "object"
-        ? cardOrId
+        ? getCard(cardOrId.card_id)||cardOrId
         : getCard(cardOrId);
 
     if (!card) {
@@ -8343,7 +8342,7 @@ async function createIdentifiedCard() {
     supabaseCardByCatalogId.set(String(created.card_id),created);
     if(!allSupabaseCards.some(c=>c.id===created.id))allSupabaseCards.push(created);
     let card=getCard(created.card_id)||getCard(created.id);
-    if(!card){card={...created,card_id:String(created.card_id),sport,player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
+    if(!card){card={...created,card_id:String(created.card_id),sport:resolveCardSport(created,created)||sport,player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
     if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
     if(button)button.textContent="Saving your copy…";
     const ownership=await saveIdentifiedOwnership(created,ownerId);
