@@ -35,3 +35,5 @@
 .admin-tool-panel{margin-top:8px}
 @media(max-width:800px){.admin-workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-queue-filters{grid-template-columns:1fr 1fr}.admin-queue-filters label:last-child{grid-column:1/-1}}
 @media(max-width:420px){.admin-workspace-metrics>div{padding:10px}.admin-queue-filters{grid-template-columns:1fr}.admin-queue-filters label:last-child{grid-column:auto}.admin-workspace-tabs button{flex:1 1 40%;font-size:.8rem;padding:9px}.admin-workspace .collector-review-item{padding:12px}.admin-workspace .collector-review-actions .btn{flex:1 1 auto}}
+
+.admin-workspace .admin-directory-row{flex-wrap:wrap}.admin-workspace .admin-directory-row>div:first-child{flex:1 1 160px}.admin-workspace .admin-directory-row .btn{max-width:100%;white-space:normal}.admin-workspace #adminBulkResult{display:block;flex:1 1 100%;font-size:.85rem;overflow-wrap:anywhere}.admin-workspace .collector-review-item label input[type="checkbox"]{width:auto}.admin-workspace a{color:var(--primary,#2945d9);overflow-wrap:anywhere}
