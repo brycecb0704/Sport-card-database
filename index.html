@@ -2143,6 +2143,22 @@
 
       </form>
 
+      <button id="forgotPasswordButton" class="btn" type="button" style="width:100%;margin-top:12px" onclick="openPasswordRequest()">Forgot password?</button>
+      <form id="forgotPasswordForm" class="hidden" onsubmit="sendPasswordReset(event)">
+        <h3>Reset your password</h3><p>Enter the email on your account. We will send you a secure reset link.</p>
+        <label class="form-label" for="resetEmail">Email</label><input id="resetEmail" class="field" type="email" autocomplete="email" required>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:12px">Send reset link</button>
+        <button class="btn" type="button" style="width:100%;margin-top:8px" onclick="showAuthMode('login');setAuthMessage('')">Back to login</button>
+      </form>
+      <form id="recoveryPasswordForm" class="hidden" onsubmit="finishPasswordRecovery(event)">
+        <h3>Choose a new password</h3><p>Use a new password of at least 8 characters.</p>
+        <label class="form-label" for="recoveryPassword">New password</label><input id="recoveryPassword" class="field" type="password" autocomplete="new-password" minlength="8" required>
+        <label class="form-label" for="recoveryConfirm" style="margin-top:12px">Confirm password</label><input id="recoveryConfirm" class="field" type="password" autocomplete="new-password" minlength="8" required>
+        <label style="display:flex;gap:8px;margin-top:12px"><input type="checkbox" onchange="document.getElementById('recoveryPassword').type=document.getElementById('recoveryConfirm').type=this.checked?'text':'password'"> Show new password</label>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:12px">Save new password</button>
+        <button class="btn" type="button" style="width:100%;margin-top:8px" onclick="cancelPasswordRecovery()">Cancel and sign out</button>
+      </form>
+
       <!-- SIGN UP -->
 
       <form
@@ -3218,6 +3234,11 @@
         </div>
 
         <div class="account-section">
+          <h4>Account security</h4><p>Your password is protected and cannot be displayed. Send a secure link to your account email to change it.</p>
+          <button class="btn" id="accountPasswordReset" type="button" onclick="sendAccountPasswordReset()">Change / reset password</button>
+          <p id="accountPasswordStatus" role="status" aria-live="polite"></p>
+        </div>
+        <div class="account-section">
           <h4>Profile</h4>
           <div class="account-form-grid">
             <div class="form-group">
@@ -3281,6 +3302,9 @@
   const SUPABASE_ANON_KEY =
     "sb_publishable_Z_OL_ZivRdNkemhh5mEn5g_ys0VcT-F";
 
+  // Capture recovery intent before the SDK consumes and clears the URL.
+  const recoveryLinkArrived=new URLSearchParams(location.hash.slice(1)).get("type")==="recovery"||new URLSearchParams(location.search).has("password-reset");
+  let passwordRecovery=false,passwordRecoveryUser="",passwordResetBusy=false;
   const supabaseClient =
     window.supabase.createClient(
       SUPABASE_URL,
@@ -3290,6 +3314,13 @@
   // The main Supabase project now owns the application catalog bridge too.
   // Google Sheets remains the master external catalog.
   const catalogSupabase = supabaseClient;
+  // Register immediately: PASSWORD_RECOVERY can arrive before startup's session query.
+  supabaseClient.auth.onAuthStateChange((event,session)=>{
+    if(event==="PASSWORD_RECOVERY"&&session?.user){
+      passwordRecovery=true;passwordRecoveryUser=String(session.user.id);
+      setTimeout(()=>{if(passwordRecovery)displayPasswordRecovery();},0);
+    }
+  });
 
 
   // ============================================================
@@ -3568,7 +3599,11 @@
   // ============================================================
 
   function showAuthMode(mode) {
+    if(passwordRecovery&&mode!=="recovery")mode="recovery";
     authMode = mode;
+    document.getElementById("forgotPasswordButton")?.classList.toggle("hidden",mode!=="login");
+    document.getElementById("forgotPasswordForm")?.classList.toggle("hidden",mode!=="forgot");
+    document.getElementById("recoveryPasswordForm")?.classList.toggle("hidden",mode!=="recovery");
 
     const loginForm =
       document.getElementById("loginForm");
@@ -3615,6 +3650,60 @@
       message || "";
   }
 
+
+  function openPasswordRequest(){
+    if(passwordRecovery)return;
+    document.getElementById("resetEmail").value=document.getElementById("loginEmail")?.value||"";
+    setAuthMessage("");showAuthMode("forgot");document.getElementById("resetEmail").focus();
+  }
+  const passwordResetRedirect="https://brycecb0704.github.io/Sport-card-database/?password-reset=1";
+  async function requestPasswordLink(email){
+    const {error}=await supabaseClient.auth.resetPasswordForEmail(email,{redirectTo:passwordResetRedirect});
+    if(error)throw error;
+  }
+  async function sendPasswordReset(event){
+    event.preventDefault();if(passwordResetBusy)return;
+    const form=event.currentTarget,button=form.querySelector('button[type="submit"]');
+    passwordResetBusy=true;button.disabled=true;
+    try{await requestPasswordLink(document.getElementById("resetEmail").value.trim());setAuthMessage("If an account exists for that email, a reset link will arrive. Check your inbox and spam folder.","success");}
+    catch(error){setAuthMessage("Reset email could not be sent. Try again shortly or contact the administrator.","error");}
+    finally{passwordResetBusy=false;button.disabled=false;}
+  }
+  async function sendAccountPasswordReset(){
+    if(!currentUser?.email||passwordResetBusy)return;
+    const id=String(currentUser.id),button=document.getElementById("accountPasswordReset"),status=document.getElementById("accountPasswordStatus");
+    passwordResetBusy=true;button.disabled=true;status.textContent="Sending reset link…";
+    try{await requestPasswordLink(currentUser.email);if(String(currentUser?.id)===id)status.textContent="Check your account email for the secure password reset link.";}
+    catch{if(String(currentUser?.id)===id)status.textContent="Could not send the reset email. Try again shortly.";}
+    finally{passwordResetBusy=false;button.disabled=false;}
+  }
+  function displayPasswordRecovery(){
+    if(!passwordRecovery)return;
+    showAuthScreen();showAuthMode("recovery");setAuthMessage("Choose a new password to finish recovering your account.");
+  }
+  function clearRecoveryUrl(){
+    const url=new URL(location.href);url.searchParams.delete("password-reset");url.hash="";history.replaceState(null,"",url.pathname+url.search);
+  }
+  async function cancelPasswordRecovery(){
+    passwordRecovery=false;passwordRecoveryUser="";clearRecoveryUrl();
+    document.getElementById("recoveryPasswordForm").reset();
+    await logout();setAuthMessage("Password reset cancelled.");
+  }
+  async function finishPasswordRecovery(event){
+    event.preventDefault();if(!passwordRecovery||passwordResetBusy)return;
+    const form=event.currentTarget,button=form.querySelector('button[type="submit"]');
+    const password=document.getElementById("recoveryPassword").value;
+    if(password.length<8||password!==document.getElementById("recoveryConfirm").value){setAuthMessage("Use at least 8 characters and make sure both passwords match.","error");return;}
+    passwordResetBusy=true;button.disabled=true;
+    try{
+      const {data}=await supabaseClient.auth.getSession();
+      if(!data?.session?.user||String(data.session.user.id)!==passwordRecoveryUser)throw Error("Recovery session expired. Request a new link.");
+      const {error}=await supabaseClient.auth.updateUser({password});if(error)throw error;
+      form.reset();passwordRecovery=false;passwordRecoveryUser="";clearRecoveryUrl();
+      await logout();setAuthMessage("Password changed. Log in with your new password.","success");
+    }catch(error){setAuthMessage(String(error?.message||"Password could not be changed. Request a new link."),"error");}
+    finally{passwordResetBusy=false;button.disabled=false;}
+  }
 
   async function handleLogin(event) {
 
@@ -4969,7 +5058,7 @@
 
 
   async function initializeApp() {
-
+    if(passwordRecovery){displayPasswordRecovery();return;}
     if (!currentUser) {
       showAuthScreen();
       return;
@@ -7210,7 +7299,7 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function openAccountModal() {
-
+    const passwordStatus=document.getElementById("accountPasswordStatus");if(passwordStatus)passwordStatus.textContent="";
     updateUserInterface();
     void CollectorGame.refresh();
     void AdminMode.refresh();
@@ -7521,7 +7610,7 @@ function getCurrentUserOwnershipSummary() {
   let priceRealtimeChannel = null;
 
   async function reconnectAppOnResume(force = false) {
-    if (document.visibilityState === "hidden" || resumeSyncInProgress) return;
+    if (passwordRecovery || (recoveryLinkArrived&&!currentUser) || document.visibilityState === "hidden" || resumeSyncInProgress) return;
     const now = Date.now();
     if (!force && now - lastResumeSyncAt < 5000) return;
     resumeSyncInProgress = true;
@@ -7622,16 +7711,10 @@ function getCurrentUserOwnershipSummary() {
     currentUser =
       data?.session?.user || null;
 
-    if (currentUser) {
-
-      await initializeApp();
-
-    } else {
-
-      showAuthScreen();
-
-    }
-
+    if(passwordRecovery){displayPasswordRecovery();}
+    else if(recoveryLinkArrived&&!currentUser){showAuthScreen();openPasswordRequest();setAuthMessage("This reset link is invalid or expired. Request a new link.","error");clearRecoveryUrl();}
+    else if(currentUser){await initializeApp();}
+    else{showAuthScreen();}
 
     supabaseClient.auth.onAuthStateChange((event,session)=>{
       const previous=String(currentUser?.id||"");
@@ -7641,7 +7724,8 @@ function getCurrentUserOwnershipSummary() {
         allOwnership=[];ownershipByUserCard=new Map();ownershipsByCard=new Map();
         CollectorGame.reset();CatalogExplorer.reset();closeAllModals();
       }
-      if(!currentUser){AdminMode.reset();showAuthScreen();return;}
+      if(!currentUser){passwordRecovery=false;passwordRecoveryUser="";AdminMode.reset();showAuthScreen();return;}
+      if(passwordRecovery||event==="PASSWORD_RECOVERY"){if(event==="PASSWORD_RECOVERY"){passwordRecovery=true;passwordRecoveryUser=String(currentUser.id);}displayPasswordRecovery();return;}
       // Do not await an authenticated RPC inside Supabase's auth callback.
       if(previous!==String(currentUser.id)){
         AdminMode.reset();
