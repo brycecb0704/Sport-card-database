@@ -153,7 +153,8 @@ function incompleteWarning(){
  return partial?'<p class="browse-note" role="status">Some catalog or ownership data could not load. These counts may be incomplete; refresh before relying on the checklist.</p>':"";
 }
 function imageFor(kind,g){
- const path=kind==="sets"?g.imagePath:(g.playerIds.size===1?allPlayers.find(p=>g.playerIds.has(String(p.id)))?.headshot_path:"");
+ if(kind==="players")return ""; // Headshots load only on the player profile.
+ const path=g.imagePath;
  if(!path)return "";
  const raw=str(path);if(/^https?:\/\//i.test(raw))return raw;
  if(/^[a-z][a-z0-9+.-]*:/i.test(raw)||raw.startsWith("//"))return "";
@@ -227,8 +228,10 @@ function drawDetail(kind,g,target){
  const visible=list.slice((f.page-1)*detailSize,f.page*detailSize);
  const declared=g.declared?[...g.declared]:[];
  const details=kind==="players"?[g.sport,[...g.teams].join(" · "),years([...g.years]).slice(-1)[0]&&years([...g.years])[0]?years([...g.years]).slice(-1)[0]+"–"+years([...g.years])[0]:""].filter(Boolean).join(" · "):[g.year,g.brand,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ");
+ const portrait=kind==="players"&&typeof SharedMedia!=="undefined"?SharedMedia.portrait(g):"";
+ const portraitControl=kind==="players"&&typeof AdminMode!=="undefined"&&AdminMode.isActive()&&g.playerIds.size<=1?'<button type="button" class="btn" data-player-portrait-edit>Set player portrait</button>':"";
  const ambiguity=kind==="players"&&g.playerIds.size>1?'<p class="browse-note">Multiple player records share this name and sport. This is a catalog subject group, not a confirmed single-person identity.</p>':"";
- target.innerHTML=incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head"><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p></div>'+progress(s)+coverageStats(s)+
+ target.innerHTML=incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+progress(s)+coverageStats(s)+
  (kind==="sets"?'<div class="browse-note"><strong>Base / standard: '+num(s.baseOwned)+' / '+num(s.base)+'</strong> known catalog entries. '+(declared.length===1?'Declared checklist size: '+num(declared[0])+'. ':declared.length>1?'Sources disagree on declared checklist size. ':'')+'Parallels and inserts can make the loaded catalog larger than the declared checklist. Coverage is not a guarantee of a complete set.</div>':ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
  '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
@@ -245,6 +248,7 @@ function drawDetail(kind,g,target){
  target.querySelectorAll("[data-browse-view]").forEach(b=>b.onclick=()=>{f.view=b.dataset.browseView;draw(kind);});
  target.querySelectorAll("[data-browse-card]").forEach(b=>b.onclick=()=>openCardDetail(visible[Number(b.dataset.browseCard)]));
  target.querySelectorAll("[data-browse-add]").forEach(b=>b.onclick=()=>openOwnershipEditor(id(visible[Number(b.dataset.browseAdd)])));
+ const portraitEdit=target.querySelector("[data-player-portrait-edit]");if(portraitEdit)portraitEdit.onclick=()=>SharedMedia.edit("player",g);
  const rank=target.querySelector("[data-player-ranking]");
  if(rank)rank.onclick=()=>{const sp=allSports.find(x=>norm(x.name)===norm(g.sport));CollectorGame.openPlayerBoard((sp?.id||"unknown")+":"+g.name.trim().toLowerCase(),g.name);};
  wireFilters(kind,target,true);wirePages(kind,target,true);
