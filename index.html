@@ -2068,7 +2068,7 @@
 </style>
   
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
-  <script src="assets/collector-game.js?v=5"></script>
+  <script src="assets/collector-game.js?v=6"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=4"></script>
   <script src="assets/checklist-import.js?v=2"></script>
@@ -4378,15 +4378,14 @@
 
   let databaseLoadErrors = [];
 
-  async function safeTableLoad(client, source, table, select = "*") {
+  async function safeTableLoad(client, source, table, select = "*", filter = q=>q) {
     // PostgREST normally caps an unpaginated SELECT at 1,000 rows.
     // Without pagination, older ownership/pricing records silently vanish.
     const pageSize = 1000;
     const maxPages = 30;
     const rows = [];
     for (let page = 0; page < maxPages; page++) {
-      const { data, error } = await client.from(table)
-        .select(select)
+      const { data, error } = await filter(client.from(table).select(select))
         .range(page * pageSize, (page + 1) * pageSize - 1);
       if (error) {
         console.error("Supabase error loading " + source + "." + table, error);
@@ -4687,7 +4686,19 @@
     };
   }
 
+  const communityOwnershipFields="user_id,card_id,quantity,possession,grade,grading_company,for_sale_price";
+  async function loadSessionOwnership(userId){
+    const own=await safeTableLoad(supabaseClient,"users","card_ownership","*",q=>q.eq("user_id",userId).order("card_id"));
+    // Prefer the restricted database view; until migration 015 is applied,
+    // read only public columns from the old table, never other users' notes.
+    const probe=await supabaseClient.from("community_card_ownership").select("card_id").limit(1);
+    const table=probe.error?"card_ownership":"community_card_ownership";
+    const others=await safeTableLoad(supabaseClient,"community",table,communityOwnershipFields,q=>q.neq("user_id",userId).in("possession",["Collection","For Sale"]).gt("quantity",0).order("user_id").order("card_id"));
+    return [...own,...others.map(r=>({...r,for_sale_price:r.possession==="For Sale"?r.for_sale_price:null}))];
+  }
   async function loadDatabase() {
+    const loadingUserId=String(currentUser?.id||"");
+    if(!loadingUserId)return;
     databaseLoadErrors = [];
 
     showToast(
@@ -4719,12 +4730,7 @@
       supabaseSets
     ] = await Promise.all([
 
-      safeTableLoad(
-        supabaseClient,
-        "users",
-        "card_ownership",
-        "*"
-      ),
+      loadSessionOwnership(loadingUserId),
 
       safeTableLoad(
         supabaseClient,
@@ -4777,6 +4783,7 @@
 
     ]);
 
+    if(String(currentUser?.id||"")!==loadingUserId)return;
     const sheetCards = catalog ? catalog.cards : [];
     const sheetSets = catalog ? catalog.sets : [];
     allOwnership = ownership;
@@ -6434,20 +6441,14 @@ function getCurrentUserOwnershipSummary() {
     let liveOwners = null;
 
     if (resolvedOwnershipCardId) {
-      const ownershipQuery =
-        await supabaseClient
-          .from("card_ownership")
-          .select("*")
-          .eq("card_id", resolvedOwnershipCardId);
-
-      if (!ownershipQuery.error) {
-        liveOwners = ownershipQuery.data || [];
-        liveOwnership =
-          liveOwners.find(
-            ownership =>
-              String(ownership.user_id) ===
-              String(currentUser?.id)
-          ) || null;
+      const [ownershipQuery,communityQuery]=await Promise.all([
+        supabaseClient.from("card_ownership").select("*").eq("user_id",userId).eq("card_id",resolvedOwnershipCardId).maybeSingle(),
+        supabaseClient.from("community_card_ownership").select(communityOwnershipFields).eq("card_id",resolvedOwnershipCardId)
+      ]);
+      if(!ownershipQuery.error){
+        liveOwnership=ownershipQuery.data||null;
+        const others=communityQuery.error?getOwnershipsForCard(card.card_id):communityQuery.data||[];
+        liveOwners=[...(liveOwnership?[liveOwnership]:[]),...others.filter(o=>String(o.user_id)!==userId)];
       }
     }
 
@@ -7026,20 +7027,15 @@ function getCurrentUserOwnershipSummary() {
     }
 
 
-    // Login
+    // Login and signup already have inline submit handlers.
+    // Do not attach a second handler and issue duplicate authentication calls.
 
     const loginForm =
       document.getElementById(
         "loginForm"
       );
 
-    if (loginForm) {
-
-      loginForm.addEventListener(
-        "submit",
-        handleLogin
-      );
-    }
+    if(loginForm&&!loginForm.getAttribute("onsubmit"))loginForm.addEventListener("submit",handleLogin);
 
 
     // Signup
@@ -7049,13 +7045,7 @@ function getCurrentUserOwnershipSummary() {
         "signupForm"
       );
 
-    if (signupForm) {
-
-      signupForm.addEventListener(
-        "submit",
-        handleSignup
-      );
-    }
+    if(signupForm&&!signupForm.getAttribute("onsubmit"))signupForm.addEventListener("submit",handleSignup);
 
 
     // Logout
@@ -7732,6 +7722,11 @@ function getCurrentUserOwnershipSummary() {
     supabaseClient.auth.onAuthStateChange((event,session)=>{
       const previous=String(currentUser?.id||"");
       currentUser=session?.user||null;
+      if(previous!==String(currentUser?.id||"")){
+        currentProfile=null;selectedOwnership=null;selectedCard=null;cardDetailRequest++;
+        allOwnership=[];ownershipByUserCard=new Map();ownershipsByCard=new Map();
+        CollectorGame.reset();CatalogExplorer.reset();closeAllModals();
+      }
       if(!currentUser){AdminMode.reset();showAuthScreen();return;}
       // Do not await an authenticated RPC inside Supabase's auth callback.
       if(previous!==String(currentUser.id)){
