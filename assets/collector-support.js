@@ -123,14 +123,16 @@
       <div class="admin-welcome"><div><span class="collector-eyebrow">ADMINISTRATION</span><h3>Manage your card database</h3><p>Review submissions, correct catalog details, and monitor collectors without delaying card adds.</p></div><button class="btn" type="button" id="adminRefreshWorkspace">Refresh</button></div>
       <div class="admin-workspace-metrics" id="adminWorkspaceMetrics"></div>
       <div class="admin-workspace-tabs" role="group" aria-label="Admin sections">
-      ${[["queue","Review queue"],["catalog","Catalog tools"],["users","Collectors"],["system","System status"]].map(([id,label])=>'<button type="button" data-admin-tab="'+id+'">'+label+'</button>').join("")}</div>
+      ${[["queue","Review queue"],["catalog","Catalog tools"],["users","Collectors"],["health","Catalog health"],["activity","Activity log"],["system","System status"]].map(([id,label])=>'<button type="button" data-admin-tab="'+id+'">'+label+'</button>').join("")}</div>
       <section data-admin-section="queue"><div class="admin-workspace-heading"><div><h3>Review queue</h3><p>New cards are available immediately. Confirm details or correct issues here.</p></div><button type="button" class="btn" id="adminReloadQueue">Reload requests</button></div>
       <div class="admin-queue-filters"><label>Category<select class="field" id="adminQueueCategory">${categories.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join("")}</select></label><label>Status<select class="field" id="adminQueueStatus"><option value="active">Open &amp; in review</option><option value="open">Open</option><option value="in_review">In review</option><option value="resolved">Resolved</option><option value="rejected">Rejected</option><option value="all">All statuses</option></select></label><label>Find on this page<input class="field" type="search" id="adminQueueSearch" placeholder="Player, request, collector…"></label></div>
-      <div class="admin-queue-navigation"><span id="adminQueueCount" aria-live="polite"></span><div><button class="btn" type="button" id="adminQueuePrev">Previous</button><button class="btn" type="button" id="adminQueueNext">Next</button></div></div><div id="adminQueueItems" aria-live="polite"></div></section>
+      <div class="admin-queue-navigation"><span id="adminQueueCount" aria-live="polite"></span><div><button class="btn" type="button" id="adminQueuePrev">Previous</button><button class="btn" type="button" id="adminQueueNext">Next</button></div></div><div class="collector-review-actions"><button class="btn" type="button" id="adminSelectReviews">Select visible new-card reviews</button><button class="btn btn-primary" type="button" id="adminBulkConfirm">Confirm selected</button><span id="adminBulkResult" role="status"></span></div><div id="adminQueueItems" aria-live="polite"></div></section>
       <section data-admin-section="catalog" hidden><div class="admin-workspace-heading"><div><h3>Catalog tools</h3><p>Find an existing database card, open its profile, or check master catalog eligibility.</p></div><button class="btn" type="button" id="adminOpenCatalog">Open catalog</button></div><label>Search linked catalog cards<input class="field" type="search" id="adminCatalogSearch" placeholder="Player, year, set, card number…"></label><div id="adminCatalogResults"></div>
       <div class="admin-tool-panel"><h3>Master catalog reward sync</h3><p>Compare existing Google Sheets bridge records with the master catalog. This does not change ownership.</p><button id="collectorSyncButton" type="button" class="btn btn-primary">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div></section>
-      <section data-admin-section="users" hidden><div class="admin-workspace-heading"><div><h3>Collectors</h3><p>Current accounts and active inventory totals from the loaded database. Private purchase details are not shown.</p></div></div><div id="adminCollectorRows"></div></section>
-      <section data-admin-section="system" hidden><div class="admin-workspace-heading"><div><h3>System status</h3><p>Last loaded catalog and database information. This is not a live provider health check.</p></div><button type="button" class="btn" id="adminReloadData">Reload database</button></div><div id="adminSystemStatus"></div></section>
+      <section data-admin-section="users" hidden><div class="admin-workspace-heading"><div><h3>Collectors</h3><p>Current accounts and active inventory totals from the loaded database. Private purchase details are not shown.</p></div></div><p><a href="https://supabase.com/dashboard/project/nsctktkfwrxgerrjkqij/auth/users" target="_blank" rel="noopener noreferrer">Manage invitations and authentication in Supabase</a>. Passwords cannot be viewed.</p><div id="adminCollectorRows"></div></section>
+      <section data-admin-section="health" hidden><div class="admin-workspace-heading"><div><h3>Catalog health</h3><p>Diagnostics from the loaded linked catalog and current price records. No automatic changes are made.</p></div></div><div id="adminHealthMetrics" class="admin-workspace-metrics"></div><label>Inspect<select class="field" id="adminHealthFilter"><option value="missing">Missing identity fields</option><option value="failed">No reliable price after lookup</option><option value="unpriced">No saved price attempt</option><option value="duplicate">Possible exact duplicates</option></select></label><div id="adminHealthRows"></div></section>
+      <section data-admin-section="activity" hidden><div class="admin-workspace-heading"><div><h3>Admin activity</h3><p>Recent server-recorded moderation and account changes.</p></div><button type="button" class="btn" id="adminRefreshActivity">Refresh</button></div><div id="adminActivityRows"></div></section>
+      <section data-admin-section="system" hidden><div class="admin-workspace-heading"><div><h3>System status</h3><p>Last loaded catalog and database information. This is not a live provider health check.</p></div><button type="button" class="btn" id="adminReloadData">Reload database</button></div><div id="adminSystemStatus"></div><div class="admin-tool-panel"><h3>Google Sheets write-back</h3><p id="adminSyncHealth" role="status">Not checked.</p><button class="btn" type="button" id="adminRefreshSync">Check sync status</button> <a href="https://github.com/brycecb0704/Sport-card-database/blob/main/google-apps-script/SETUP.md" target="_blank" rel="noopener noreferrer">Setup instructions</a></div></section>
       </div>`;
     byId("adminQueueCategory").value=queueFilter.category;byId("adminQueueStatus").value=queueFilter.status;byId("adminQueueSearch").value=queueFilter.search;
     byId("adminQueueCategory").onchange=e=>{queueFilter.category=e.target.value;queueFilter.page=0;void loadQueue();};
@@ -139,6 +141,11 @@
     byId("adminQueuePrev").onclick=()=>{queueFilter.page=Math.max(0,queueFilter.page-1);void loadQueue();};
     byId("adminQueueNext").onclick=()=>{queueFilter.page++;void loadQueue();};
     byId("adminReloadQueue").onclick=()=>loadQueue();
+    byId("adminSelectReviews").onclick=()=>{for(const box of byId("adminQueueItems").querySelectorAll("[data-bulk-review]"))if(!box.closest("article").hidden)box.checked=true;};
+    byId("adminBulkConfirm").onclick=bulkConfirmReviews;
+    byId("adminHealthFilter").onchange=renderHealth;
+    byId("adminRefreshActivity").onclick=loadActivity;
+    byId("adminRefreshSync").onclick=loadSyncHealth;
     byId("adminRefreshWorkspace").onclick=()=>{updateWorkspaceStats();if(workspaceTab==="queue")void loadQueue();};
     byId("adminOpenCatalog").onclick=()=>showScreen("catalog");
     byId("collectorSyncButton").onclick=()=>CollectorGame.syncMaster();
@@ -154,6 +161,7 @@
     if(tab==="queue")void loadQueue();
     if(tab==="catalog")renderCatalogTools();
     if(tab==="users"||tab==="system")updateWorkspaceStats();
+    if(tab==="health")renderHealth();if(tab==="activity")void loadActivity();if(tab==="system")void loadSyncHealth();
   }
   function updateWorkspaceStats(){
     if(!admin()||!workspace())return;
@@ -162,6 +170,11 @@
     const total=[...counts.values()].reduce((n,c)=>n+c.copies,0);
     byId("adminWorkspaceMetrics").innerHTML=[[allCards.length,"Catalog cards"],[allSets.length,"Card sets"],[allProfiles.length,"Collectors"],[total,"Owned copies"]].map(([n,label])=>'<div><span>'+safe(label)+'</span><strong>'+Number(n).toLocaleString()+'</strong></div>').join("");
     byId("adminCollectorRows").innerHTML=allProfiles.map(p=>{const c=counts.get(String(p.id));return '<div class="admin-directory-row"><div><strong>'+safe(p.display_name||p.username||"Collector")+'</strong><small>'+safe(p.username||"")+' · '+safe(p.role==="admin"?"Administrator":"Collector")+'</small></div><div><strong>'+Number(c?.copies||0).toLocaleString()+' copies</strong><small>'+Number(c?.ids.size||0).toLocaleString()+' unique cards</small></div></div>';}).join("")||"<p>No profiles loaded.</p>";
+    byId("adminCollectorRows").querySelectorAll(".admin-directory-row").forEach((row,i)=>{
+      const profile=allProfiles[i];if(!profile)return;
+      const button=document.createElement("button");button.className="btn";button.type="button";button.textContent="Edit display name";row.appendChild(button);
+      button.onclick=async()=>{if(!admin())return;const name=prompt("Correct collector display name",profile.display_name||profile.username);if(name===null||name.trim()===profile.display_name)return;if(!confirm("Save this collector's display name? Login credentials will not change."))return;button.disabled=true;try{const {error}=await supabaseClient.rpc("admin_update_collector_name",{p_user_id:profile.id,p_display_name:name.trim()});if(error)throw error;await loadDatabase();if(admin())updateWorkspaceStats();}catch(error){notify(String(error.message||error),"error");}finally{button.disabled=false;}};
+    });
     const warnings=Array.isArray(databaseLoadErrors)?databaseLoadErrors:[];
     byId("adminSystemStatus").innerHTML='<div class="admin-tool-panel"><h3>Database load</h3><p>'+safe(warnings.length?"Some data sources reported errors.":"No errors reported during the last database load.")+'</p>'+warnings.map(e=>'<p><strong>'+safe(e.table)+'</strong> · '+safe(e.message)+'</p>').join("")+'</div><div class="admin-tool-panel"><h3>Shared catalog</h3><p>'+Number(allSupabaseCards.length).toLocaleString()+' linked Supabase card records. Pricing and identification settings remain unchanged.</p></div>';
   }
@@ -172,6 +185,64 @@
     const terms=q.split(/\s+/), matches=allSupabaseCards.filter(c=>terms.every(t=>[c.name,c.year_made,c.card_brand,c.card_series,c.card_number,c.parallel].join(" ").toLowerCase().includes(t))).slice(0,30);
     target.innerHTML=matches.map((c,i)=>'<div class="admin-directory-row"><div><strong>'+safe(c.name)+'</strong><small>'+safe([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"Number missing",c.parallel].filter(Boolean).join(" · "))+'</small></div><button type="button" class="btn" data-admin-catalog-index="'+i+'">Open card</button></div>').join("")||"<p>No matching linked cards.</p>";
     target.querySelectorAll("[data-admin-catalog-index]").forEach(b=>b.onclick=()=>{if(admin()){const c=matches[Number(b.dataset.adminCatalogIndex)];const card=getCard(c?.card_id);if(card)openCardDetail(card);else notify("Card is not loaded. Reload database.","error");}});
+  }
+  let bulkRunning=false;
+  async function bulkConfirmReviews(){
+    if(!admin()||bulkRunning)return;
+    const target=byId("adminQueueItems"),boxes=[...target.querySelectorAll("[data-bulk-review]:checked")].filter(b=>!b.closest("article").hidden);
+    if(!boxes.length)return notify("Select new-card reviews after checking their identities.","info");
+    if(!confirm("Confirm "+boxes.length+" selected cards as correct? Incomplete cards will be skipped."))return;
+    const user=String(currentUser.id),button=byId("adminBulkConfirm"),status=byId("adminBulkResult");bulkRunning=true;button.disabled=true;let done=0;const failures=[];
+    try{
+      for(const box of boxes){
+        if(!admin()||String(currentUser.id)!==user)break;
+        try{const {data:card,error}=await supabaseClient.from("cards").select("*").eq("id",box.dataset.cardId).single();if(error||!card)throw error||Error("Card unavailable");if(!admin()||String(currentUser.id)!==user)break;await approveCard(card,box.dataset.bulkReview);applyReviewedCatalogCard({...card,verified:true,game_catalog_blocked:false},allSupabaseSets.find(x=>String(x.id)===String(card.card_set_id)));done++;}
+        catch(error){failures.push((box.dataset.label||"Card")+": "+String(error.message||error));}
+      }
+      if(admin()&&String(currentUser.id)===user){await loadQueue();status.textContent=done+" confirmed"+(failures.length?"; "+failures.length+" skipped — "+failures.join("; "):"");void CollectorGame.refresh({force:true});}
+    }finally{bulkRunning=false;button.disabled=false;}
+  }
+  function healthKey(c){
+    const n=v=>String(v??"").trim().toLowerCase();
+    if(!c.card_set_id||!n(c.card_number)||!n(c.name))return "";
+    return JSON.stringify([n(c.name),c.card_set_id,c.sport_id,c.year_made,n(c.card_number),n(c.card_brand),n(c.parallel),n(c.variant_type),c.print_run??null,...flags.map(([k])=>!!c[k])]);
+  }
+  function renderHealth(){
+    const target=byId("adminHealthRows");if(!target||!admin())return;
+    const cards=allSupabaseCards,prices=new Map(),groups=new Map();
+    for(const row of allPrices){if(!["ebay_active_asking","cardpricer_reference"].includes(row.source))continue;const k=String(row.card_id),v=prices.get(k)||[];v.push(row);prices.set(k,v);}
+    const missing=cards.filter(c=>!c.card_number||!c.card_set_id||!c.card_brand||!c.year_made||!c.sport_id);
+    const failed=cards.filter(c=>{const p=prices.get(String(c.id));return p?.length&&!p.some(r=>Number(r.estimated_value)>0);});
+    const unpriced=cards.filter(c=>!prices.has(String(c.id)));
+    for(const c of cards){const k=healthKey(c);if(!k)continue;const g=groups.get(k)||[];g.push(c);groups.set(k,g);}
+    const duplicates=[...groups.values()].filter(g=>g.length>1);
+    byId("adminHealthMetrics").innerHTML=[[missing.length,"Missing fields"],[failed.length,"Price attempts failed"],[unpriced.length,"Not priced yet"],[duplicates.length,"Duplicate groups"]].map(([n,label])=>'<div><span>'+safe(label)+'</span><strong>'+n.toLocaleString()+'</strong></div>').join("");
+    const mode=byId("adminHealthFilter").value;
+    const desc=c=>[c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"Number missing",c.parallel,c.verified?"Verified":c.game_catalog_trusted?"Master catalog":"Unverified"].filter(Boolean).join(" · ");
+    if(mode==="duplicate"){
+      const shown=duplicates.slice(0,50);
+      target.innerHTML="<p>Showing "+shown.length+" of "+duplicates.length+" candidate groups. Merges require a confirmed keeper, exact matching rarity, no conflicting ownership or price records, and a checked spreadsheet.</p>"+shown.map((g,i)=>'<div class="admin-tool-panel"><h3>'+safe(g[0].name)+'</h3>'+g.map(c=>'<p>'+safe(desc(c))+' · '+safe(c.card_id)+'</p>').join("")+'<button type="button" class="btn" data-merge-group="'+i+'">Review merge</button></div>').join("");
+      target.querySelectorAll("[data-merge-group]").forEach(b=>b.onclick=async()=>{if(!admin())return;const g=shown[Number(b.dataset.mergeGroup)],keepers=g.filter(c=>(c.verified||c.game_catalog_trusted)&&!c.game_catalog_blocked),redundant=g.filter(c=>!c.verified&&!c.game_catalog_trusted&&c.source==="AI identified (unverified)");if(keepers.length!==1||redundant.length!==1)return notify("This group needs manual reconciliation; there is not exactly one confirmed keeper and one redundant AI record.","info");const keep=keepers[0],dup=redundant[0];if(!confirm("Keep "+keep.card_id+" and merge "+dup.card_id+"? Confirm that the redundant ID is not in the Google Sheets master catalog. Conflicting ownership, prices or history will block the merge."))return;b.disabled=true;try{const {error}=await supabaseClient.rpc("admin_merge_exact_duplicate",{p_keep:keep.id,p_duplicate:dup.id,p_sheet_checked:true});if(error)throw error;notify("Duplicate merged. Reloading database.","success");await loadDatabase();if(admin()){updateWorkspaceStats();renderHealth();}}catch(error){notify(String(error.message||error),"error");}finally{b.disabled=false;}});
+      return;
+    }
+    const rows=({missing,failed,unpriced})[mode]||[],shown=rows.slice(0,75);
+    target.innerHTML="<p>Showing "+shown.length+" of "+rows.length+" linked cards.</p>"+shown.map((c,i)=>'<div class="admin-directory-row"><div><strong>'+safe(c.name)+'</strong><small>'+safe(desc(c))+'</small></div><button type="button" class="btn" data-health-open="'+i+'">Open card</button>'+(mode!=="missing"?'<button type="button" class="btn" data-health-price="'+i+'">Retry price</button>':"")+'</div>').join("");
+    target.querySelectorAll("[data-health-open]").forEach(b=>b.onclick=()=>{if(admin()){const c=getCard(shown[Number(b.dataset.healthOpen)].card_id);if(c)openCardDetail(c);}});
+    target.querySelectorAll("[data-health-price]").forEach(b=>b.onclick=async()=>{if(!admin())return;b.disabled=true;try{await refreshCardPrice(shown[Number(b.dataset.healthPrice)].card_id,true);if(admin())renderHealth();}finally{b.disabled=false;}});
+  }
+  async function loadActivity(){
+    const target=byId("adminActivityRows"),user=String(currentUser?.id||"");if(!target||!admin())return;
+    target.textContent="Loading activity…";
+    const {data,error}=await supabaseClient.from("admin_workspace_events").select("actor,action,summary,created_at").order("created_at",{ascending:false}).limit(100);
+    if(!target.isConnected||!admin()||String(currentUser.id)!==user)return;
+    target.innerHTML=error?"Activity unavailable. Apply migration 016.":(data||[]).map(r=>'<div class="admin-directory-row"><div><strong>'+safe(r.action)+'</strong><small>'+safe(r.summary)+'</small></div><small>'+safe(new Date(r.created_at).toLocaleString())+'</small></div>').join("")||"<p>No recorded admin activity yet.</p>";
+  }
+  async function loadSyncHealth(){
+    const target=byId("adminSyncHealth"),user=String(currentUser?.id||"");if(!target||!admin())return;
+    target.textContent="Checking sync status…";
+    const {data,error}=await supabaseClient.from("catalog_sync_health").select("last_run_at,status,rows_added").maybeSingle();
+    if(!target.isConnected||!admin()||String(currentUser.id)!==user)return;
+    target.textContent=error?"Status unavailable. Apply migration 016 and configure the Apps Script sync.":!data?"No sync run has reported yet. Configure or update the Apps Script.":"Last report: "+new Date(data.last_run_at).toLocaleString()+" · "+data.status+" · "+data.rows_added+" new rows"+(Date.now()-Date.parse(data.last_run_at)>45*60000?" · No recent report":"");
   }
   function filterQueueRows(){
     const target=byId("adminQueueItems");if(!target)return;
@@ -200,12 +271,13 @@
     }
     target.innerHTML=(data||[]).map(item=>`<article class="collector-review-item">
       <div class="collector-review-top"><strong>${safe(item.subject)}</strong><span>${safe(item.status)}</span></div>
+      ${item.category==="new_card_review"&&item.card_id&&["open","in_review"].includes(item.status)?`<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-bulk-review="${safe(item.id)}" data-card-id="${safe(item.card_id)}" data-label="${safe(item.cards?.name||item.subject)}"> Select for confirmation</label>`:""}
       <small>${safe(({new_card_review:"New card",card_correction:"User correction",missing_set_review:"Missing set",price_review:"Price review"})[item.category]||item.category)} · ${safe(new Date(item.created_at).toLocaleString())} · ${safe(getProfile(item.user_id)?.display_name||getProfile(item.user_id)?.username||"Collector")}</small>
       ${item.cards?`<div class="review-card-summary"><strong>${safe(item.cards.name)}</strong><span>${safe([item.cards.year_made,item.cards.card_brand,item.cards.card_series,item.cards.card_number?"#"+item.cards.card_number:"Number missing",item.cards.parallel||"Base",item.cards.print_run?"/"+item.cards.print_run:""].filter(Boolean).join(" · "))}</span></div>`:""}
       <p>${safe(item.details)}</p>
       ${item.card_set_id&&item.category==="missing_set_review"?`<small>Set UUID: ${safe(item.card_set_id)}</small>`:""}
       ${item.card_id?`<small>Card UUID: ${safe(item.card_id)}</small>`:""}
-      <details class="admin-review-note"><summary>Internal admin note</summary><label><textarea data-note="${safe(item.id)}" rows="2" aria-label="Internal admin note">${safe(item.admin_note)}</textarea></label></details>
+      <details class="admin-review-note"><summary>Review note (may be visible to submitter)</summary><label><textarea data-note="${safe(item.id)}" rows="2" aria-label="Review note (may be visible to submitter)">${safe(item.admin_note)}</textarea></label></details>
       <div class="collector-review-actions">
       ${item.card_id&&["new_card_review","card_correction"].includes(item.category)?`<button type="button" class="btn btn-primary" data-approve-card="${safe(item.card_id)}" data-review-id="${safe(item.id)}">✓ ${item.category==="new_card_review"?"Confirm as correct":"Confirm as correct"}</button>`:`<button class="btn" data-status="resolved" data-request="${safe(item.id)}">✓ Resolve</button>`}
       ${item.status==="open"?`<button class="btn" data-status="in_review" data-request="${safe(item.id)}">Mark in review</button>`:""}
