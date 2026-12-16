@@ -15,3 +15,18 @@
 .shared-scan-consent{display:flex;gap:8px;align-items:flex-start;font-size:.82rem;line-height:1.4;margin-top:12px}
 .shared-scan-consent input{flex:none;margin-top:3px;width:auto}
 .card-tile-image>img,.detail-image-box>img{object-fit:contain}
+
+/* Keep card detail panels readable on small screens. */
+#cardDetailModal .detail-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;box-sizing:border-box}
+#cardDetailModal .detail-fields>div{min-width:0;overflow-wrap:anywhere;white-space:normal;padding:12px}
+#cardDetailModal .detail-fields>div.detail-field-wide{grid-column:1/-1}
+#cardDetailModal .detail-fields strong{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+#cardDetailModal .detail-identity{margin-top:16px}
+#cardDetailModal .community-ownership-count{color:var(--muted);font-size:.85rem;margin:0 0 10px}
+#cardDetailModal .owner-list{display:grid;gap:8px;margin-top:12px}
+#cardDetailModal .owner-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:6px 10px;padding:12px;border-radius:10px;min-width:0}
+#cardDetailModal .owner-avatar{grid-row:1/3;align-self:center;width:36px;height:36px;display:grid;place-items:center}
+#cardDetailModal .owner-name{grid-column:2;overflow-wrap:anywhere;font-weight:750}
+#cardDetailModal .owner-quantity{grid-column:3;grid-row:1/3;white-space:nowrap}
+#cardDetailModal .owner-status{grid-column:2;font-size:.78rem;color:var(--muted)}
+@media(max-width:800px){#cardDetailModal .modal-body{padding:14px!important;min-width:0;overflow-x:hidden}#cardDetailModal .card-detail-layout{grid-template-columns:minmax(0,1fr)}#cardDetailModal .ownership-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#cardDetailModal .ownership-summary>div{min-width:0;padding:10px}#cardDetailModal .ownership-summary strong{font-size:14px;overflow-wrap:anywhere}#cardDetailModal .detail-fields>div{padding:10px}#cardDetailModal .detail-actions{flex-wrap:wrap}#cardDetailModal .card-detail-info{max-width:100%}}
