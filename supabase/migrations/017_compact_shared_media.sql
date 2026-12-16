@@ -1,5 +1,4 @@
 -- Optional compact image storage. No changes to sign-in, pricing or ownership writes.
-begin;
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('shared-card-media','shared-card-media',true,40960,array['image/webp'])
 on conflict(id) do update set file_size_limit=excluded.file_size_limit,allowed_mime_types=excluded.allowed_mime_types;
@@ -88,4 +87,3 @@ begin
 end $$;
 revoke all on function public.admin_set_player_portrait(uuid,text) from public,anon;
 grant execute on function public.admin_set_player_portrait(uuid,text) to authenticated;
-commit;
