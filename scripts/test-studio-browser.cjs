@@ -70,6 +70,30 @@ const stub=`window.supabase={createClient:()=>{
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
    await page.screenshot({path:"artifacts/detail-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("cardDetailModal"));
+   // Admin UI fixture: only mock authorization inside the local browser.
+   await page.evaluate(()=>{
+     AdminMode.isActive=()=>true;
+     currentProfile.role="admin";
+     const original=supabaseClient.from.bind(supabaseClient);
+     supabaseClient.from=table=>{
+       if(table!=="support_requests")return original(table);
+       const row={id:"request-fixture",user_id:currentUser.id,card_id:null,category:"bug",subject:"Fixture report",details:"Test review queue",status:"open",created_at:new Date().toISOString()};
+       const q={select:()=>q,in:()=>q,eq:()=>q,order:()=>q,range:()=>Promise.resolve({data:[row],count:1,error:null})};return q;
+     };
+     showScreen("admin");
+   });
+   await page.locator("#adminQueueItems .collector-review-item").first().waitFor();
+   await checkOverflow("admin review queue "+viewport.width);
+   await page.locator("#adminQueueSearch").fill("not a matching request");assert(await page.locator("#adminSearchEmpty").isVisible());
+   await page.locator("#adminQueueSearch").fill("");
+   await page.locator('[data-admin-tab="catalog"]').click();await page.locator("#adminCatalogSearch").fill("Player Two");assert.equal(await page.locator("#adminCatalogResults .admin-directory-row").count(),1);
+   await page.locator('[data-admin-tab="users"]').click();assert.equal(await page.locator("#adminCollectorRows .admin-directory-row").count(),1);
+   await checkOverflow("admin collectors "+viewport.width);
+   await page.locator('[data-admin-tab="system"]').click();assert(await page.locator("#adminSystemStatus").isVisible());
+   await page.locator('[data-admin-tab="queue"]').click();await page.locator("#adminQueueItems .collector-review-item").first().waitFor();
+   await page.screenshot({path:"artifacts/admin-"+viewport.width+".png",fullPage:true});
+   await page.evaluate(()=>{AdminMode.isActive=()=>false;resetCollectorAdminWorkspace();showScreen("admin");});
+   assert(!(await page.locator("#screen-admin").isVisible()),"Non-admin cannot navigate to admin workspace");
    assert.deepEqual(errors,[],"Unexpected browser error at "+viewport.width);
    await page.close();console.log("PASS: rendered screens, navigation, filters, ownership/price dashboard and overflow at "+viewport.width+"px");
   }
