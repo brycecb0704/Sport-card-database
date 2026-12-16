@@ -6203,21 +6203,13 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function renderAdmin() {
-
-    const container =
-      document.getElementById(
-        "adminResults"
-      );
-
-    if (!container) {
+    const container=document.getElementById("adminResults");
+    if(!container)return;
+    if(!AdminMode.isActive()){
+      container.innerHTML='<div class="empty-state"><div class="empty-icon">🔒</div><h3>Admin access required</h3><p>Enable Admin Mode in your account to use these tools.</p></div>';
       return;
     }
-
-    if (
-      !AdminMode.isActive()
-    ) {
-
-      if(typeof window.renderCollectorAdminWorkspace==="function")window.renderCollectorAdminWorkspace(container);
+    if(typeof window.renderCollectorAdminWorkspace==="function")window.renderCollectorAdminWorkspace(container);
     else container.textContent="Loading admin workspace…";
   }
 
