@@ -4376,7 +4376,7 @@
 
 
   function getCardImage(card, side = "front") {
-    return card&&side==="front"?SharedMedia.front(card):"";
+    return card&&side==="front"&&typeof SharedMedia!=="undefined"?SharedMedia.front(card):"";
   }
 
 
@@ -5736,7 +5736,7 @@ function getCurrentUserOwnershipSummary() {
     const recent=document.getElementById("studioRecentCards");
     if(recent){
       const rows=entries.slice().sort((a,b)=>Date.parse(b.o.created_at||0)-Date.parse(a.o.created_at||0)).slice(0,5);
-      recent.innerHTML=rows.length?rows.map(({o,c},i)=>{const photo=getCardImage(c,"front")||getOwnedPhoto(o,"front"),v=getDisplayValue(c);return '<button class="studio-recent-row" data-studio-recent="'+i+'" type="button"><span class="studio-thumb">'+(photo?'<img src="'+escapeHtml(photo)+'" loading="lazy" alt="" onerror="this.remove()">':escapeHtml(c.card_number?"#"+c.card_number:"SC"))+'</span><span class="studio-recent-name"><strong>'+escapeHtml(c.name)+'</strong><small>'+escapeHtml([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · "))+'</small></span><span class="studio-recent-price"><strong>'+escapeHtml(v>0?money(v):"Unpriced")+'</strong><small>'+numberValue(o.quantity)+' owned</small></span></button>';}).join(""):'<div class="studio-empty"><strong>Start building your collection</strong>Scan a card or choose an existing card from the catalog.<br><button type="button" class="btn btn-primary" onclick="openAddCardModal()">Add your first card</button></div>';
+      recent.innerHTML=rows.length?rows.map(({o,c},i)=>{const photo=getCardImage(c,"front")||getOwnedPhoto(o,"front"),v=getDisplayValue(c);return '<button class="studio-recent-row" data-studio-recent="'+i+'" type="button"><span class="studio-thumb">'+(photo?'<img src="'+escapeHtml(photo)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" onerror="this.remove()">':escapeHtml(c.card_number?"#"+c.card_number:"SC"))+'</span><span class="studio-recent-name"><strong>'+escapeHtml(c.name)+'</strong><small>'+escapeHtml([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · "))+'</small></span><span class="studio-recent-price"><strong>'+escapeHtml(v>0?money(v):"Unpriced")+'</strong><small>'+numberValue(o.quantity)+' owned</small></span></button>';}).join(""):'<div class="studio-empty"><strong>Start building your collection</strong>Scan a card or choose an existing card from the catalog.<br><button type="button" class="btn btn-primary" onclick="openAddCardModal()">Add your first card</button></div>';
       recent.querySelectorAll("[data-studio-recent]").forEach(button=>button.onclick=()=>openCardDetail(rows[Number(button.dataset.studioRecent)].c));
     }
     const allocation=document.getElementById("studioSportAllocation");if(allocation){
@@ -8620,7 +8620,7 @@ function searchAddCardManual() {
         ].filter(Boolean).join(" • ");
         return `
           <button type="button" class="simple-add-library-result" onclick="chooseCardFromLibrary(${escapeHtml(JSON.stringify(String(card.card_id)))})">
-            ${image ? `<img class="simple-add-library-image" src="${escapeHtml(image)}" alt="">` : '<div class="simple-add-library-image"></div>'}
+            ${image ? `<img class="simple-add-library-image" src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '<div class="simple-add-library-image"></div>'}
             <div><div class="simple-add-library-name">${escapeHtml(card.name || "Unnamed Card")}</div>
             <div class="simple-add-library-meta">${escapeHtml(meta || card.sport || "Catalog Card")}</div></div>
           </button>`;
@@ -8713,7 +8713,7 @@ function searchAddCardLibrary() {
 
         return `
           <button type="button" class="simple-add-library-result" onclick="chooseCardFromLibrary(${escapeHtml(JSON.stringify(String(card.card_id)))})">
-            ${image ? `<img class="simple-add-library-image" src="${escapeHtml(image)}" alt="">` : '<div class="simple-add-library-image"></div>'}
+            ${image ? `<img class="simple-add-library-image" src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '<div class="simple-add-library-image"></div>'}
             <div>
               <div class="simple-add-library-name">${escapeHtml(card.name || "Unnamed Card")}</div>
               <div class="simple-add-library-meta">${escapeHtml(meta || card.sport || "Catalog Card")}</div>
@@ -10379,8 +10379,9 @@ function openOwnershipEditor(
     const input = document.getElementById(id);
     if (input) input.value = "";
   });
-  setOwnershipPhotoPreview("front", ownership?.front_photo_path || "");
-  setOwnershipPhotoPreview("back", ownership?.back_photo_path || "");
+  // No extra image requests while editing quantity, condition or purchase data.
+  setOwnershipPhotoPreview("front","");
+  setOwnershipPhotoPreview("back","");
 
   const ownershipModal = document.getElementById("ownershipModal");
   if (ownershipModal) ownershipModal.dataset.activity = ownership?.possession || "Collection";
@@ -10590,14 +10591,9 @@ async function saveOwnershipFromModal(
     const savingCardId=selectedCard.card_id;
     const savingUserId=currentUser.id;
     const existingOwnership = getOwnership(savingCardId, savingUserId);
-    const frontPhotoFile = document.getElementById("ownershipFrontPhoto")?.files?.[0] || null;
-    const backPhotoFile = document.getElementById("ownershipBackPhoto")?.files?.[0] || null;
-    const frontPhotoPath = frontPhotoFile
-      ? await uploadCardImage(frontPhotoFile, "card-photos", "front")
-      : existingOwnership?.front_photo_path || null;
-    const backPhotoPath = backPhotoFile
-      ? await uploadCardImage(backPhotoFile, "card-photos", "back")
-      : existingOwnership?.back_photo_path || null;
+    // Preserve existing historical photo references but do not upload duplicate copies.
+    const frontPhotoPath=existingOwnership?.front_photo_path||null;
+    const backPhotoPath=existingOwnership?.back_photo_path||null;
 
     await saveOwnershipRecord(savingCardId,data,frontPhotoPath,backPhotoPath);
     if(String(currentUser?.id)!==String(savingUserId))return;
