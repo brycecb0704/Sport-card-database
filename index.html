@@ -2072,8 +2072,9 @@
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=4"></script>
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/admin-mode.js?v=1"></script>
+  <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
+<link rel="stylesheet" href="assets/admin-workspace.css?v=1">
 </head>
 
 <body>
@@ -2722,7 +2723,7 @@
             <div>
 
               <h2>
-                Admin Panel
+                Admin Dashboard
               </h2>
 
             </div>
@@ -6216,87 +6217,8 @@ function getCurrentUserOwnershipSummary() {
       !AdminMode.isActive()
     ) {
 
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">🔒</div>
-          <h3>Admin access required</h3>
-          <p>
-            Your account does not have administrator permissions.
-          </p>
-        </div>
-      `;
-
-      return;
-    }
-
-    container.innerHTML = `
-
-      <div class="admin-stat-grid">
-
-        <div class="admin-stat">
-          <strong>
-            ${allCards.length.toLocaleString()}
-          </strong>
-          <span>Catalog Cards</span>
-        </div>
-
-        <div class="admin-stat">
-          <strong>
-            ${allSets.length.toLocaleString()}
-          </strong>
-          <span>Sets</span>
-        </div>
-
-        <div class="admin-stat">
-          <strong>
-            ${allProfiles.length.toLocaleString()}
-          </strong>
-          <span>Users</span>
-        </div>
-
-        <div class="admin-stat">
-          <strong>
-            ${allOwnership.length.toLocaleString()}
-          </strong>
-          <span>Ownership Records</span>
-        </div>
-
-      </div>
-
-      <div class="admin-panel">
-
-        <span class="collector-eyebrow">CATALOG OPERATIONS</span><h3>Review center</h3>
-        <p>Manage reported bugs, pricing disputes, catalog corrections and newly submitted cards.</p>
-        <button class="btn btn-primary" type="button" onclick="openCollectorAdminQueue()">Open review queue</button>
-        <div class="game-panel"><h3>Master catalog reward sync</h3><p>Confirm existing Google Sheets bridge cards against the master catalog. Mismatches remain pending.</p><button id="collectorSyncButton" type="button" class="btn btn-primary" onclick="CollectorGame.syncMaster()">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div>
-        <h3>Database Status</h3>
-
-        <p>
-          Supabase connection is active.
-        </p>
-
-        <p>
-          Catalog:
-          ${allCards.length.toLocaleString()} cards
-        </p>
-
-        <p>
-          Sets:
-          ${allSets.length.toLocaleString()}
-        </p>
-
-        <p>
-          Users:
-          ${allProfiles.length.toLocaleString()}
-        </p>
-
-        <p>
-          Ownership:
-          ${allOwnership.length.toLocaleString()}
-        </p>
-
-      </div>
-    `;
+      if(typeof window.renderCollectorAdminWorkspace==="function")window.renderCollectorAdminWorkspace(container);
+    else container.textContent="Loading admin workspace…";
   }
 
 
@@ -12318,6 +12240,6 @@ if (
 // ============================================================
 
 </script>    
-<script src="assets/collector-support.js?v=5" defer></script>
+<script src="assets/collector-support.js?v=6" defer></script>
 </body>
 </html>
