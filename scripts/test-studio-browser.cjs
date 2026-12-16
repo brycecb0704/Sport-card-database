@@ -76,6 +76,36 @@ const stub=`window.supabase={createClient:()=>{
    assert.equal(await page.locator("#catalogResults .card-tile").count(),14);
    assert.equal(await page.locator("#catalogResults .studio-card-placeholder").count(),14);
    await page.screenshot({path:"artifacts/catalog-"+viewport.width+".png",fullPage:true});
+   // Real client compression and front-only image display; no external calls.
+   const png=await page.evaluate(async()=>{
+     const c=document.createElement("canvas");c.width=1200;c.height=1680;
+     const ctx=c.getContext("2d");const grad=ctx.createLinearGradient(0,0,1200,1680);grad.addColorStop(0,"#274acd");grad.addColorStop(1,"#eee");ctx.fillStyle=grad;ctx.fillRect(0,0,c.width,c.height);ctx.font="80px sans-serif";ctx.fillStyle="#fff";ctx.fillText("Fixture card",100,200);
+     const blob=await new Promise(r=>c.toBlob(r,"image/png"));
+     for(const [kind,maxW,maxH,cap] of [["card",600,840,40960],["player",256,256,15360]]){
+       const compressed=await SharedMedia.compress(blob,kind);const bitmap=await createImageBitmap(compressed);
+       if(compressed.type!=="image/webp"||compressed.size>cap||bitmap.width>maxW||bitmap.height>maxH)throw Error("Compact image limits exceeded");bitmap.close();
+     }
+     return c.toDataURL("image/png").split(",")[1];
+   });
+   await page.route("https://media-fixture.invalid/**",route=>route.fulfill({contentType:"image/png",body:Buffer.from(png,"base64")}));
+   await page.evaluate(()=>{
+     allCards[0].front_image_path="https://media-fixture.invalid/front.png";
+     allCards[0].back_image_path="https://media-fixture.invalid/back.png";
+     allPlayers=[{id:"portrait-fixture",name:allCards[0].name,sport_id:"baseball",headshot_path:"https://media-fixture.invalid/player.png"}];
+     CatalogExplorer.invalidate();showScreen("catalog");
+   });
+   assert.equal(await page.locator('#catalogResults img[src="https://media-fixture.invalid/front.png"]').count(),1);
+   assert.equal(await page.locator('#catalogResults img[src="https://media-fixture.invalid/back.png"]').count(),0);
+   assert.equal(await page.locator('#catalogResults img[src="https://media-fixture.invalid/front.png"]').getAttribute("loading"),"lazy");
+   await page.evaluate(()=>CatalogExplorer.openPlayerSubject(allCards[0].name,"Baseball"));
+   await page.locator(".shared-player-portrait").waitFor({state:"visible"});
+   assert.equal(await page.locator(".shared-player-portrait").getAttribute("src"),"https://media-fixture.invalid/player.png");
+   await checkOverflow("player portrait "+viewport.width);
+   await page.evaluate(()=>openCardDetail(allCards[0]));
+   assert.equal(await page.locator('#cardDetailBody img[src="https://media-fixture.invalid/front.png"]').count(),1);
+   assert.equal(await page.locator('#cardDetailBody img[src="https://media-fixture.invalid/back.png"]').count(),0);
+   await page.evaluate(()=>closeModal("cardDetailModal"));
+
    await page.evaluate(()=>showScreen("collection"));await checkOverflow("collection "+viewport.width);
    await page.locator('[data-collection-status="Collection"]').click();assert.equal(await page.locator("#collectionResults .card-tile").count(),4);
    await page.locator("#collectionListView").click();assert(await page.locator("#collectionResults").evaluate(e=>e.classList.contains("collection-list")));await checkOverflow("list "+viewport.width);
