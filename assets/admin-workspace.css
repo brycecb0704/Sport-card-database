@@ -1,0 +1,37 @@
+/* Admin-only workspace styling; no changes to collector screens. */
+.admin-workspace{display:grid;gap:20px;min-width:0}
+.admin-workspace [hidden]{display:none!important}
+.admin-welcome,.admin-workspace-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.admin-welcome h3{font-size:1.4rem;margin:6px 0}
+.admin-workspace h3{margin:0 0 6px}
+.admin-workspace p{margin:5px 0;line-height:1.5}
+.admin-workspace-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.admin-workspace-metrics>div,.admin-tool-panel{border:1px solid var(--border,#d7dfeb);border-radius:10px;padding:16px;min-width:0}
+.admin-workspace-metrics span,.admin-directory-row small{display:block;font-size:.82rem;opacity:.75}
+.admin-workspace-metrics strong{display:block;font-size:1.45rem;margin-top:6px}
+.admin-workspace-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border,#d7dfeb);padding-bottom:10px}
+.admin-workspace-tabs button{padding:10px 14px;border:1px solid var(--border,#d7dfeb);border-radius:7px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-weight:600}
+.admin-workspace-tabs button.active{background:#2945d9;border-color:#2945d9;color:white}
+.admin-workspace section[data-admin-section]{min-width:0;display:grid;gap:14px}
+.admin-queue-filters{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:12px}
+.admin-workspace label{display:grid;gap:5px;font-size:.85rem;font-weight:600;min-width:0}
+.admin-workspace .field,.admin-workspace textarea{width:100%;max-width:100%;box-sizing:border-box}
+.admin-queue-navigation{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:.85rem}
+.admin-queue-navigation>div{display:flex;gap:6px}
+#adminQueueItems{display:grid;gap:12px;min-width:0}
+.admin-workspace .collector-review-item{border:1px solid var(--border,#d7dfeb);border-radius:10px;padding:16px;overflow-wrap:anywhere}
+.admin-workspace .collector-review-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.admin-workspace .collector-review-top span{font-size:.76rem;border:1px solid var(--border,#d7dfeb);border-radius:5px;padding:3px 7px;white-space:nowrap}
+.admin-workspace .review-card-summary{display:grid;gap:4px;padding:10px;margin:10px 0;border-left:3px solid #4966dd;background:rgba(99,120,170,.08)}
+.admin-workspace .collector-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.admin-workspace .admin-review-note{margin-top:12px;font-size:.82rem}
+.admin-workspace .admin-review-note textarea{margin-top:6px}
+.admin-workspace .collector-rarity-review{display:grid;gap:10px;min-width:0}
+.admin-workspace .collector-rarity-flags{display:flex;gap:10px;flex-wrap:wrap}
+.admin-workspace .collector-rarity-flags label{display:flex;align-items:center;gap:5px}
+.admin-directory-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid var(--border,#d7dfeb);overflow-wrap:anywhere}
+.admin-directory-row>div{min-width:0}
+.admin-directory-row>div:last-child{text-align:right}
+.admin-tool-panel{margin-top:8px}
+@media(max-width:800px){.admin-workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-queue-filters{grid-template-columns:1fr 1fr}.admin-queue-filters label:last-child{grid-column:1/-1}}
+@media(max-width:420px){.admin-workspace-metrics>div{padding:10px}.admin-queue-filters{grid-template-columns:1fr}.admin-queue-filters label:last-child{grid-column:auto}.admin-workspace-tabs button{flex:1 1 40%;font-size:.8rem;padding:9px}.admin-workspace .collector-review-item{padding:12px}.admin-workspace .collector-review-actions .btn{flex:1 1 auto}}
