@@ -2072,7 +2072,7 @@
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=5"></script>
   <script src="assets/shared-media.js?v=1"></script>
-  <link rel="stylesheet" href="assets/shared-media.css?v=1">
+  <link rel="stylesheet" href="assets/shared-media.css?v=2">
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -3056,7 +3056,7 @@
                 type="file"
                 accept="image/*">
 
-              <label class="shared-scan-consent"><input type="checkbox" id="shareScanFront"> Share my front scan with the catalog if the exact card has no image. The back is used only for identification.</label>
+              <label class="shared-scan-consent"><input type="checkbox" id="shareScanFront" checked> Automatically use my front scan as the shared card image if none exists. Uncheck if you do not want to share it. The back is never stored by this feature.</label>
               <div id="addCardPhotoStatus" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
 
               <img
@@ -4085,7 +4085,7 @@
         card_id: bridgeCard.card_id || bridgeCard.id,
         id: bridgeCard.id,
         name: bridgeCard.name || "Catalog Card",
-        sport: bridgeCard.sport || "",
+        sport: resolveCardSport(bridgeCard,bridgeCard),
         team: bridgeCard.team || "",
         card_number: bridgeCard.card_number || "",
         card_series: bridgeCard.card_series || "",
@@ -4124,7 +4124,7 @@
 
 
   function getProfile(userId) {
-
+    if(String(userId)===String(currentUser?.id)&&currentProfile)return currentProfile;
     return allProfiles.find(
       profile =>
         String(profile.id) ===
@@ -4135,6 +4135,26 @@
 
   // Google Sheets uses the stable text card_id. Supabase ownership
   // and prices use the UUID from public.cards.id.
+  function collectorDisplayName(userId){
+    const profile=getProfile(userId),own=String(userId)===String(currentUser?.id||"");
+    const generic=v=>!clean(v)||/^collector(?:-[0-9a-f-]+)?$/i.test(clean(v))||/^user$/i.test(clean(v));
+    for(const value of [profile?.display_name,own?currentUser?.user_metadata?.display_name:null,profile?.username]){
+      if(!generic(value))return clean(value)+(own?" (You)":"");
+    }
+    return own?"You":"Collector (name not set)";
+  }
+  function resolveCardSport(card,bridge){
+    const db=bridge||getSupabaseCard(card?.card_id)||card||{};
+    const find=id=>id?allSports.find(s=>String(s.id)===String(id))?.name:"";
+    const direct=find(db.sport_id);
+    if(direct)return direct;
+    if(clean(card?.sport)&&! /^(unclassified|unknown)$/i.test(clean(card.sport)))return clean(card.sport);
+    const set=allSupabaseSets.find(s=>String(s.id)===String(db.card_set_id||""));
+    const player=allPlayers.find(p=>String(p.id)===String(db.player_id||""));
+    const team=allTeams.find(t=>String(t.id)===String(db.team_id||""));
+    const candidates=[find(set?.sport_id),find(player?.sport_id),find(team?.sport_id)].filter(Boolean);
+    return new Set(candidates).size===1?candidates[0]:"";
+  }
   function getSupabaseCard(cardId) {
     if (!cardId) return null;
 
@@ -4330,7 +4350,7 @@
 
   function buildCardDetailFields(card) {
     const fields = [];
-    fields.push({ label: "Sport", value: card.sport });
+    fields.push({ label: "Sport", value: resolveCardSport(card)||"Not classified" });
     if (isWeightDivisionSport(card.sport)) {
       if (card.weight_division) fields.push({ label: "Weight Division", value: card.weight_division });
     } else if (card.team) {
@@ -4340,14 +4360,14 @@
     fields.push({ label: "Brand", value: card.card_brand });
     fields.push({ label: "Card Number", value: card.card_number });
     fields.push({ label: "Set", value: getSetName(card) });
-    if (card.card_series && card.card_series!==getSetName(card)) fields.push({ label: "Series", value: card.card_series });
+    if (card.card_series && clean(getSetName(card)).toLowerCase().replace(/^\d{4}\s+/,"")!==clean(card.card_series).toLowerCase().replace(/^\d{4}\s+/,"")) fields.push({ label: "Series", value: card.card_series });
     if (card.parallel) fields.push({ label: "Parallel", value: card.parallel });
     if (card.print_run) fields.push({ label: "Print Run", value: "/" + card.print_run });
     if (card.variant_type || card.variant) fields.push({ label: "Variant", value: card.variant_type || card.variant });
     if (!isWeightDivisionSport(card.sport) && card.position) fields.push({ label: "Position", value: card.position });
     if (card.barcode) fields.push({ label: "Barcode", value: card.barcode });
     return fields.filter(field => clean(field.value)).map(field =>
-      `<div><label>${escapeHtml(field.label)}</label><strong>${escapeHtml(field.value)}</strong></div>`
+      `<div class="${["Set","Series","Variant","Barcode"].includes(field.label)?"detail-field-wide":""}"><label>${escapeHtml(field.label)}</label><strong>${escapeHtml(field.value)}</strong></div>`
     ).join("");
   }
 
@@ -4870,7 +4890,7 @@
           name: card.name || player?.name || "Unknown Card",
           player_name: player?.name || card.name || "",
           card_number: card.card_number || "",
-          sport: sportsById.get(String(card.sport_id || ""))?.name || "",
+          sport: sportsById.get(String(card.sport_id || ""))?.name || resolveCardSport(card,card),
           team: team?.name || "",
           position: card.position || player?.position || "",
           weight_division: card.weight_division || player?.weight_division || "",
@@ -5740,7 +5760,7 @@ function getCurrentUserOwnershipSummary() {
       recent.querySelectorAll("[data-studio-recent]").forEach(button=>button.onclick=()=>openCardDetail(rows[Number(button.dataset.studioRecent)].c));
     }
     const allocation=document.getElementById("studioSportAllocation");if(allocation){
-      const counts=new Map();for(const {c} of entries){const sport=clean(c.sport)||"Unclassified";counts.set(sport,(counts.get(sport)||0)+1);}
+      const counts=new Map();for(const {c} of entries){const sport=resolveCardSport(c)||"Unclassified";counts.set(sport,(counts.get(sport)||0)+1);}
       allocation.innerHTML=counts.size?[...counts].sort((a,b)=>b[1]-a[1]).map(([sport,count])=>{const percent=Math.round(count/Math.max(1,entries.length)*100);return '<div class="studio-allocation-row"><div class="studio-allocation-label"><span>'+escapeHtml(sport)+'</span><strong>'+count.toLocaleString()+' · '+percent+'%</strong></div><div class="studio-allocation-track"><span style="width:'+percent+'%"></span></div></div>';}).join(""):'<div class="studio-empty">Your sport breakdown will appear as you add cards.</div>';
     }
   }
@@ -6620,9 +6640,9 @@ function getCurrentUserOwnershipSummary() {
           </div>
 
 
-          <div class="detail-fields">
+          <div class="detail-section detail-identity"><h3>Card information</h3><div class="detail-fields">
             ${buildCardDetailFields(card)}
-          </div>
+          </div></div>
 
           <div class="detail-section">
 
@@ -6683,7 +6703,7 @@ function getCurrentUserOwnershipSummary() {
 
           <div class="detail-section">
 
-            <h3>Community Ownership</h3>
+            <h3>Community Ownership</h3><p class="community-ownership-count">${owners.length} collector${owners.length===1?"":"s"} · ${owners.reduce((sum,o)=>sum+numberValue(o.quantity),0)} copies</p>
             ${resolvedOwnershipCardId ? `<button type="button" class="btn game-link" id="cardCollectorsRankButton">View card collectors ranking →</button>` : ""}
 
             ${
@@ -6704,16 +6724,13 @@ function getCurrentUserOwnershipSummary() {
                               owner.user_id
                             );
 
-                          const name =
-                            profile?.display_name ||
-                            profile?.username ||
-                            "User";
+                          const name = collectorDisplayName(owner.user_id);
 
                           return `
                             <div class="owner-row">
 
                               <div class="owner-avatar">
-                                ${initials(name)}
+                                ${escapeHtml(initials(name.replace(/ \(You\)$/,"")))}
                               </div>
 
                               <div class="owner-name">
@@ -7966,7 +7983,7 @@ function closeOwnershipModal() {
 // ============================================================
 
 function resetAddCardForm() {
-  const shareScan=document.getElementById("shareScanFront");if(shareScan)shareScan.checked=false;
+  const shareScan=document.getElementById("shareScanFront");if(shareScan)shareScan.checked=true;
   catalogRepair = null;
   clearAIIdentificationReview();
   const manualSearch = document.getElementById("addCardManualSearch");
