@@ -2070,7 +2070,9 @@
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
   <script src="assets/collector-game.js?v=6"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
-  <script src="assets/catalog-explorer.js?v=4"></script>
+  <script src="assets/catalog-explorer.js?v=5"></script>
+  <script src="assets/shared-media.js?v=1"></script>
+  <link rel="stylesheet" href="assets/shared-media.css?v=1">
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -2871,8 +2873,8 @@
             <button type="button" class="btn" onclick="setOwnershipAction('Traded')">Traded</button>
             <button type="button" class="btn" onclick="setOwnershipAction('Graded')">Graded</button>
           </div>
-          <div class="ownership-section-title" style="grid-column:1/-1;margin:0 0 10px;padding-bottom:9px;border-bottom:1px solid var(--border);font-weight:800;">Photos of Your Copy</div>
-          <div class="form-grid ownership-photo-grid" style="margin-bottom:18px;">
+          <p class="muted" style="grid-column:1/-1">Card images are shared through the catalog. No separate front or back photo is needed for each copy.</p>
+          <div class="form-grid ownership-photo-grid hidden" style="display:none;" aria-hidden="true">
             <div class="form-group">
               <label class="form-label" for="ownershipFrontPhoto">Front photo (private to your ownership record)</label>
               <input id="ownershipFrontPhoto" class="field" type="file" accept="image/*" onchange="previewOwnershipPhoto(event,'front')">
@@ -3054,6 +3056,7 @@
                 type="file"
                 accept="image/*">
 
+              <label class="shared-scan-consent"><input type="checkbox" id="shareScanFront"> Share my front scan with the catalog if the exact card has no image. The back is used only for identification.</label>
               <div id="addCardPhotoStatus" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
 
               <img
@@ -3273,6 +3276,7 @@
     </div>
   </div>
 
+<dialog id="sharedMediaDialog" class="shared-media-dialog" onclose="this.querySelector('form').reset()"><h3>Shared image</h3><form><p>Use an image you have permission to share. The image must show the exact card or player.</p><label>Upload a photo<input class="field" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Or authorized image URL<input class="field" type="url" placeholder="https://…"></label><p role="status" aria-live="polite"></p><div class="button-row"><button class="btn" type="button" onclick="SharedMedia.close()">Cancel</button><button class="btn btn-primary" type="submit">Save shared image</button></div></form></dialog>
 <div id="toastContainer"></div>
 
 
@@ -3563,6 +3567,7 @@
   }
 
   function closeAllModals() {
+    if(typeof SharedMedia!=="undefined")SharedMedia.close();
     document
       .querySelectorAll(".modal-backdrop")
       .forEach(modal => {
@@ -4371,48 +4376,7 @@
 
 
   function getCardImage(card, side = "front") {
-
-    if (!card) {
-      return "";
-    }
-
-    const path =
-      side === "back"
-        ? card.back_image_path
-        : card.front_image_path;
-
-    if (!path) {
-      return "";
-    }
-
-    if (
-      String(path).startsWith("http://") ||
-      String(path).startsWith("https://") ||
-      String(path).startsWith("data:")
-    ) {
-      return path;
-    }
-
-    try {
-
-      const {
-        data
-      } =
-        catalogSupabase.storage
-          .from("catalog-images")
-          .getPublicUrl(path);
-
-      return data?.publicUrl || "";
-
-    } catch (error) {
-
-      console.warn(
-        "Unable to create image URL",
-        error
-      );
-
-      return "";
-    }
+    return card&&side==="front"?SharedMedia.front(card):"";
   }
 
 
@@ -4748,6 +4712,7 @@
         notes: googleSheetValue(row, "notes"),
         source: googleSheetValue(row, "source"),
         source_url: googleSheetValue(row, "source_url"),
+        front_image_path: googleSheetValue(row,"front_image_url")||googleSheetValue(row,"front_image_path")||"",
         verified: sheetBoolean(googleSheetValue(row, "verified"))
       };
 
@@ -5650,10 +5615,7 @@ function getCurrentUserOwnershipSummary() {
     const price =
       getPrice(card.card_id);
 
-    const image =
-      options.selectable
-        ? (getOwnedPhoto(ownership, "front") || getCardImage(card, "front"))
-        : getCardImage(card, "front");
+    const image = getCardImage(card,"front")||(options.selectable?getOwnedPhoto(ownership,"front"):"");
 
     const value =
       getDisplayValue(card);
@@ -5700,8 +5662,9 @@ function getCurrentUserOwnershipSummary() {
                 <img
                   src="${escapeHtml(image)}"
                   alt="${escapeHtml(card.name || "Card")}"
-                  loading="lazy"
+                  loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false;"
                 >
+                <div class="shared-media-fallback" hidden>${studioCardPlaceholder(card)}</div>
               `
               : `
                 ${studioCardPlaceholder(card)}
@@ -5773,7 +5736,7 @@ function getCurrentUserOwnershipSummary() {
     const recent=document.getElementById("studioRecentCards");
     if(recent){
       const rows=entries.slice().sort((a,b)=>Date.parse(b.o.created_at||0)-Date.parse(a.o.created_at||0)).slice(0,5);
-      recent.innerHTML=rows.length?rows.map(({o,c},i)=>{const photo=getOwnedPhoto(o,"front")||getCardImage(c,"front"),v=getDisplayValue(c);return '<button class="studio-recent-row" data-studio-recent="'+i+'" type="button"><span class="studio-thumb">'+(photo?'<img src="'+escapeHtml(photo)+'" loading="lazy" alt="" onerror="this.remove()">':escapeHtml(c.card_number?"#"+c.card_number:"SC"))+'</span><span class="studio-recent-name"><strong>'+escapeHtml(c.name)+'</strong><small>'+escapeHtml([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · "))+'</small></span><span class="studio-recent-price"><strong>'+escapeHtml(v>0?money(v):"Unpriced")+'</strong><small>'+numberValue(o.quantity)+' owned</small></span></button>';}).join(""):'<div class="studio-empty"><strong>Start building your collection</strong>Scan a card or choose an existing card from the catalog.<br><button type="button" class="btn btn-primary" onclick="openAddCardModal()">Add your first card</button></div>';
+      recent.innerHTML=rows.length?rows.map(({o,c},i)=>{const photo=getCardImage(c,"front")||getOwnedPhoto(o,"front"),v=getDisplayValue(c);return '<button class="studio-recent-row" data-studio-recent="'+i+'" type="button"><span class="studio-thumb">'+(photo?'<img src="'+escapeHtml(photo)+'" loading="lazy" alt="" onerror="this.remove()">':escapeHtml(c.card_number?"#"+c.card_number:"SC"))+'</span><span class="studio-recent-name"><strong>'+escapeHtml(c.name)+'</strong><small>'+escapeHtml([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · "))+'</small></span><span class="studio-recent-price"><strong>'+escapeHtml(v>0?money(v):"Unpriced")+'</strong><small>'+numberValue(o.quantity)+' owned</small></span></button>';}).join(""):'<div class="studio-empty"><strong>Start building your collection</strong>Scan a card or choose an existing card from the catalog.<br><button type="button" class="btn btn-primary" onclick="openAddCardModal()">Add your first card</button></div>';
       recent.querySelectorAll("[data-studio-recent]").forEach(button=>button.onclick=()=>openCardDetail(rows[Number(button.dataset.studioRecent)].c));
     }
     const allocation=document.getElementById("studioSportAllocation");if(allocation){
@@ -6463,13 +6426,7 @@ function getCurrentUserOwnershipSummary() {
 
     const owners = (liveOwners!==null ? liveOwners : getOwnershipsForCard(card.card_id)).filter(owner=>numberValue(owner.quantity)>0 && ["Collection","For Sale"].includes(owner.possession));
 
-    const frontImage =
-      getOwnedPhoto(selectedOwnership, "front") ||
-      getCardImage(card, "front");
-
-    const backImage =
-      getOwnedPhoto(selectedOwnership, "back") ||
-      getCardImage(card, "back");
+    const frontImage = getCardImage(card,"front")||getOwnedPhoto(selectedOwnership,"front");
 
     const body =
       document.getElementById(
@@ -6493,8 +6450,8 @@ function getCurrentUserOwnershipSummary() {
                 ? `
                   <img
                     src="${escapeHtml(frontImage)}"
-                    alt="${escapeHtml(card.name || "Card")}"
-                  >
+                    alt="${escapeHtml(card.name || "Card")}" decoding="async" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false;"
+                  ><div class="shared-media-fallback" hidden>${studioCardPlaceholder(card)}</div>
                 `
                 : `
                   ${studioCardPlaceholder(card)}
@@ -6503,20 +6460,7 @@ function getCurrentUserOwnershipSummary() {
 
           </div>
 
-          ${
-            backImage
-              ? `
-                <div class="detail-image-box">
-
-                  <img
-                    src="${escapeHtml(backImage)}"
-                    alt="Back of card"
-                  >
-
-                </div>
-              `
-              : ""
-          }
+          ${AdminMode.isActive()?'<button type="button" class="btn" id="sharedCardFrontEdit">Set shared front image</button>':""}
 
         </div>
 
@@ -6869,6 +6813,7 @@ function getCurrentUserOwnershipSummary() {
 
       </div>
     `;
+    const mediaEdit=body.querySelector("#sharedCardFrontEdit");if(mediaEdit)mediaEdit.onclick=()=>SharedMedia.edit("card",card);
 
     const playerLink=document.getElementById("browseCardPlayer"),setLink=document.getElementById("browseCardSet");
     if(playerLink)playerLink.onclick=()=>CatalogExplorer.openCardPlayer(card);
@@ -8021,6 +7966,7 @@ function closeOwnershipModal() {
 // ============================================================
 
 function resetAddCardForm() {
+  const shareScan=document.getElementById("shareScanFront");if(shareScan)shareScan.checked=false;
   catalogRepair = null;
   clearAIIdentificationReview();
   const manualSearch = document.getElementById("addCardManualSearch");
@@ -9702,22 +9648,11 @@ async function saveIdentifiedOwnership(card,userId){
   return result.data;
 }
 function selectedScanPhotos(){
-  return {front:document.getElementById("addCardPhoto")?.files?.[0]||null,back:document.getElementById("addCardBackPhoto")?.files?.[0]||null};
+  return {front:document.getElementById("addCardPhoto")?.files?.[0]||null,share:document.getElementById("shareScanFront")?.checked===true};
 }
 async function saveScanPhotos(owned,cardId,userId,photos){
-  // Preserve any already stored photo; ownership remains saved if upload fails.
-  if(!photos||(!photos.front&&!photos.back)||String(currentUser?.id)!==String(userId))return;
-  try{
-    const changes={};
-    for(const side of ["front","back"]){
-      if(!photos[side]||owned[side+"_photo_path"]||String(currentUser?.id)!==String(userId))continue;
-      changes[side+"_photo_path"]=await uploadCardImage(photos[side],"card-photos",side);
-    }
-    if(!Object.keys(changes).length||String(currentUser?.id)!==String(userId))return;
-    const r=await supabaseClient.from("card_ownership").update(changes).eq("user_id",userId).eq("card_id",owned.card_id).select("*").maybeSingle();
-    if(r.error)throw r.error;
-    if(r.data&&String(currentUser?.id)===String(userId)){cacheSavedOwnership(r.data,cardId);updateUserInterface();renderAllScreens();}
-  }catch(error){console.warn("Scan photo save failed",error);showToast("Card saved. Photo upload did not finish; you can add photos in Edit my card.","info");}
+  // Optional shared front only; never blocks collection saving or pricing.
+  if(typeof SharedMedia!=="undefined")await SharedMedia.contribute(owned,cardId,userId,photos);
 }
 function beginCatalogRepair(cardId){
   const card=getCard(cardId),userId=String(currentUser?.id||""),owned=getOwnership(cardId,userId);
