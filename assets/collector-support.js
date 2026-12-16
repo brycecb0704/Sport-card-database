@@ -110,36 +110,118 @@
     const {error}=await supabaseClient.rpc("admin_review_card_rarity",payload);if(error)throw error;
     await resolveReview(requestId);
   }
+  const categories=[["","All requests"],["new_card_review","New cards"],["card_correction","Card corrections"],["price_review","Pricing"],["missing_set_review","Missing sets"],["bug","Bugs"],["feature_request","Features"],["other","Other"]];
+  let queueFilter={status:"active",category:"",page:0,search:""},queueSeq=0,workspaceUser="",workspaceTab="queue";
+  const pageSize=25;
+  function workspace(){return byId("adminWorkspace");}
+  function mountAdminWorkspace(container){
+    if(!admin())return;
+    const user=String(currentUser.id);
+    if(workspaceUser!==user){workspaceUser=user;workspaceTab="queue";queueFilter={status:"active",category:"",page:0,search:""};queueSeq++;}
+    if(container.querySelector("#adminWorkspace")){updateWorkspaceStats();return;}
+    container.innerHTML=`<div id="adminWorkspace" class="admin-workspace">
+      <div class="admin-welcome"><div><span class="collector-eyebrow">ADMINISTRATION</span><h3>Manage your card database</h3><p>Review submissions, correct catalog details, and monitor collectors without delaying card adds.</p></div><button class="btn" type="button" id="adminRefreshWorkspace">Refresh</button></div>
+      <div class="admin-workspace-metrics" id="adminWorkspaceMetrics"></div>
+      <div class="admin-workspace-tabs" role="group" aria-label="Admin sections">
+      ${[["queue","Review queue"],["catalog","Catalog tools"],["users","Collectors"],["system","System status"]].map(([id,label])=>'<button type="button" data-admin-tab="'+id+'">'+label+'</button>').join("")}</div>
+      <section data-admin-section="queue"><div class="admin-workspace-heading"><div><h3>Review queue</h3><p>New cards are available immediately. Confirm details or correct issues here.</p></div><button type="button" class="btn" id="adminReloadQueue">Reload requests</button></div>
+      <div class="admin-queue-filters"><label>Category<select class="field" id="adminQueueCategory">${categories.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join("")}</select></label><label>Status<select class="field" id="adminQueueStatus"><option value="active">Open &amp; in review</option><option value="open">Open</option><option value="in_review">In review</option><option value="resolved">Resolved</option><option value="rejected">Rejected</option><option value="all">All statuses</option></select></label><label>Find on this page<input class="field" type="search" id="adminQueueSearch" placeholder="Player, request, collector…"></label></div>
+      <div class="admin-queue-navigation"><span id="adminQueueCount" aria-live="polite"></span><div><button class="btn" type="button" id="adminQueuePrev">Previous</button><button class="btn" type="button" id="adminQueueNext">Next</button></div></div><div id="adminQueueItems" aria-live="polite"></div></section>
+      <section data-admin-section="catalog" hidden><div class="admin-workspace-heading"><div><h3>Catalog tools</h3><p>Find an existing database card, open its profile, or check master catalog eligibility.</p></div><button class="btn" type="button" id="adminOpenCatalog">Open catalog</button></div><label>Search linked catalog cards<input class="field" type="search" id="adminCatalogSearch" placeholder="Player, year, set, card number…"></label><div id="adminCatalogResults"></div>
+      <div class="admin-tool-panel"><h3>Master catalog reward sync</h3><p>Compare existing Google Sheets bridge records with the master catalog. This does not change ownership.</p><button id="collectorSyncButton" type="button" class="btn btn-primary">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div></section>
+      <section data-admin-section="users" hidden><div class="admin-workspace-heading"><div><h3>Collectors</h3><p>Current accounts and active inventory totals from the loaded database. Private purchase details are not shown.</p></div></div><div id="adminCollectorRows"></div></section>
+      <section data-admin-section="system" hidden><div class="admin-workspace-heading"><div><h3>System status</h3><p>Last loaded catalog and database information. This is not a live provider health check.</p></div><button type="button" class="btn" id="adminReloadData">Reload database</button></div><div id="adminSystemStatus"></div></section>
+      </div>`;
+    byId("adminQueueCategory").value=queueFilter.category;byId("adminQueueStatus").value=queueFilter.status;byId("adminQueueSearch").value=queueFilter.search;
+    byId("adminQueueCategory").onchange=e=>{queueFilter.category=e.target.value;queueFilter.page=0;void loadQueue();};
+    byId("adminQueueStatus").onchange=e=>{queueFilter.status=e.target.value;queueFilter.page=0;void loadQueue();};
+    byId("adminQueueSearch").oninput=e=>{queueFilter.search=e.target.value.trim().toLowerCase();filterQueueRows();};
+    byId("adminQueuePrev").onclick=()=>{queueFilter.page=Math.max(0,queueFilter.page-1);void loadQueue();};
+    byId("adminQueueNext").onclick=()=>{queueFilter.page++;void loadQueue();};
+    byId("adminReloadQueue").onclick=()=>loadQueue();
+    byId("adminRefreshWorkspace").onclick=()=>{updateWorkspaceStats();if(workspaceTab==="queue")void loadQueue();};
+    byId("adminOpenCatalog").onclick=()=>showScreen("catalog");
+    byId("collectorSyncButton").onclick=()=>CollectorGame.syncMaster();
+    byId("adminCatalogSearch").oninput=renderCatalogTools;
+    byId("adminReloadData").onclick=async()=>{if(!admin())return;const button=byId("adminReloadData");button.disabled=true;try{await loadDatabase();if(admin())updateWorkspaceStats();}finally{button.disabled=false;}};
+    container.querySelectorAll("[data-admin-tab]").forEach(button=>button.onclick=()=>selectWorkspaceTab(button.dataset.adminTab));
+    updateWorkspaceStats();selectWorkspaceTab(workspaceTab);
+  }
+  function selectWorkspaceTab(tab){
+    if(!admin()||!workspace())return;workspaceTab=tab;
+    workspace().querySelectorAll("[data-admin-tab]").forEach(b=>{const selected=b.dataset.adminTab===tab;b.classList.toggle("active",selected);b.setAttribute("aria-pressed",String(selected));});
+    workspace().querySelectorAll("[data-admin-section]").forEach(e=>e.hidden=e.dataset.adminSection!==tab);
+    if(tab==="queue")void loadQueue();
+    if(tab==="catalog")renderCatalogTools();
+    if(tab==="users"||tab==="system")updateWorkspaceStats();
+  }
+  function updateWorkspaceStats(){
+    if(!admin()||!workspace())return;
+    const counts=new Map();
+    for(const o of allOwnership){if(Number(o.quantity)<=0||!["Collection","For Sale"].includes(o.possession))continue;const c=counts.get(String(o.user_id))||{ids:new Set(),copies:0};c.ids.add(String(o.card_id));c.copies+=Number(o.quantity);counts.set(String(o.user_id),c);}
+    const total=[...counts.values()].reduce((n,c)=>n+c.copies,0);
+    byId("adminWorkspaceMetrics").innerHTML=[[allCards.length,"Catalog cards"],[allSets.length,"Card sets"],[allProfiles.length,"Collectors"],[total,"Owned copies"]].map(([n,label])=>'<div><span>'+safe(label)+'</span><strong>'+Number(n).toLocaleString()+'</strong></div>').join("");
+    byId("adminCollectorRows").innerHTML=allProfiles.map(p=>{const c=counts.get(String(p.id));return '<div class="admin-directory-row"><div><strong>'+safe(p.display_name||p.username||"Collector")+'</strong><small>'+safe(p.username||"")+' · '+safe(p.role==="admin"?"Administrator":"Collector")+'</small></div><div><strong>'+Number(c?.copies||0).toLocaleString()+' copies</strong><small>'+Number(c?.ids.size||0).toLocaleString()+' unique cards</small></div></div>';}).join("")||"<p>No profiles loaded.</p>";
+    const warnings=Array.isArray(databaseLoadErrors)?databaseLoadErrors:[];
+    byId("adminSystemStatus").innerHTML='<div class="admin-tool-panel"><h3>Database load</h3><p>'+safe(warnings.length?"Some data sources reported errors.":"No errors reported during the last database load.")+'</p>'+warnings.map(e=>'<p><strong>'+safe(e.table)+'</strong> · '+safe(e.message)+'</p>').join("")+'</div><div class="admin-tool-panel"><h3>Shared catalog</h3><p>'+Number(allSupabaseCards.length).toLocaleString()+' linked Supabase card records. Pricing and identification settings remain unchanged.</p></div>';
+  }
+  function renderCatalogTools(){
+    const target=byId("adminCatalogResults");if(!target||!admin())return;
+    const q=String(byId("adminCatalogSearch")?.value||"").trim().toLowerCase();
+    if(!q){target.innerHTML="<p class='muted'>Enter a player, year, set, or card number to find linked cards.</p>";return;}
+    const terms=q.split(/\s+/), matches=allSupabaseCards.filter(c=>terms.every(t=>[c.name,c.year_made,c.card_brand,c.card_series,c.card_number,c.parallel].join(" ").toLowerCase().includes(t))).slice(0,30);
+    target.innerHTML=matches.map((c,i)=>'<div class="admin-directory-row"><div><strong>'+safe(c.name)+'</strong><small>'+safe([c.year_made,c.card_brand,c.card_series,c.card_number?"#"+c.card_number:"Number missing",c.parallel].filter(Boolean).join(" · "))+'</small></div><button type="button" class="btn" data-admin-catalog-index="'+i+'">Open card</button></div>').join("")||"<p>No matching linked cards.</p>";
+    target.querySelectorAll("[data-admin-catalog-index]").forEach(b=>b.onclick=()=>{if(admin()){const c=matches[Number(b.dataset.adminCatalogIndex)];const card=getCard(c?.card_id);if(card)openCardDetail(card);else notify("Card is not loaded. Reload database.","error");}});
+  }
+  function filterQueueRows(){
+    const target=byId("adminQueueItems");if(!target)return;
+    let visible=0;target.querySelectorAll(".collector-review-item").forEach(row=>{row.hidden=!!queueFilter.search&&!row.textContent.toLowerCase().includes(queueFilter.search);if(!row.hidden)visible++;});
+    const message=byId("adminSearchEmpty");if(message)message.hidden=!queueFilter.search||visible>0;
+  }
   async function loadQueue() {
     if(!admin())return;
-    const target=byId("collectorAdminItems");
+    const target=byId("adminQueueItems")||byId("collectorAdminItems");
     if(!target)return;
+    const dashboard=target.id==="adminQueueItems",seq=++queueSeq,user=String(currentUser.id);
     target.textContent="Loading requests…";
-    const {data,error}=await supabaseClient.from("support_requests")
-      .select("id,user_id,card_id,card_set_id,category,subject,details,status,admin_note,created_at,cards(id,name,year_made,card_number,card_brand,card_series,parallel,verified,card_set_id,print_run,numbered)")
-      .in("status",["open","in_review"])
-      .order("created_at",{ascending:false}).limit(100);
-    if(error){target.textContent="Admin queue unavailable. Check the database migration and permissions.";return;}
-    if(!admin())return;
+    let request=supabaseClient.from("support_requests")
+      .select("id,user_id,card_id,card_set_id,category,subject,details,status,admin_note,created_at,cards(id,name,year_made,card_number,card_brand,card_series,parallel,verified,card_set_id,print_run,numbered)",{count:"exact"});
+    const status=dashboard?queueFilter.status:"active";
+    if(status==="active")request=request.in("status",["open","in_review"]);else if(status!=="all")request=request.eq("status",status);
+    if(dashboard&&queueFilter.category)request=request.eq("category",queueFilter.category);
+    const offset=dashboard?queueFilter.page*pageSize:0;
+    const {data,error,count}=await request.order("created_at",{ascending:false}).order("id").range(offset,offset+pageSize-1);
+    if(seq!==queueSeq||!admin()||String(currentUser.id)!==user||!target.isConnected)return;
+    if(error){target.textContent="Admin queue unavailable: "+String(error.message||error);return;}
+    if(dashboard){
+      if(count>0&&offset>=count){queueFilter.page=Math.max(0,Math.ceil(count/pageSize)-1);return loadQueue();}
+      byId("adminQueueCount").textContent=count===null?"Page "+(queueFilter.page+1):count===0?"0 requests":(offset+1)+"–"+Math.min(offset+(data||[]).length,count)+" of "+count+" requests";
+      byId("adminQueuePrev").disabled=queueFilter.page===0;byId("adminQueueNext").disabled=count===null?(data||[]).length<pageSize:offset+pageSize>=count;
+    }
     target.innerHTML=(data||[]).map(item=>`<article class="collector-review-item">
       <div class="collector-review-top"><strong>${safe(item.subject)}</strong><span>${safe(item.status)}</span></div>
-      <small>${safe(({new_card_review:"New card",card_correction:"User correction",missing_set_review:"Missing set",price_review:"Price review"})[item.category]||item.category)} · ${safe(new Date(item.created_at).toLocaleString())}</small>
+      <small>${safe(({new_card_review:"New card",card_correction:"User correction",missing_set_review:"Missing set",price_review:"Price review"})[item.category]||item.category)} · ${safe(new Date(item.created_at).toLocaleString())} · ${safe(getProfile(item.user_id)?.display_name||getProfile(item.user_id)?.username||"Collector")}</small>
       ${item.cards?`<div class="review-card-summary"><strong>${safe(item.cards.name)}</strong><span>${safe([item.cards.year_made,item.cards.card_brand,item.cards.card_series,item.cards.card_number?"#"+item.cards.card_number:"Number missing",item.cards.parallel||"Base",item.cards.print_run?"/"+item.cards.print_run:""].filter(Boolean).join(" · "))}</span></div>`:""}
       <p>${safe(item.details)}</p>
       ${item.card_set_id&&item.category==="missing_set_review"?`<small>Set UUID: ${safe(item.card_set_id)}</small>`:""}
       ${item.card_id?`<small>Card UUID: ${safe(item.card_id)}</small>`:""}
-      ${!["new_card_review","card_correction","price_review"].includes(item.category)?`<label>Optional internal note<textarea data-note="${safe(item.id)}" rows="2">${safe(item.admin_note)}</textarea></label>`:""}
+      <details class="admin-review-note"><summary>Internal admin note</summary><label><textarea data-note="${safe(item.id)}" rows="2" aria-label="Internal admin note">${safe(item.admin_note)}</textarea></label></details>
       <div class="collector-review-actions">
       ${item.card_id&&["new_card_review","card_correction"].includes(item.category)?`<button type="button" class="btn btn-primary" data-approve-card="${safe(item.card_id)}" data-review-id="${safe(item.id)}">✓ ${item.category==="new_card_review"?"Confirm as correct":"Confirm as correct"}</button>`:`<button class="btn" data-status="resolved" data-request="${safe(item.id)}">✓ Resolve</button>`}
-      <button class="btn" data-status="rejected" data-request="${safe(item.id)}">Reject</button>
+      ${item.status==="open"?`<button class="btn" data-status="in_review" data-request="${safe(item.id)}">Mark in review</button>`:""}
+      ${["resolved","rejected"].includes(item.status)?`<button class="btn" data-status="open" data-request="${safe(item.id)}">Reopen</button>`:`<button class="btn" data-status="rejected" data-request="${safe(item.id)}">Reject request</button>`}
       ${item.card_set_id&&item.category==="missing_set_review"&&["open","in_review"].includes(item.status)?`<button type="button" class="btn btn-primary" data-import-set="${safe(item.card_set_id)}">Import full checklist</button>`:""}
       ${item.card_id?`<button class="btn" data-verify="${safe(item.card_id)}" data-review-id="${safe(item.id)}">Review &amp; correct</button><button class="btn" data-reprice="${safe(item.card_id)}">Refresh price</button>`:""}
       </div></article>`).join("") || "<p>No requests yet.</p>";
+    if(dashboard){target.insertAdjacentHTML("beforeend",'<p id="adminSearchEmpty" hidden>No requests on this page match your search.</p>');filterQueueRows();}
     target.querySelectorAll("[data-request]").forEach(button=>button.addEventListener("click",async()=>{
+      if(!admin())return;
+      if(button.dataset.status==="rejected"&&!confirm("Reject this request? This does not delete the card or ownership."))return;
+      button.disabled=true;
       const id=button.dataset.request;
       const note=Array.from(target.querySelectorAll("[data-note]")).find(el=>el.dataset.note===id)?.value;
       const {error}=await supabaseClient.from("support_requests").update({status:button.dataset.status,...(note===undefined?{}:{admin_note:note}),reviewed_by:currentUser.id,updated_at:new Date().toISOString()}).eq("id",id);
-      if(error)return notify(error.message,"error");
+      if(error){button.disabled=false;return notify(error.message,"error");}
       notify("Request updated.","success");void loadQueue();
     }));
     target.querySelectorAll("[data-approve-card]").forEach(button=>button.addEventListener("click",async()=>{
@@ -234,8 +316,10 @@
       notify("Shared card updated.","success");
     }));
   }
+  window.renderCollectorAdminWorkspace=mountAdminWorkspace;
+  window.resetCollectorAdminWorkspace=()=>{queueSeq++;workspaceUser="";workspaceTab="queue";byId("adminResults")?.replaceChildren();};
   window.openCollectorRequest=openRequest;
-  window.openCollectorAdminQueue=()=>{mount();if(!admin())return notify("Enable Admin Mode first.","error");byId("collectorHelpTitle").textContent="Admin review center";byId("collectorHelpForm").hidden=true;byId("collectorHelpModal").querySelector(".collector-support-intro").hidden=true;byId("collectorAdminQueue").hidden=false;byId("collectorHelpModal").classList.remove("hidden");byId("collectorHelpModal").classList.add("modal-open");void loadQueue();};
+  window.openCollectorAdminQueue=()=>{mount();if(!admin())return notify("Enable Admin Mode first.","error");if(typeof showScreen==="function"){showScreen("admin");selectWorkspaceTab("queue");return;}byId("collectorHelpTitle").textContent="Admin review center";byId("collectorHelpForm").hidden=true;byId("collectorHelpModal").querySelector(".collector-support-intro").hidden=true;byId("collectorAdminQueue").hidden=false;byId("collectorHelpModal").classList.remove("hidden");byId("collectorHelpModal").classList.add("modal-open");void loadQueue();};
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);
   else mount();
 })();
