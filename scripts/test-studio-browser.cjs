@@ -27,7 +27,24 @@ const stub=`window.supabase={createClient:()=>{
    await page.route("**/*",route=>{const u=route.request().url();if(u.startsWith(url))return route.continue();if(u.includes("supabase-js"))return route.fulfill({contentType:"application/javascript",body:stub});if(u.includes("JsBarcode"))return route.fulfill({contentType:"application/javascript",body:"window.JsBarcode=()=>{};"});return route.abort();});
    await page.goto(url);await page.waitForFunction(()=>typeof showApplication==="function"&&typeof CollectorGame!=="undefined");
    await page.waitForTimeout(100);
+   // Exercise recovery UI with a fake auth service. No email or actual password change.
+   await page.evaluate(()=>{supabaseClient.auth.resetPasswordForEmail=async(email,options)=>{window.testReset={email,redirect:options.redirectTo};return {error:null};};});
+   await page.locator("#forgotPasswordButton").click();
+   await page.locator("#resetEmail").fill("collector@example.invalid");
+   await page.locator('#forgotPasswordForm button[type="submit"]').click();
+   await page.waitForFunction(()=>window.testReset?.email==="collector@example.invalid");
+   assert((await page.evaluate(()=>window.testReset.redirect)).endsWith("?password-reset=1"));
+   await page.locator("#forgotPasswordForm button").filter({hasText:"Back to login"}).click();
+   assert(await page.locator("#loginForm").isVisible());
+   await page.evaluate(()=>{passwordRecovery=true;passwordRecoveryUser="recovery-fixture";displayPasswordRecovery();supabaseClient.auth.getSession=async()=>({data:{session:{user:{id:"recovery-fixture"}}}});supabaseClient.auth.updateUser=async({password})=>{window.testChanged=password;return {error:null};};supabaseClient.auth.signOut=async()=>({error:null});});
+   await page.locator("#recoveryPassword").fill("fixture-only-123");
+   await page.locator("#recoveryConfirm").fill("fixture-only-123");
+   await page.locator('#recoveryPasswordForm button[type="submit"]').click();
+   await page.waitForFunction(()=>window.testChanged==="fixture-only-123"&&!passwordRecovery);
+   assert(await page.locator("#loginForm").isVisible());
    await page.evaluate(()=>{
+    supabaseClient.auth.getSession=async()=>({data:{session:null}});
+
     currentUser={id:"collector-fixture",email:"test@example.invalid"};
     currentProfile={id:currentUser.id,username:"collector",display_name:"Collector",role:"user"};
     allProfiles=[currentProfile];
@@ -89,6 +106,9 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator('[data-admin-tab="catalog"]').click();await page.locator("#adminCatalogSearch").fill("Player Two");assert.equal(await page.locator("#adminCatalogResults .admin-directory-row").count(),1);
    await page.locator('[data-admin-tab="users"]').click();assert.equal(await page.locator("#adminCollectorRows .admin-directory-row").count(),1);
    await checkOverflow("admin collectors "+viewport.width);
+   await page.locator('[data-admin-tab="health"]').click();assert(await page.locator("#adminHealthMetrics").isVisible());await checkOverflow("admin catalog health "+viewport.width);
+   await page.locator("#adminHealthFilter").selectOption("failed");assert(await page.locator("#adminHealthRows").isVisible());
+   await page.locator('[data-admin-tab="activity"]').click();assert(await page.locator("#adminActivityRows").isVisible());
    await page.locator('[data-admin-tab="system"]').click();assert(await page.locator("#adminSystemStatus").isVisible());
    await page.locator('[data-admin-tab="queue"]').click();await page.locator("#adminQueueItems .collector-review-item").first().waitFor();
    await page.screenshot({path:"artifacts/admin-"+viewport.width+".png",fullPage:true});
