@@ -171,5 +171,59 @@ do $$ begin
  if exists(select 1 from public.collector_card_rewards where card_id='20000000-0000-0000-0000-000000000006') then raise exception 'Admin exclusion failed';end if;
  if not exists(select 1 from public.card_ownership where card_id='20000000-0000-0000-0000-000000000006') then raise exception 'Admin exclusion deleted ownership';end if;
 end $$;
+
+-- 014: all owned cards count regardless of XP eligibility, including duplicates.
+insert into public.profiles(id,username) values
+('00000000-0000-0000-0000-000000000003','Gamma'),
+('00000000-0000-0000-0000-000000000004','Delta'),
+('00000000-0000-0000-0000-000000000005','Epsilon');
+insert into public.card_ownership(user_id,card_id,quantity,possession) values
+('00000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000007',4,'Collection'),
+('00000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000001',2,'For Sale'),
+('00000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-000000000001',0,'Collection');
+update public.card_ownership set quantity=3 where user_id='00000000-0000-0000-0000-000000000001' and card_id='20000000-0000-0000-0000-000000000001';
+\ir ../supabase/migrations/014_collection_leaderboard_counts.sql
+do $$
+declare b jsonb; x jsonb; n bigint; copies bigint;
+begin
+ b:=public.collector_game_leaderboard('collection','','all');
+ if jsonb_array_length(b)<>5 then raise exception 'All five accounts must appear: %',b;end if;
+ select count(*),sum(quantity) into n,copies from public.card_ownership where user_id=auth.uid() and quantity>0 and possession in ('Collection','For Sale');
+ select value into x from jsonb_array_elements(b) where value->>'is_me'='true';
+ if (x->>'score')::bigint<>n or n<>6 then raise exception 'Unique total mismatch: %',b;end if;
+ b:=public.collector_game_leaderboard('copies','','all');
+ select value into x from jsonb_array_elements(b) where value->>'is_me'='true';
+ if (x->>'score')::bigint<>copies or copies<>8 then raise exception 'Copies total mismatch: %',b;end if;
+ if not exists(select 1 from jsonb_array_elements(b) where value->>'label'='Gamma' and (value->>'score')::int=4) then raise exception 'Pending card copies missing';end if;
+ if not exists(select 1 from jsonb_array_elements(b) where value->>'label'='Epsilon' and (value->>'score')::int=0) then raise exception 'Zero-card collector missing';end if;
+ if jsonb_array_length(public.collector_game_leaderboard('xp','','all'))<>5 then raise exception 'XP should list all profiles';end if;
+end $$;
+-- 015: private ownership rows remain visible only to their respective owner.
+alter table public.card_ownership add column grade text,add column grading_company text,add column for_sale_price numeric,add column notes text;
+alter table public.card_ownership enable row level security;
+grant usage on schema auth to authenticated;
+grant select,update on public.card_ownership to authenticated;
+create policy "Authenticated users can view community ownership" on public.card_ownership for select to authenticated using(true);
+create policy "Users can update their own cards" on public.card_ownership for update to authenticated using(auth.uid()=user_id) with check(auth.uid()=user_id);
+update public.card_ownership set notes='private test note' where user_id='00000000-0000-0000-0000-000000000002';
+alter table public.profiles add unique(username);
+create table auth.users(id uuid primary key,raw_user_meta_data jsonb,email text);
+\ir ../supabase/migrations/015_multiuser_ownership_privacy.sql
+set local role authenticated;
+do $$ begin
+ if exists(select 1 from public.card_ownership where user_id<>auth.uid()) then raise exception 'Private ownership leak';end if;
+ if not exists(select 1 from public.community_card_ownership where user_id='00000000-0000-0000-0000-000000000002') then raise exception 'Community inventory disappeared';end if;
+ if exists(select 1 from information_schema.columns where table_schema='public' and table_name='community_card_ownership' and column_name='notes') then raise exception 'Private notes exposed in community view';end if;
+ update public.card_ownership set quantity=99 where user_id='00000000-0000-0000-0000-000000000002';
+ if found then raise exception 'Cross-account write allowed';end if;
+end $$;
+reset role;
+create trigger test_new_user after insert on auth.users for each row execute function public.handle_new_user();
+insert into auth.users values
+('00000000-0000-0000-0000-000000000006','{"display_name":"Same Name"}','a@example.test'),
+('00000000-0000-0000-0000-000000000007','{"display_name":"Same Name"}','a@other.test');
+do $$ begin
+ if (select count(distinct username) from public.profiles where id in ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000007'))<>2 then raise exception 'Signup name collision';end if;
+end $$;
 rollback;
 \echo Collector database tests passed.
