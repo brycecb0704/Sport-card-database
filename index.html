@@ -3234,8 +3234,20 @@
         </div>
 
         <div class="account-section">
-          <h4>Account security</h4><p>Your password is protected and cannot be displayed. Send a secure link to your account email to change it.</p>
-          <button class="btn" id="accountPasswordReset" type="button" onclick="sendAccountPasswordReset()">Change / reset password</button>
+          <h4>Account security</h4><p>Forgot your password while still signed in? Set a new one here. Existing passwords cannot be retrieved.</p>
+          <details id="accountPasswordDetails">
+            <summary>Change password</summary>
+            <form id="accountChangePasswordForm" onsubmit="changeAccountPassword(event)" style="display:grid;gap:10px;margin:12px 0">
+              <label class="form-label" for="accountNewPassword">New password</label>
+              <input id="accountNewPassword" class="field" type="password" autocomplete="new-password" minlength="8" required>
+              <label class="form-label" for="accountConfirmPassword">Confirm new password</label>
+              <input id="accountConfirmPassword" class="field" type="password" autocomplete="new-password" minlength="8" required>
+              <label style="display:flex;align-items:center;gap:8px"><input id="accountShowPassword" type="checkbox" onchange="toggleAccountPasswordVisibility(this.checked)"> Show new password</label>
+              <button class="btn btn-primary" type="submit">Save new password</button>
+              <p id="accountChangePasswordStatus" role="status" aria-live="polite"></p>
+            </form>
+          </details>
+          <button class="btn" id="accountPasswordReset" type="button" onclick="sendAccountPasswordReset()">Email a reset link instead</button>
           <p id="accountPasswordStatus" role="status" aria-live="polite"></p>
         </div>
         <div class="account-section">
@@ -3551,6 +3563,7 @@
 
 
   function closeModal(id) {
+    if(id==="accountModal")clearAccountPasswordForm();
     const modal = document.getElementById(id);
     if (!modal) return;
 
@@ -3563,6 +3576,7 @@
   }
 
   function closeAllModals() {
+    clearAccountPasswordForm();
     document
       .querySelectorAll(".modal-backdrop")
       .forEach(modal => {
@@ -3669,6 +3683,38 @@
     catch(error){setAuthMessage("Reset email could not be sent. Try again shortly or contact the administrator.","error");}
     finally{passwordResetBusy=false;button.disabled=false;}
   }
+  function toggleAccountPasswordVisibility(show){
+    for(const id of ["accountNewPassword","accountConfirmPassword"]){
+      const input=document.getElementById(id);if(input)input.type=show?"text":"password";
+    }
+  }
+  function clearAccountPasswordForm(){
+    document.getElementById("accountChangePasswordForm")?.reset();
+    toggleAccountPasswordVisibility(false);
+    const status=document.getElementById("accountChangePasswordStatus");if(status)status.textContent="";
+    const details=document.getElementById("accountPasswordDetails");if(details)details.open=false;
+  }
+  async function changeAccountPassword(event){
+    event.preventDefault();
+    if(!currentUser||passwordRecovery||passwordResetBusy)return;
+    const userId=String(currentUser.id),form=event.currentTarget,button=form.querySelector('button[type="submit"]');
+    const status=document.getElementById("accountChangePasswordStatus");
+    const password=document.getElementById("accountNewPassword").value;
+    if(password.length<8||password!==document.getElementById("accountConfirmPassword").value){status.textContent="Use at least 8 characters and make sure both passwords match.";return;}
+    passwordResetBusy=true;button.disabled=true;status.textContent="Saving new password…";
+    try{
+      const {data,error:sessionError}=await supabaseClient.auth.getSession();
+      if(sessionError||String(data?.session?.user?.id||"")!==userId||String(currentUser?.id||"")!==userId)throw Error("Your session changed. Sign in again.");
+      const {error}=await supabaseClient.auth.updateUser({password});
+      if(error)throw error;
+      if(String(currentUser?.id||"")!==userId)return;
+      form.reset();toggleAccountPasswordVisibility(false);
+      status.textContent="Password changed. Use your new password the next time you sign in.";
+      showToast("Password changed successfully.","success");
+    }catch(error){
+      if(String(currentUser?.id||"")===userId)status.textContent=error?.code==="reauthentication_needed"||error?.code==="reauthentication_not_valid"?"Supabase requires a fresh sign-in or email verification before changing this password. If you cannot sign in, contact the account administrator.":String(error?.message||"Password could not be changed.");
+    }finally{passwordResetBusy=false;button.disabled=false;}
+  }
   async function sendAccountPasswordReset(){
     if(!currentUser?.email||passwordResetBusy)return;
     const id=String(currentUser.id),button=document.getElementById("accountPasswordReset"),status=document.getElementById("accountPasswordStatus");
@@ -3766,6 +3812,7 @@
 
     currentUser =
       data.user;
+    document.getElementById("loginPassword").value="";
 
     setAuthMessage("");
 
@@ -7299,6 +7346,7 @@ function getCurrentUserOwnershipSummary() {
   // ============================================================
 
   function openAccountModal() {
+    clearAccountPasswordForm();
     const passwordStatus=document.getElementById("accountPasswordStatus");if(passwordStatus)passwordStatus.textContent="";
     updateUserInterface();
     void CollectorGame.refresh();
