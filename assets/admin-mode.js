@@ -15,6 +15,7 @@ function render(){
 function closeAdminViews(){
  const queue=document.getElementById("collectorAdminQueue"),items=document.getElementById("collectorAdminItems");
  if(queue)queue.hidden=true;if(items)items.replaceChildren();
+ if(typeof root.resetCollectorAdminWorkspace==="function")root.resetCollectorAdminWorkspace();
  if(typeof activeScreen!=="undefined"&&activeScreen==="admin")showScreen("home");
 }
 function accept(data){
