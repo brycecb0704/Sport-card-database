@@ -3,9 +3,11 @@
 function syncNewCatalogCards() {
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(1000))return;
+  let added=0,cursor="",reportStatus="failed";
+  const props=PropertiesService.getScriptProperties();
+  const token=props.getProperty("CATALOG_SYNC_TOKEN"),url=props.getProperty("CATALOG_EXPORT_URL");
   try {
-    const props=PropertiesService.getScriptProperties();
-    const token=props.getProperty("CATALOG_SYNC_TOKEN"),url=props.getProperty("CATALOG_EXPORT_URL");
+    /* Existing export logic */
     if(!token||!url)throw new Error("Configure CATALOG_SYNC_TOKEN and CATALOG_EXPORT_URL.");
     const ss=SpreadsheetApp.openById("11AXYyiJEzQDKZjIvtz0UppIR_By5aF6vv5-KNqvy4zI");
     const sheet=ss.getSheetByName("Cards");
@@ -16,7 +18,7 @@ function syncNewCatalogCards() {
     if(!idCols.length||!headers.includes("source")||!headers.includes("card_number"))throw new Error("Required card ID, source or card number header missing.");
     const ids=new Set();
     if(sheet.getLastRow()>1)for(const i of idCols)for(const row of sheet.getRange(2,i+1,sheet.getLastRow()-1,1).getDisplayValues())if(row[0].trim())ids.add(row[0].trim());
-    let cursor=props.getProperty("CATALOG_SYNC_CURSOR")||"",added=0;
+    cursor=props.getProperty("CATALOG_SYNC_CURSOR")||"";
     // Bounded work per execution; resume safely on the next scheduled run.
     for(let page=0;page<10;page++){
       const response=UrlFetchApp.fetch(url,{method:"post",contentType:"application/json",headers:{"x-catalog-sync-token":token},payload:JSON.stringify({cursor}),muteHttpExceptions:true});
@@ -45,8 +47,17 @@ function syncNewCatalogCards() {
       props.setProperty("CATALOG_SYNC_CURSOR",cursor);
       if(!cursor)break;
     }
+    reportStatus=cursor?"partial":"complete";
     console.log("New catalog rows appended: "+added);
-  } finally {lock.releaseLock();}
+  } finally {
+    try{
+      if(token&&url){
+        const report=UrlFetchApp.fetch(url,{method:"post",contentType:"application/json",headers:{"x-catalog-sync-token":token},payload:JSON.stringify({mode:"report-sync",status:reportStatus,rows_added:added}),muteHttpExceptions:true});
+        if(report.getResponseCode()!==200)console.log("Sync status report unavailable: "+report.getResponseCode());
+      }
+    }catch(e){console.log("Sync status report unavailable.");}
+    lock.releaseLock();
+  }
 }
 function installCatalogSyncTrigger(){
   for(const t of ScriptApp.getProjectTriggers())if(t.getHandlerFunction()==="syncNewCatalogCards")ScriptApp.deleteTrigger(t);
