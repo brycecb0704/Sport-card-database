@@ -32,12 +32,20 @@ async function compress(file,kind){
   if(!w||!h)throw Error("Could not read this image. Try a JPG or PNG.");
   const ratio=Math.min(1,maxW/w,maxH/h),canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
   if(!ctx)throw Error("Image compression unavailable.");
-  for(const scale of [1,.9,.8,.7,.6,.5,.4]){
+  let format="image/webp";
+  const encode=async(type,quality)=>{
+   try{return await new Promise(resolve=>canvas.toBlob(resolve,type,quality));}catch{return null;}
+  };
+  for(const scale of [1,.9,.8,.7,.6,.5,.4,.32]){
    canvas.width=Math.max(1,Math.round(w*ratio*scale));canvas.height=Math.max(1,Math.round(h*ratio*scale));
    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingQuality="high";ctx.drawImage(img,0,0,canvas.width,canvas.height);
-   for(const quality of [.86,.76,.66,.56]){
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",quality));
-    if(!blob||blob.type!=="image/webp")throw Error("This browser cannot produce WebP. Use an authorized image URL instead.");
+   for(const quality of [.86,.76,.66,.56,.46]){
+    let blob=await encode(format,quality);
+    // Safari may return a PNG, null or throw for unsupported WebP encoding.
+    if(format==="image/webp"&&(!blob||blob.type!==format)){
+     format="image/jpeg";blob=await encode(format,quality);
+    }
+    if(!blob||blob.type!==format)throw Error("Could not compress this photo. Try a JPEG or PNG file.");
     if(blob.size<=limit)return blob;
    }
   }
@@ -49,8 +57,14 @@ function requireUser(user,admin=false){if(!sameUser(user)||(admin&&!AdminMode.is
 async function upload(file,kind,id,user,admin){
  const blob=await compress(file,kind);requireUser(user,admin);
  const name=kind==="player"?"players/"+id+"/portrait.webp":"cards/"+id+"/front.webp";
- const {error}=await supabaseClient.storage.from(bucket).upload(name,blob,{contentType:"image/webp",cacheControl:"3600",upsert:admin});
- if(error)throw error;
+ // Keep the legacy object key fixed even for JPEG: the HTTP Content-Type
+ // comes from the actual encoded bytes, not the key suffix. This prevents
+ // a separate JPEG and WebP object for the same card or player.
+ const {error}=await supabaseClient.storage.from(bucket).upload(name,blob,{contentType:blob.type,cacheControl:"3600",upsert:admin});
+ if(error){
+  if(blob.type==="image/jpeg"&&/mime|content.type|media.type|not supported|not allowed/i.test(String(error.message||error)))throw Error("JPEG uploads need database migration 019 applied in Supabase.");
+  throw error;
+ }
  return prefix+name;
 }
 function updateCard(cardId,uuid,path){
