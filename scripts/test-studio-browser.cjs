@@ -168,8 +168,16 @@ const stub=`window.supabase={createClient:()=>{
    await page.evaluate(()=>{
     allProfiles.push({id:"friend-fixture",username:"friend",display_name:"Friend Collector",bio:"Baseball fan",email:"private@example.invalid"},{id:"empty-fixture",username:"empty",display_name:"Empty Collector"});
     allOwnership.push({user_id:"friend-fixture",card_id:allCards[0].id,quantity:3,possession:"Collection",grade:"9",purchase_price:12345,notes:"PRIVATE-FIXTURE-NOTE",front_photo_path:"https://private.invalid/photo.jpg"},{user_id:"friend-fixture",card_id:allCards[1].id,quantity:1,possession:"For Sale",for_sale_price:18},{user_id:"friend-fixture",card_id:allCards[2].id,quantity:1,possession:"Sold"});
+    const originalFrom=supabaseClient.from.bind(supabaseClient);
+    window.restoreCommunityFixture=()=>{supabaseClient.from=originalFrom;};
+    supabaseClient.from=table=>{
+      if(table!=="profiles"&&table!=="community_card_ownership")return originalFrom(table);
+      const data=table==="profiles"?allProfiles:allOwnership;
+      const q={select:()=>q,order:()=>q,range:()=>Promise.resolve({data,error:null})};return q;
+    };
     CollectorCommunity.reset();showScreen("community");
    });
+   await page.waitForFunction(()=>document.querySelectorAll(".community-person").length===3);
    assert.equal(await page.locator(".community-person").count(),3);
    await checkOverflow("community directory "+viewport.width);
    await page.locator("#communitySearch").fill("Friend");
@@ -189,6 +197,7 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator('[data-collector-id="empty-fixture"]').click();
    assert.equal(await page.locator(".community-card").count(),0);
    await page.evaluate(()=>{
+    window.restoreCommunityFixture();
     allProfiles=allProfiles.filter(p=>!["friend-fixture","empty-fixture"].includes(p.id));
     allOwnership=allOwnership.filter(o=>o.user_id!=="friend-fixture");CollectorCommunity.reset();
    });

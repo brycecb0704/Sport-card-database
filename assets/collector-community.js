@@ -3,14 +3,15 @@
 (function(root){
 "use strict";
 const esc=v=>escapeHtml(v),norm=v=>String(v??"").trim().toLowerCase(),num=v=>Number(v)||0;
-let session="",profileId="",mode="collectors",query="",sport="",status="",sort="name",page=1,live=null,refreshing=false,notice="",seq=0;
+let session="",profileId="",mode="collectors",query="",sport="",status="",sort="name",page=1,live=null,refreshing=false,notice="",seq=0,attempted=false;
 const size=24;
-function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
+let inventoryCache=null;
+function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";attempted=false;inventoryCache=null;seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
 function ensure(){if(session!==String(currentUser?.id||""))reset();return !!session;}
 function publicProfile(p){return {id:String(p.id),display_name:p.display_name,username:p.username,bio:p.bio,created_at:p.created_at};}
 function label(p){return [p.display_name,p.username].map(v=>String(v||"").trim()).find(v=>v&&!/^(collector(?:-[a-f0-9-]+)?|user)$/i.test(v))||(p.id===session?"You":"Collector");}
 function inventory(){
- if(live&&(live.sourceProfiles!==allProfiles||live.sourceOwnership!==allOwnership))live=null;
+ if(inventoryCache&&inventoryCache.live===live&&inventoryCache.profiles===allProfiles&&inventoryCache.ownership===allOwnership&&inventoryCache.profile===currentProfile&&inventoryCache.cards===allCards)return inventoryCache.people;
  const profiles=(live?.profiles||allProfiles).filter(p=>p?.id).map(publicProfile);
  if(currentProfile?.id===session){const i=profiles.findIndex(p=>p.id===session);if(i>=0)profiles[i]=publicProfile(currentProfile);else profiles.push(publicProfile(currentProfile));}
  const byId=new Map(profiles.map(p=>[p.id,{...p,rows:[],copies:0,sports:new Set(),sale:0}]));
@@ -29,7 +30,9 @@ function inventory(){
   const row={card:c,cardId:String(o.card_id),quantity:num(o.quantity),possession:o.possession,grade:o.grade,grading_company:o.grading_company,for_sale_price:o.possession==="For Sale"?o.for_sale_price:null,sport:sp};
   p.rows.push(row);p.copies+=row.quantity;p.sports.add(sp);if(row.possession==="For Sale")p.sale+=row.quantity;
  }
- return [...byId.values()];
+ const people=[...byId.values()];
+ inventoryCache={live,profiles:allProfiles,ownership:allOwnership,profile:currentProfile,cards:allCards,people};
+ return people;
 }
 function switchMode(next){mode=next;profileId="";query="";sport="";status="";sort="name";page=1;draw();}
 function open(id){if(!ensure())return;profileId=String(id);mode="collectors";query="";sport="";status="";sort="name";page=1;if(activeScreen!=="community")showScreen("community");else draw();window.scrollTo(0,0);}
@@ -49,6 +52,7 @@ function cardRows(rows){
 }
 function draw(){
  const target=document.getElementById("communityResults");if(!target||!ensure())return;
+ if(!attempted&&!refreshing){attempted=true;void refresh();return;}
  const people=inventory(),p=people.find(x=>x.id===profileId),focus=target.contains(document.activeElement)?document.activeElement?.id:"",selection=focus==="communitySearch"?document.activeElement.selectionStart:null;
  let shown=[],html='<div class="community-toolbar"><div class="community-tabs"><button class="btn '+(mode==="collectors"?"btn-primary":"")+'" data-community-mode="collectors">Collectors</button><button class="btn '+(mode==="cards"?"btn-primary":"")+'" data-community-mode="cards">Community cards</button></div><button type="button" class="btn" id="communityRefresh" '+(refreshing?"disabled":"")+'>'+(refreshing?"Refreshing…":"Refresh")+'</button></div><p class="muted community-notice" role="status">'+esc(notice||"Profiles and current collections are visible to signed-in collectors. Purchase details and private notes are not shown.")+'</p>';
  const search=placeholder=>'<input class="search-field" id="communitySearch" type="search" value="'+esc(query)+'" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'">';
@@ -79,7 +83,7 @@ function draw(){
 }
 async function refresh(){
  if(!ensure()||refreshing)return;
- const user=session,request=++seq;refreshing=true;notice="Refreshing public profiles and active inventory…";draw();
+ const user=session,request=++seq;attempted=true;refreshing=true;notice="Refreshing public profiles and active inventory…";draw();
  const read=async(table,fields,order)=>{const rows=[];for(let i=0;i<30;i++){let q=supabaseClient.from(table).select(fields);for(const k of order)q=q.order(k);const {data,error}=await q.range(i*1000,(i+1)*1000-1);if(error)throw error;rows.push(...(data||[]));if(!data||data.length<1000)return rows;}throw Error("Community results exceed the current display limit.");};
  try{
   const [profiles,rows]=await Promise.all([read("profiles","id,username,display_name,bio,created_at",["id"]),read("community_card_ownership","user_id,card_id,quantity,possession,grade,grading_company,for_sale_price",["user_id","card_id"])]);
