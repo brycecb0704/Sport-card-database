@@ -10,6 +10,7 @@ function ensure(){if(session!==String(currentUser?.id||""))reset();return !!sess
 function publicProfile(p){return {id:String(p.id),display_name:p.display_name,username:p.username,bio:p.bio,created_at:p.created_at};}
 function label(p){return [p.display_name,p.username].map(v=>String(v||"").trim()).find(v=>v&&!/^(collector(?:-[a-f0-9-]+)?|user)$/i.test(v))||(p.id===session?"You":"Collector");}
 function inventory(){
+ if(live&&(live.sourceProfiles!==allProfiles||live.sourceOwnership!==allOwnership))live=null;
  const profiles=(live?.profiles||allProfiles).filter(p=>p?.id).map(publicProfile);
  if(currentProfile?.id===session){const i=profiles.findIndex(p=>p.id===session);if(i>=0)profiles[i]=publicProfile(currentProfile);else profiles.push(publicProfile(currentProfile));}
  const byId=new Map(profiles.map(p=>[p.id,{...p,rows:[],copies:0,sports:new Set(),sale:0}]));
@@ -57,7 +58,7 @@ function draw(){
   html+='<button class="btn community-back" data-community-back>← All collectors</button><section class="community-profile">'+avatar(p)+'<div class="community-profile-text"><h2>'+esc(label(p))+(p.id===session?' <small>(You)</small>':"")+'</h2><p>@'+esc(p.username||"collector")+'</p>'+(p.created_at?'<small>Member since '+esc(formatDate(p.created_at))+'</small>':"")+(p.bio?'<p class="community-bio">'+esc(p.bio)+'</p>':"")+'</div><div class="community-metrics">'+metric(p.rows.length,"Unique cards")+metric(p.copies,"Total copies")+metric(p.sports.size,"Sports")+metric(p.sale,"Copies for sale")+'</div></section><div class="studio-section-head"><div><h2>Collection</h2><p>Read-only collection overview</p></div></div>'+filters(p.rows);
   const result=cardRows(p.rows);shown=result.shown;html+=result.html;
  }else if(mode==="cards"){
-  const combined=new Map();for(const person of people)for(const r of person.rows){const old=combined.get(r.cardId);if(old){old.quantity+=r.quantity;old.possession=old.possession===r.possession?old.possession:"Collection";}else combined.set(r.cardId,{...r,grade:null,grading_company:null,for_sale_price:null});}
+  const combined=new Map();for(const person of people)for(const r of person.rows){if(status&&status!==r.possession)continue;const old=combined.get(r.cardId);if(old){old.quantity+=r.quantity;old.possession=old.possession===r.possession?old.possession:"Mixed ownership";}else combined.set(r.cardId,{...r,grade:null,grading_company:null,for_sale_price:null});}
   const rows=[...combined.values()];html+=filters(rows);const result=cardRows(rows);shown=result.shown;html+=result.html;
  }else{
   const matches=people.filter(p=>!query||CatalogExplorer.matches(query,[label(p),p.username].join(" ")));
@@ -83,7 +84,7 @@ async function refresh(){
  try{
   const [profiles,rows]=await Promise.all([read("profiles","id,username,display_name,bio,created_at",["id"]),read("community_card_ownership","user_id,card_id,quantity,possession,grade,grading_company,for_sale_price",["user_id","card_id"])]);
   if(request!==seq||String(currentUser?.id||"")!==user)return;
-  live={profiles,rows};notice="Community updated. New catalog cards may require the regular database reload.";
+  live={profiles,rows,sourceProfiles:allProfiles,sourceOwnership:allOwnership};notice="Community updated. New catalog cards may require the regular database reload.";
  }catch(e){if(request===seq&&String(currentUser?.id||"")===user)notice="Unable to refresh community data. Showing existing loaded data. Check that migration 015 is installed.";}
  finally{if(request===seq&&String(currentUser?.id||"")===user){refreshing=false;if(activeScreen==="community")draw();}}
 }
