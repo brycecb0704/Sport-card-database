@@ -1,0 +1,91 @@
+/* Collector community: read-only public profiles and active collection data.
+   Uses the existing in-memory catalog, with an optional small community-only refresh. */
+(function(root){
+"use strict";
+const esc=v=>escapeHtml(v),norm=v=>String(v??"").trim().toLowerCase(),num=v=>Number(v)||0;
+let session="",profileId="",mode="collectors",query="",sport="",status="",sort="name",page=1,live=null,refreshing=false,notice="",seq=0;
+const size=24;
+function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
+function ensure(){if(session!==String(currentUser?.id||""))reset();return !!session;}
+function publicProfile(p){return {id:String(p.id),display_name:p.display_name,username:p.username,bio:p.bio,created_at:p.created_at};}
+function label(p){return [p.display_name,p.username].map(v=>String(v||"").trim()).find(v=>v&&!/^(collector(?:-[a-f0-9-]+)?|user)$/i.test(v))||(p.id===session?"You":"Collector");}
+function inventory(){
+ const profiles=(live?.profiles||allProfiles).filter(p=>p?.id).map(publicProfile);
+ if(currentProfile?.id===session){const i=profiles.findIndex(p=>p.id===session);if(i>=0)profiles[i]=publicProfile(currentProfile);else profiles.push(publicProfile(currentProfile));}
+ const byId=new Map(profiles.map(p=>[p.id,{...p,rows:[],copies:0,sports:new Set(),sale:0}]));
+ const input=live?[...live.rows.filter(o=>String(o.user_id)!==session),...allOwnership.filter(o=>String(o.user_id)===session)]:allOwnership;
+ const seen=new Map();
+ for(const o of input){
+  if(!o||num(o.quantity)<=0||!["Collection","For Sale"].includes(o.possession))continue;
+  const id=String(o.user_id),key=id+"|"+String(o.card_id);
+  if(!byId.has(id))continue;
+  if(!seen.has(key)||num(seen.get(key).quantity)<num(o.quantity))seen.set(key,o);
+ }
+ for(const o of seen.values()){
+  const p=byId.get(String(o.user_id)),c=getCard(o.card_id);
+  const sp=c?resolveCardSport(c)||"Unclassified":"Unclassified";
+  // Explicit field projection: no private ownership data enters the view model.
+  const row={card:c,cardId:String(o.card_id),quantity:num(o.quantity),possession:o.possession,grade:o.grade,grading_company:o.grading_company,for_sale_price:o.possession==="For Sale"?o.for_sale_price:null,sport:sp};
+  p.rows.push(row);p.copies+=row.quantity;p.sports.add(sp);if(row.possession==="For Sale")p.sale+=row.quantity;
+ }
+ return [...byId.values()];
+}
+function switchMode(next){mode=next;profileId="";query="";sport="";status="";sort="name";page=1;draw();}
+function open(id){if(!ensure())return;profileId=String(id);mode="collectors";query="";sport="";status="";sort="name";page=1;if(activeScreen!=="community")showScreen("community");else draw();window.scrollTo(0,0);}
+function directory(){switchMode("collectors");window.scrollTo(0,0);}
+function pagination(n){const pages=Math.max(1,Math.ceil(n/size));page=Math.min(page,pages);return pages>1?'<div class="community-pagination"><button class="btn" data-page="-1" '+(page<=1?"disabled":"")+'>Previous</button><span>Page '+page+' of '+pages+'</span><button class="btn" data-page="1" '+(page>=pages?"disabled":"")+'>Next</button></div>':"";}
+const metric=(n,l)=>'<div><strong>'+esc(n)+'</strong><small>'+esc(l)+'</small></div>';
+function avatar(p){return '<span class="community-avatar" aria-hidden="true">'+esc(initials(label(p)))+'</span>';}
+function options(items,value){return items.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===value?"selected":"")+'>'+esc(l)+'</option>').join("");}
+function cardRows(rows){
+ const filtered=rows.filter(r=>(!sport||sport===r.sport)&&(!status||status===r.possession)&&(!query||CatalogExplorer.matches(query,[r.card?.name,r.card?.year_made,r.card?.card_brand,r.card?.card_series,r.card&&getSetName(r.card),r.card?.card_number,r.card?.parallel,r.sport].join(" "))));
+ filtered.sort((a,b)=>sort==="quantity"?b.quantity-a.quantity:sort==="year"?num(b.card?.year_made)-num(a.card?.year_made):sort==="value"?getDisplayValue(b.card)-getDisplayValue(a.card):String(a.card?.name||"").localeCompare(String(b.card?.name||"")));
+ const pager=pagination(filtered.length),shown=filtered.slice((page-1)*size,page*size);
+ return {shown,html:'<p class="muted community-result-count">'+filtered.length+' matching unique cards'+(filtered.length>size?' · showing '+((page-1)*size+1)+'–'+Math.min(page*size,filtered.length):"")+'</p><div class="community-card-grid">'+(shown.length?shown.map((r,i)=>{
+  const c=r.card,img=c?getCardImage(c,"front"):"",v=c?getDisplayValue(c):0;
+  return '<button class="community-card" type="button" data-community-card="'+i+'" '+(!c?"disabled":"")+'><div class="community-card-image">'+(img?'<img src="'+esc(img)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div hidden class="community-card-placeholder">'+esc(c?.card_number?"#"+c.card_number:"SC")+'</div>':'<div class="community-card-placeholder">'+esc(c?.card_number?"#"+c.card_number:"SC")+'</div>')+'</div><div class="community-card-body"><strong>'+esc(c?.name||"Catalog card unavailable")+'</strong><small>'+esc([c?.year_made,c?.card_brand,c&&getSetName(c),c?.card_number?"#"+c.card_number:"",c?.parallel].filter(Boolean).join(" · "))+'</small><span class="community-card-quantity">'+r.quantity+' '+(r.quantity===1?"copy":"copies")+' · '+esc(r.possession)+'</span>'+((r.grade||r.grading_company)?'<small>'+esc([r.grading_company,r.grade].filter(Boolean).join(" "))+'</small>':"")+'<small>'+esc(r.possession==="For Sale"&&num(r.for_sale_price)>0?"Asking "+money(r.for_sale_price):v>0?"Catalog estimate "+money(v):"Unpriced")+'</small></div></button>';
+ }).join(""):'<div class="empty-state"><h3>No matching cards</h3><p>Try different filters or return to the collector directory.</p></div>')+'</div>'+pager};
+}
+function draw(){
+ const target=document.getElementById("communityResults");if(!target||!ensure())return;
+ const people=inventory(),p=people.find(x=>x.id===profileId),focus=target.contains(document.activeElement)?document.activeElement?.id:"",selection=focus==="communitySearch"?document.activeElement.selectionStart:null;
+ let shown=[],html='<div class="community-toolbar"><div class="community-tabs"><button class="btn '+(mode==="collectors"?"btn-primary":"")+'" data-community-mode="collectors">Collectors</button><button class="btn '+(mode==="cards"?"btn-primary":"")+'" data-community-mode="cards">Community cards</button></div><button type="button" class="btn" id="communityRefresh" '+(refreshing?"disabled":"")+'>'+(refreshing?"Refreshing…":"Refresh")+'</button></div><p class="muted community-notice" role="status">'+esc(notice||"Profiles and current collections are visible to signed-in collectors. Purchase details and private notes are not shown.")+'</p>';
+ const search=placeholder=>'<input class="search-field" id="communitySearch" type="search" value="'+esc(query)+'" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'">';
+ const sorts=choices=>'<label>Sort by<select class="field" id="communitySort">'+options(choices,sort)+'</select></label>';
+ const filters=rows=>'<div class="community-filters">'+search("Search cards…")+'<label>Sport<select class="field" id="communitySport">'+options([["","All sports"],...[...new Set(rows.map(r=>r.sport))].sort().map(v=>[v,v])],sport)+'</select></label><label>Status<select class="field" id="communityStatus">'+options([["","All active cards"],["Collection","Collection"],["For Sale","For sale"]],status)+'</select></label>'+sorts([["name","Card name"],["year","Newest year"],["quantity","Most copies"],["value","Highest catalog estimate"]])+'</div>';
+ if(profileId&&p){
+  html+='<button class="btn community-back" data-community-back>← All collectors</button><section class="community-profile">'+avatar(p)+'<div class="community-profile-text"><h2>'+esc(label(p))+(p.id===session?' <small>(You)</small>':"")+'</h2><p>@'+esc(p.username||"collector")+'</p>'+(p.created_at?'<small>Member since '+esc(formatDate(p.created_at))+'</small>':"")+(p.bio?'<p class="community-bio">'+esc(p.bio)+'</p>':"")+'</div><div class="community-metrics">'+metric(p.rows.length,"Unique cards")+metric(p.copies,"Total copies")+metric(p.sports.size,"Sports")+metric(p.sale,"Copies for sale")+'</div></section><div class="studio-section-head"><div><h2>Collection</h2><p>Read-only collection overview</p></div></div>'+filters(p.rows);
+  const result=cardRows(p.rows);shown=result.shown;html+=result.html;
+ }else if(mode==="cards"){
+  const combined=new Map();for(const person of people)for(const r of person.rows){const old=combined.get(r.cardId);if(old){old.quantity+=r.quantity;old.possession=old.possession===r.possession?old.possession:"Collection";}else combined.set(r.cardId,{...r,grade:null,grading_company:null,for_sale_price:null});}
+  const rows=[...combined.values()];html+=filters(rows);const result=cardRows(rows);shown=result.shown;html+=result.html;
+ }else{
+  const matches=people.filter(p=>!query||CatalogExplorer.matches(query,[label(p),p.username].join(" ")));
+  matches.sort((a,b)=>sort==="copies"?b.copies-a.copies:sort==="cards"?b.rows.length-a.rows.length:label(a).localeCompare(label(b)));
+  const pager=pagination(matches.length),visible=matches.slice((page-1)*size,page*size);
+  html+='<div class="community-metrics community-overview">'+metric(people.length,"Collectors")+metric(people.reduce((n,p)=>n+p.copies,0),"Community copies")+'</div><div class="community-filters">'+search("Search collectors…")+sorts([["name","Name"],["cards","Most unique cards"],["copies","Most copies"]])+'</div><p class="muted community-result-count">'+matches.length+' collectors</p><div class="community-directory">'+(visible.length?visible.map(p=>'<button class="community-person" type="button" data-collector-id="'+esc(p.id)+'">'+avatar(p)+'<div><strong>'+esc(label(p))+(p.id===session?' (You)':"")+'</strong><small>@'+esc(p.username||"collector")+'</small><small>'+p.rows.length+' unique cards · '+p.copies+' copies</small></div><span class="community-view">View profile →</span></button>').join(""):'<div class="empty-state"><h3>No collectors found</h3></div>')+'</div>'+pager;
+ }
+ target.innerHTML=html;
+ target.querySelectorAll("[data-community-mode]").forEach(b=>b.onclick=()=>switchMode(b.dataset.communityMode));
+ target.querySelectorAll("[data-collector-id]").forEach(b=>b.onclick=()=>open(b.dataset.collectorId));
+ target.querySelectorAll("[data-community-back]").forEach(b=>b.onclick=directory);
+ target.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{page+=Number(b.dataset.page);draw();target.scrollIntoView({block:"start"});});
+ target.querySelectorAll("[data-community-card]").forEach(b=>b.onclick=()=>{const row=shown[Number(b.dataset.communityCard)];if(row?.card)void openCardDetail(row.card);});
+ const bind=(id,callback,event="change")=>{const e=target.querySelector("#"+id);if(e)e.addEventListener(event,()=>{callback(e.value);page=1;draw();});};
+ bind("communitySearch",v=>query=v,"input");bind("communitySport",v=>sport=v);bind("communityStatus",v=>status=v);bind("communitySort",v=>sort=v);
+ target.querySelector("#communityRefresh").onclick=refresh;
+ if(focus){const e=document.getElementById(focus);if(e&&target.contains(e)){e.focus({preventScroll:true});if(selection!==null&&focus==="communitySearch")try{e.setSelectionRange(selection,selection);}catch{}}}
+}
+async function refresh(){
+ if(!ensure()||refreshing)return;
+ const user=session,request=++seq;refreshing=true;notice="Refreshing public profiles and active inventory…";draw();
+ const read=async(table,fields,order)=>{const rows=[];for(let i=0;i<30;i++){let q=supabaseClient.from(table).select(fields);for(const k of order)q=q.order(k);const {data,error}=await q.range(i*1000,(i+1)*1000-1);if(error)throw error;rows.push(...(data||[]));if(!data||data.length<1000)return rows;}throw Error("Community results exceed the current display limit.");};
+ try{
+  const [profiles,rows]=await Promise.all([read("profiles","id,username,display_name,bio,created_at",["id"]),read("community_card_ownership","user_id,card_id,quantity,possession,grade,grading_company,for_sale_price",["user_id","card_id"])]);
+  if(request!==seq||String(currentUser?.id||"")!==user)return;
+  live={profiles,rows};notice="Community updated. New catalog cards may require the regular database reload.";
+ }catch(e){if(request===seq&&String(currentUser?.id||"")===user)notice="Unable to refresh community data. Showing existing loaded data. Check that migration 015 is installed.";}
+ finally{if(request===seq&&String(currentUser?.id||"")===user){refreshing=false;if(activeScreen==="community")draw();}}
+}
+root.CollectorCommunity={draw,open,directory,reset};
+})(globalThis);
