@@ -88,6 +88,26 @@ const stub=`window.supabase={createClient:()=>{
      return c.toDataURL("image/png").split(",")[1];
    });
    await page.route("https://media-fixture.invalid/**",route=>route.fulfill({contentType:"image/png",body:Buffer.from(png,"base64")}));
+   // Shared front save recovery: simulated upload conflict from a previous
+   // successful object upload, plus explicit failure status for policy errors.
+   await page.evaluate(async()=>{
+     const user=currentUser.id,c=allCards[1],other=allCards[2];
+     const canvas=document.createElement("canvas");canvas.width=100;canvas.height=140;canvas.getContext("2d").fillRect(0,0,100,140);
+     const front=await new Promise(r=>canvas.toBlob(r,"image/png"));
+     const oldFrom=supabaseClient.from,oldStorage=supabaseClient.storage.from,oldRpc=supabaseClient.rpc;
+     let uploads=0,links=0,denied=false;
+     try{
+      supabaseClient.from=table=>table==="cards"?{select(){return this},eq(){return this},single:async()=>({data:{id:denied?other.id:c.id,front_image_path:null,game_catalog_blocked:false},error:null})}:oldFrom(table);
+      supabaseClient.storage.from=name=>name==="shared-card-media"?{upload:async()=>{uploads++;return {error:{message:denied?"row level security policy":"Object already exists"}};},getPublicUrl:()=>({data:{publicUrl:"https://media-fixture.invalid/front.png"}})}:oldStorage(name);
+      supabaseClient.rpc=async(name,args)=>{if(name!=="set_shared_card_front")return oldRpc(name,args);links++;return denied?{error:{message:"Permission denied"}}:{data:args.p_path,error:null};};
+      const ok=await SharedMedia.contribute(allOwnership[1],c.card_id,user,{front,share:true});
+      if(!ok||uploads!==1||links!==1||!c.front_image_path?.endsWith("/front.webp")||SharedMedia.status(c.card_id)?.state!=="saved")throw Error("Interrupted image link not recovered");
+      denied=true;
+      const fail=await SharedMedia.contribute(allOwnership[2],other.card_id,user,{front,share:true});
+      if(fail||SharedMedia.status(other.card_id)?.state!=="error"||other.front_image_path)throw Error("Image error was hidden or falsely reported");
+     }finally{delete c.front_image_path;supabaseClient.from=oldFrom;supabaseClient.storage.from=oldStorage;supabaseClient.rpc=oldRpc;}
+   });
+
    await page.evaluate(()=>{
      allCards[0].front_image_path="https://media-fixture.invalid/front.png";
      allCards[0].back_image_path="https://media-fixture.invalid/back.png";
