@@ -2073,7 +2073,7 @@
   <script src="assets/catalog-explorer.js?v=6"></script>
   <script src="assets/public-catalog-cache.js?v=1"></script>
   <script src="assets/shared-media.js?v=3"></script>
-  <script src="assets/collector-community.js?v=1"></script>
+  <script src="assets/collector-community.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-community.css?v=1">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
@@ -4720,11 +4720,28 @@
     return cards;
   }
 
+  let publicCatalogRefreshTask=null;
+  function refreshPublicCatalogSnapshot(key,cache){
+    if(publicCatalogRefreshTask)return publicCatalogRefreshTask;
+    publicCatalogRefreshTask=(async()=>{
+      const [cards,sets]=await Promise.all([loadGoogleSheetTab("Cards"),loadGoogleSheetTab("Sets")]);
+      const normalizedSets=normalizeGoogleSetRows(sets);
+      const normalizedCards=await normalizeGoogleCardRows(cards,normalizedSets);
+      if(normalizedCards.length)await cache.write(key,{cards:normalizedCards,sets:normalizedSets});
+    })().catch(error=>console.warn("Background catalog refresh failed:",error))
+      .finally(()=>{publicCatalogRefreshTask=null;});
+    return publicCatalogRefreshTask;
+  }
   async function loadCatalogFromGoogleSheets(force=false) {
     const key=GOOGLE_CATALOG_SHEET_ID+":normalized-v1";
     const cache=typeof PublicCatalogCache!=="undefined"?PublicCatalogCache:null;
     const cached=cache?await cache.read(key):null;
-    if(cached?.fresh&&!force)return {cards:cached.cards,sets:cached.sets,cached:true};
+    if(cached&&!force){
+      // Render the saved public catalog immediately. Refresh stale snapshots
+      // independently so an unavailable Sheets endpoint cannot block startup.
+      if(!cached.fresh)void refreshPublicCatalogSnapshot(key,cache);
+      return {cards:cached.cards,sets:cached.sets,cached:true};
+    }
     try{
       const [cardRows,setRows]=await Promise.all([
         loadGoogleSheetTab("Cards",force),loadGoogleSheetTab("Sets",force)
@@ -4744,13 +4761,8 @@
 
   const communityOwnershipFields="user_id,card_id,quantity,possession,grade,grading_company,for_sale_price";
   async function loadSessionOwnership(userId){
-    const ownTask=safeTableLoad(supabaseClient,"users","card_ownership","*",q=>q.eq("user_id",userId).order("card_id"));
-    // Prefer the restricted database view; until migration 015 is applied,
-    // read only public columns from the old table, never other users' notes.
-    const probe=await supabaseClient.from("community_card_ownership").select("card_id").limit(1);
-    const table=probe.error?"card_ownership":"community_card_ownership";
-    const [own,others]=await Promise.all([ownTask,safeTableLoad(supabaseClient,"community",table,communityOwnershipFields,q=>q.neq("user_id",userId).in("possession",["Collection","For Sale"]).gt("quantity",0).order("user_id").order("card_id"))]);
-    return [...own,...others.map(r=>({...r,for_sale_price:r.possession==="For Sale"?r.for_sale_price:null}))];
+    // Community inventories are fetched when Community is opened.
+    return safeTableLoad(supabaseClient,"users","card_ownership","*",q=>q.eq("user_id",userId).order("card_id"));
   }
   function loadDatabase(force=false) {
     const user=String(currentUser?.id||"");if(!user)return Promise.resolve();
@@ -4792,7 +4804,8 @@
         supabaseClient,
         "users",
         "profiles",
-        "*"
+        "*",
+        q=>q.eq("id",loadingUserId)
       ),
 
       safeTableLoad(
@@ -7542,15 +7555,16 @@ function getCurrentUserOwnershipSummary() {
         event: "*",
         schema: "public",
         table: "card_prices"
-      }, async () => {
-        try {
-          const prices = await safeTableLoad(catalogSupabase, "catalog", "card_prices", "*");
-          allPrices = prices;
-          updateUserInterface();
-          if (activeScreen) showScreen(activeScreen);
-        } catch (error) {
-          console.warn("Shared price update could not be loaded:", error);
-        }
+      }, payload => {
+        // A single price event must not download the entire price table.
+        const row=payload.new,old=payload.old;
+        const id=row?.id||old?.id;
+        if(!id)return;
+        const remaining=allPrices.filter(price=>String(price.id)!==String(id));
+        if(payload.eventType!=="DELETE"&&row?.card_id)remaining.push(row);
+        allPrices=remaining;
+        updateUserInterface();
+        if(activeScreen)showScreen(activeScreen);
       })
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
