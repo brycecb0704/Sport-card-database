@@ -147,6 +147,34 @@ const stub=`window.supabase={createClient:()=>{
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
    await page.screenshot({path:"artifacts/detail-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("cardDetailModal"));
+   // Community: include empty profiles, only active cards, and no private fields.
+   await page.evaluate(()=>{
+    allProfiles.push({id:"friend-fixture",username:"friend",display_name:"Friend Collector",bio:"Baseball fan",email:"private@example.invalid"},{id:"empty-fixture",username:"empty",display_name:"Empty Collector"});
+    allOwnership.push({user_id:"friend-fixture",card_id:allCards[0].id,quantity:3,possession:"Collection",grade:"9",purchase_price:12345,notes:"PRIVATE-FIXTURE-NOTE",front_photo_path:"https://private.invalid/photo.jpg"},{user_id:"friend-fixture",card_id:allCards[1].id,quantity:1,possession:"For Sale",for_sale_price:18},{user_id:"friend-fixture",card_id:allCards[2].id,quantity:1,possession:"Sold"});
+    CollectorCommunity.reset();showScreen("community");
+   });
+   assert.equal(await page.locator(".community-person").count(),3);
+   await checkOverflow("community directory "+viewport.width);
+   await page.locator("#communitySearch").fill("Friend");
+   assert.equal(await page.locator(".community-person").count(),1);
+   await page.locator(".community-person").click();
+   assert.equal(await page.locator(".community-card").count(),2);
+   assert.match(await page.locator(".community-profile").innerText(),/Friend Collector/);
+   assert.match(await page.locator(".community-profile").innerText(),/4\s*Total copies/);
+   assert(!(await page.locator("#communityResults").innerText()).includes("PRIVATE-FIXTURE-NOTE"));
+   assert(!(await page.locator("#communityResults").innerText()).includes("private@example.invalid"));
+   assert.equal(await page.locator('#communityResults img[src*="private.invalid"]').count(),0);
+   await page.locator("#communityStatus").selectOption("For Sale");
+   assert.equal(await page.locator(".community-card").count(),1);
+   assert.match(await page.locator(".community-card").innerText(),/Asking \$18.00/);
+   await checkOverflow("community profile "+viewport.width);
+   await page.locator("[data-community-back]").click();
+   await page.locator('[data-collector-id="empty-fixture"]').click();
+   assert.equal(await page.locator(".community-card").count(),0);
+   await page.evaluate(()=>{
+    allProfiles=allProfiles.filter(p=>!["friend-fixture","empty-fixture"].includes(p.id));
+    allOwnership=allOwnership.filter(o=>o.user_id!=="friend-fixture");CollectorCommunity.reset();
+   });
    // Admin UI fixture: only mock authorization inside the local browser.
    await page.evaluate(()=>{
      AdminMode.isActive=()=>true;
