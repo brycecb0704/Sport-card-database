@@ -2071,7 +2071,7 @@
   <script src="assets/collector-game.js?v=6"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=3" />
   <script src="assets/catalog-explorer.js?v=5"></script>
-  <script src="assets/shared-media.js?v=1"></script>
+  <script src="assets/shared-media.js?v=2"></script>
   <link rel="stylesheet" href="assets/shared-media.css?v=2">
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
@@ -6479,6 +6479,7 @@ function getCurrentUserOwnershipSummary() {
 
           </div>
 
+          <div class="shared-front-tools"><p id="sharedFrontStatus" class="muted" role="status" aria-live="polite"></p><button type="button" class="btn" id="sharedFrontRetry" hidden>Add / retry front photo</button></div>
           ${AdminMode.isActive()?'<button type="button" class="btn" id="sharedCardFrontEdit">Set shared front image</button>':""}
 
         </div>
@@ -6829,6 +6830,7 @@ function getCurrentUserOwnershipSummary() {
 
       </div>
     `;
+    if(typeof SharedMedia!=="undefined")SharedMedia.mountRetry(body,card,selectedOwnership);
     const mediaEdit=body.querySelector("#sharedCardFrontEdit");if(mediaEdit)mediaEdit.onclick=()=>SharedMedia.edit("card",card);
 
     const playerLink=document.getElementById("browseCardPlayer"),setLink=document.getElementById("browseCardSet");
@@ -8195,6 +8197,7 @@ function showAddCardMode(mode) {
 
 function previewAddCardPhoto(event) {
   const file = event?.target?.files?.[0];
+  if(file!==identifiedFrontFile&&latestAIIdentification)clearAIIdentificationReview();
   const preview = document.getElementById("addCardPhotoPreview");
   const status = document.getElementById("addCardPhotoStatus");
 
@@ -8246,6 +8249,7 @@ function copyPhotoToOwnedBackField(file) {
 }
 
 let latestAIIdentification = null;
+let identifiedFrontFile = null;
 let catalogRepair = null;
 
 function renderAIIdentificationReview(data) {
@@ -8369,6 +8373,7 @@ async function createIdentifiedCard() {
 
 function clearAIIdentificationReview() {
   latestAIIdentification = null;
+  identifiedFrontFile = null;
   const panel = document.getElementById("addCardAIReview");
   if (panel) { panel.classList.add("hidden"); panel.innerHTML = ""; }
 }
@@ -8562,6 +8567,7 @@ async function identifyNewCardPhoto() {
     if (data && String(currentUser?.id||"")===scanUser && !document.getElementById("addCardModal")?.classList.contains("hidden") && document.getElementById("addCardPhoto")?.files?.[0]===file) {
       showAddCardMode("manual");
       renderAIIdentificationReview(data);
+      identifiedFrontFile=file;
       const catalogResult = showAutomaticCatalogMatch(data);
       // High-confidence, unambiguous matches proceed straight to the
       // ownership editor; the user never has to search the catalog.
@@ -8679,6 +8685,7 @@ function createManualMissingCard(event) {
     card_number:clean(values.number), parallel:clean(values.parallel),
     confidence:"Manual — unverified"
   };
+  identifiedFrontFile=null;
   latestAIIdentification = data;
   renderAIIdentificationReview(data);
   // The explicit Add button saves the card immediately; admin review follows.
@@ -8756,7 +8763,16 @@ async function chooseCardFromLibrary(cardId) {
   // A catalog selection is an add action. Save the first copy immediately,
   // without changing any existing grade, quantity or ownership status.
   const ownerId = String(currentUser.id);
-  const scanPhotos=latestAIIdentification&&findAIInCatalog(latestAIIdentification).exact.some(c=>String(c.card_id)===String(cardId))?selectedScanPhotos():null;
+  let scanPhotos=null;
+  if(latestAIIdentification&&identifiedFrontFile){
+    const candidate=selectedScanPhotos();
+    if(candidate.front&&candidate.share&&!getCardImage(card,"front")){
+      const exact=findAIInCatalog(latestAIIdentification).exact.some(c=>String(c.card_id)===String(cardId));
+      // Manual selection is allowed, but never attach a scan to a similar
+      // variant without the collector explicitly confirming the exact image.
+      if(exact||confirm("Does your scanned front show this exact card and variant? "+card.name+" · "+(card.year_made||"")+" · #"+(card.card_number||"—")+" · "+(card.parallel||"Base / unspecified")+". Choose Cancel to add without sharing the image."))scanPhotos=candidate;
+    }
+  }
   if(catalogRepair && (catalogRepair.userId!==ownerId || !clean(card.card_number) || !confirm("Replace the incomplete catalog link with "+card.name+" #"+card.card_number+"? Your collection details will be preserved.")))return;
   try {
     const linked = await ensureSupabaseCard(card);
@@ -9664,7 +9680,8 @@ async function saveIdentifiedOwnership(card,userId){
   return result.data;
 }
 function selectedScanPhotos(){
-  return {front:document.getElementById("addCardPhoto")?.files?.[0]||null,share:document.getElementById("shareScanFront")?.checked===true};
+  const file=document.getElementById("addCardPhoto")?.files?.[0]||null;
+  return {front:file===identifiedFrontFile?file:null,share:document.getElementById("shareScanFront")?.checked===true};
 }
 async function saveScanPhotos(owned,cardId,userId,photos){
   // Optional shared front only; never blocks collection saving or pricing.
