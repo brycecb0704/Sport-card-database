@@ -85,6 +85,16 @@ const stub=`window.supabase={createClient:()=>{
        const compressed=await SharedMedia.compress(blob,kind);const bitmap=await createImageBitmap(compressed);
        if(compressed.type!=="image/webp"||compressed.size>cap||bitmap.width>maxW||bitmap.height>maxH)throw Error("Compact image limits exceeded");bitmap.close();
      }
+     // Simulate Safari returning PNG when WebP encoding is unavailable.
+     const original=HTMLCanvasElement.prototype.toBlob;
+     try{
+      HTMLCanvasElement.prototype.toBlob=function(callback,type,quality){return original.call(this,callback,type==="image/webp"?"image/png":type,quality);};
+      for(const [kind,maxW,maxH,cap] of [["card",600,840,40960],["player",256,256,15360]]){
+       const compressed=await SharedMedia.compress(blob,kind),bitmap=await createImageBitmap(compressed);
+       if(compressed.type!=="image/jpeg"||compressed.size>cap||bitmap.width>maxW||bitmap.height>maxH)throw Error("Safari JPEG fallback limits exceeded");
+       bitmap.close();
+      }
+     }finally{HTMLCanvasElement.prototype.toBlob=original;}
      return c.toDataURL("image/png").split(",")[1];
    });
    await page.route("https://media-fixture.invalid/**",route=>route.fulfill({contentType:"image/png",body:Buffer.from(png,"base64")}));
