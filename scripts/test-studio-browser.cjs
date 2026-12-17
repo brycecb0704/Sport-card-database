@@ -27,6 +27,23 @@ const stub=`window.supabase={createClient:()=>{
    await page.route("**/*",route=>{const u=route.request().url();if(u.startsWith(url))return route.continue();if(u.includes("supabase-js"))return route.fulfill({contentType:"application/javascript",body:stub});if(u.includes("JsBarcode"))return route.fulfill({contentType:"application/javascript",body:"window.JsBarcode=()=>{};"});return route.abort();});
    await page.goto(url);await page.waitForFunction(()=>typeof showApplication==="function"&&typeof CollectorGame!=="undefined");
    await page.waitForTimeout(100);
+   // Public catalog caching: real IndexedDB, isolated test data; no live requests.
+   await page.evaluate(async()=>{
+    const key=GOOGLE_CATALOG_SHEET_ID+":normalized-v1",old=loadGoogleSheetTab;
+    let calls=0,fail=false;
+    try{
+     loadGoogleSheetTab=async(name)=>{calls++;if(fail)throw Error("Fixture offline");return name==="Cards"?[{card_id:"cache-fixture",player_name:"Fixture Player",year:"2026",brand:"Topps",set_name:"Series 1",series:"Series 1",card_number:"001"}]:[{set_id:"fixture-set",year:"2026",brand:"Topps",set_name:"Series 1",series:"Series 1"}];};
+     const first=await loadCatalogFromGoogleSheets(true);
+     if(first.cards[0].card_number!=="001"||calls!==2)throw Error("First catalog load failed");
+     // Wait for the actual browser storage transaction.
+     for(let i=0;i<25&&!await PublicCatalogCache.read(key);i++)await new Promise(r=>setTimeout(r,20));
+     const second=await loadCatalogFromGoogleSheets();
+     if(!second.cached||calls!==2||second.cards[0].card_number!=="001")throw Error("Cache was not reused");
+     fail=true;
+     const offline=await loadCatalogFromGoogleSheets(true);
+     if(!offline.stale||offline.cards.length!==1)throw Error("Offline catalog recovery failed");
+    }finally{loadGoogleSheetTab=old;}
+   });
    // Exercise recovery UI with a fake auth service. No email or actual password change.
    await page.evaluate(()=>{supabaseClient.auth.resetPasswordForEmail=async(email,options)=>{window.testReset={email,redirect:options.redirectTo};return {error:null};};});
    await page.locator("#forgotPasswordButton").click();
