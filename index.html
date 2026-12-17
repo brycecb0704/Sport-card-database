@@ -8498,7 +8498,7 @@ async function identifyNewCardPhoto() {
       const catalogResult = showAutomaticCatalogMatch(data);
       // High-confidence, unambiguous matches proceed straight to the
       // ownership editor; the user never has to search the catalog.
-      if (!catalogRepair && catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
+      if (!catalogRepair && !data.recognition_fallback && catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
         const matchedCard = catalogResult.exact[0];
         await chooseCardFromLibrary(matchedCard.card_id);
         // Shared cached pricing runs independently of the ownership editor.
@@ -11219,7 +11219,7 @@ async function identifyCardFromImage(
     const status=document.getElementById("addCardPhotoStatus");
     if(status)status.textContent="Reading card details with Gemini…";
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),110000);
+    const timer=setTimeout(()=>controller.abort(),65000);
     let result;
     try {
       result=await supabaseClient
@@ -11228,7 +11228,7 @@ async function identifyCardFromImage(
         IDENTIFY_FUNCTION_NAME,
         {
           signal:controller.signal,
-          timeout:110000,
+          timeout:65000,
           body: {
             image: imagePayload.base64,
             mime_type: imagePayload.mimeType,
@@ -11250,6 +11250,7 @@ async function identifyCardFromImage(
     const data =
       result.data?.card ||
       result.data;
+    if(data&&result.data?.recognition?.fallback)data.recognition_fallback=true;
 
     if (!data) {
       throw new Error(
@@ -11265,6 +11266,7 @@ async function identifyCardFromImage(
       ? confidence.charAt(0).toUpperCase() + confidence.slice(1)
       : "Unconfirmed";
     const identificationNotes = String(data.notes || "").trim();
+    if(data.recognition_fallback)showToast("Backup recognizer used. Confirm the exact card before saving.","info");
     showToast(
       "Identification confidence: " + confidenceLabel + ". Review all fields before saving." +
         (identificationNotes ? " " + identificationNotes.slice(0, 180) : ""),
@@ -11318,83 +11320,39 @@ async function identifyCardFromImage(
 
 
 async function fileToBase64(file) {
-  // Shrink phone/laptop photos before sending them to the Edge Function.
-  // This reduces request size and keeps identification usable on the free tier.
-  try {
-    if (typeof createImageBitmap === "function") {
-      const bitmap = await createImageBitmap(file);
-      const maxDimension = 1440;
-      const scale = Math.min(
-        1,
-        maxDimension / Math.max(bitmap.width, bitmap.height)
-      );
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-
-      const context = canvas.getContext("2d");
-      if (!context) {
-        bitmap.close?.();
-        throw new Error("Could not prepare the photo.");
-      }
-
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close?.();
-
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          result => result ? resolve(result) : reject(new Error("Could not compress the photo.")),
-          "image/jpeg",
-          0.8
-        );
-      });
-
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(reader.error || new Error("Could not read the photo."));
-        reader.readAsDataURL(blob);
-      });
-
-      const comma = dataUrl.indexOf(",");
-      const base64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
-      if (base64.length > 5500000) {
-        throw new Error("The compressed photo is still too large. Try a smaller image.");
-      }
-
-      return {
-        base64,
-        mimeType: "image/jpeg"
-      };
-    }
-  } catch (error) {
-    console.warn("Photo compression failed; trying the original image:", error);
-  }
-
-  // Fallback for browsers that cannot decode or compress this image format.
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const comma = dataUrl.indexOf(",");
-      const base64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
-
-      if (base64.length > 5500000) {
-        reject(new Error("That photo is too large. Please choose a smaller JPG, PNG, or WebP image."));
-        return;
-      }
-
-      const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-      resolve({
-        base64,
-        mimeType: allowedTypes.includes(file.type) ? file.type : "image/jpeg"
-      });
-    };
-
-    reader.onerror = () => reject(reader.error || new Error("Could not read the photo."));
-    reader.readAsDataURL(file);
+  // Keep small card numbers readable; bound the network payload for each side.
+  const maxDimension=1440, targetBytes=350*1024;
+  let bitmap=null,objectUrl="";
+  const toBase64=blob=>new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve({base64:String(reader.result||"").split(",")[1]||"",mimeType:blob.type});
+    reader.onerror=()=>reject(Error("Could not read the photo."));
+    reader.readAsDataURL(blob);
   });
+  try{
+    if(typeof createImageBitmap==="function")try{bitmap=await createImageBitmap(file);}catch{}
+    let source=bitmap;
+    if(!source){objectUrl=URL.createObjectURL(file);source=new Image();source.src=objectUrl;await source.decode();}
+    const w=source.naturalWidth||source.width,h=source.naturalHeight||source.height;
+    if(!w||!h)throw Error("Invalid photo dimensions.");
+    const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+    if(!ctx)throw Error("Cannot prepare photo.");
+    const baseScale=Math.min(1,maxDimension/Math.max(w,h));
+    for(const resize of [1,.85,.7]){
+      canvas.width=Math.max(1,Math.round(w*baseScale*resize));
+      canvas.height=Math.max(1,Math.round(h*baseScale*resize));
+      ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.imageSmoothingQuality="high";ctx.drawImage(source,0,0,canvas.width,canvas.height);
+      for(const quality of [.82,.72,.62]){
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
+        if(blob?.type==="image/jpeg"&&blob.size<=targetBytes)return await toBase64(blob);
+      }
+    }
+    throw Error("Photo is too detailed to compress. Crop around the card and retry.");
+  }catch(error){
+    if(["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)&&file.size<=targetBytes)return await toBase64(file);
+    throw Error("Could not prepare a compact photo. Try a cropped JPG or PNG image.");
+  }finally{bitmap?.close();if(objectUrl)URL.revokeObjectURL(objectUrl);}
 }
 
 
