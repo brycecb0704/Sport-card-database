@@ -61,3 +61,17 @@ assert.deepEqual(ex.filterCards(group.cards,owned,{owned:"missing",sort:"number"
 assert.deepEqual(ex.filterCards(p.cards,owned,{set:ix.aliases.get("sheet-25"),sort:"year"},c=>ix.cardSets.get(c.card_id)).map(c=>c.card_id),["d"]);
 assert.equal(ex.stats([],owned).percent,0);
 console.log("Catalog explorer: set aliases, exact year/series separation, player grouping, ownership deduplication, progress, rarity, search and sorting passed.");
+
+const official={name:"2026 Topps Series 1",sport:"Baseball",year:"2026",brand:"Topps",series:"Series One",cards:[{card_id:"gold",parallel:"Gold",numbered:true,print_run:2026},{card_id:"base",parallel:"Base"},{card_id:"auto",autographed:true,parallel:"Gold",print_run:50}]};
+const ownedTypes=new Map([["gold",{quantity:2}],["auto",{quantity:1}]]);
+const detail=ex.breakdown(official,ownedTypes);
+assert.equal(ex.knownBaseTotal(official),350);
+assert.equal(ex.knownBaseTotal({...official,name:"2026 Topps Chrome"}),null);
+assert.equal(ex.knownBaseTotal({...official,series:"1986 Insert"}),null);
+assert.equal(detail[0].expected,350);
+assert.equal(detail[0].unique,0);
+assert.equal(detail.reduce((sum,row)=>sum+row.total,0),3);
+assert.equal(detail.reduce((sum,row)=>sum+row.unique,0),2);
+assert.deepEqual(ex.filterCards(official.cards,ownedTypes,{variation:ex.variationGroup(official.cards[0])}).map(c=>c.card_id),["gold"]);
+assert.equal(ex.breakdown({...official,cards:[]},new Map())[0].expected,350);
+console.log("Official base denominator and nonoverlapping variant progress passed.");
