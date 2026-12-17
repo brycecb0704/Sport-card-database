@@ -58,6 +58,18 @@ function updateCard(cardId,uuid,path){
  const master=getCard(cardId);if(master)master.front_image_path=path;
  const db=allSupabaseCards.find(x=>String(x.id)===String(uuid));if(db)db.front_image_path=path;
  CatalogExplorer.invalidate();renderAllScreens();
+ // Refresh the open card's image without reloading ownership or pricing.
+ const panel=document.getElementById("sharedFrontStatus");
+ if(panel?.dataset.cardId===String(cardId)){
+  const box=document.querySelector("#cardDetailBody .detail-image-box"),source=url(path);
+  if(box&&source){
+   const image=document.createElement("img");image.alt=master?.name||"Card front";image.decoding="async";image.referrerPolicy="no-referrer";
+   const fallback=document.createElement("div");fallback.className="shared-media-fallback";fallback.hidden=true;
+   if(master)fallback.innerHTML=studioCardPlaceholder(master);
+   image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
+   box.replaceChildren(image,fallback);image.src=source;
+  }
+ }
 }
 // Bound in-memory jobs: no permanent copies of the original camera file.
 const jobs=new Map(),statuses=new Map();
@@ -68,7 +80,7 @@ function report(cardId,user,state,message){
  const panel=document.getElementById("sharedFrontStatus");
  if(panel&&panel.dataset.cardId===String(cardId)){panel.textContent=message;panel.dataset.state=state;}
  const retry=document.getElementById("sharedFrontRetry");
- if(retry&&retry.dataset.cardId===String(cardId))retry.hidden=state==="saving"||state==="saved"||state==="existing";
+ if(retry&&retry.dataset.cardId===String(cardId))retry.hidden=retry.dataset.eligible!=="true"||state==="saving"||state==="saved"||state==="existing";
 }
 function status(cardId){return statuses.get(String(currentUser?.id||"")+"|"+cardId)||null;}
 async function contribute(owned,cardId,user,photos){
@@ -133,6 +145,7 @@ function mountRetry(container,card,owned){
  panel.textContent=previous?.message||(saved?"Shared front image available.":"No shared front image yet.");
  const eligible=!!owned&&Number(owned.quantity)>0&&["Collection","For Sale"].includes(owned.possession);
  button.hidden=!eligible||!!saved||previous?.state==="saving";
+ button.dataset.eligible=String(eligible);
  button.onclick=()=>{
   if(!sameUser(user)||!eligible)return;
   const input=document.createElement("input");input.type="file";input.accept="image/*";
