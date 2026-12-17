@@ -2071,6 +2071,7 @@
   <script src="assets/collector-game.js?v=6"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=4" />
   <script src="assets/catalog-explorer.js?v=6"></script>
+  <script src="assets/public-catalog-cache.js?v=1"></script>
   <script src="assets/shared-media.js?v=3"></script>
   <script src="assets/collector-community.js?v=1"></script>
   <link rel="stylesheet" href="assets/collector-community.css?v=1">
@@ -2272,6 +2273,7 @@
     </header>
 
 
+    <div id="studioLoadingStatus" role="status" aria-live="polite" hidden style="padding:9px 16px;text-align:center;font-size:13px;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--border)">Loading catalog and collection…</div>
     <nav class="mobile-collector-nav" aria-label="Mobile navigation">
       <button type="button" data-screen="home"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Home</button>
       <button type="button" data-screen="catalog"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>Catalog</button>
@@ -3873,6 +3875,7 @@
     CollectorGame.reset();
     CatalogExplorer.reset();
 
+    databaseLoadedUser="";
     allCards = [];
     allSets = [];
     allOwnership = [];
@@ -4418,6 +4421,9 @@
   // ============================================================
 
   let databaseLoadErrors = [];
+  let databaseLoadTask=null, databaseLoadUser="", databaseLoadedUser="";
+  let catalogFilterSource=null, catalogFilterLength=-1, catalogFilterSets=null;
+  const catalogNameOrder=new Intl.Collator(undefined,{sensitivity:"base"});
 
   async function safeTableLoad(client, source, table, select = "*", filter = q=>q) {
     // PostgREST normally caps an unpaginated SELECT at 1,000 rows.
@@ -4480,12 +4486,12 @@
     return v === "true" || v === "yes" || v === "y" || v === "1" || v === "x";
   }
 
-  async function loadGoogleSheetTab(sheetName) {
+  async function loadGoogleSheetTab(sheetName, force=false) {
     const cacheKey =
       "sportsCardCatalog_" + sheetName;
 
-    const cached =
-      localStorage.getItem(cacheKey);
+    let cached=null;
+    if(!force)try{cached=localStorage.getItem(cacheKey);}catch{}
 
     if (cached) {
       try {
@@ -4500,7 +4506,7 @@
           return parsed.rows;
         }
       } catch (error) {
-        localStorage.removeItem(cacheKey);
+        try{localStorage.removeItem(cacheKey);}catch{}
       }
     }
 
@@ -4511,7 +4517,7 @@
       encodeURIComponent(sheetName)+"&headers=1";
 
     const response = await fetch(url, {
-      cache: "default",signal:AbortSignal.timeout(30000)
+      cache: force?"no-cache":"default",signal:AbortSignal.timeout(30000)
     });
 
     if (!response.ok) {
@@ -4533,7 +4539,8 @@
     }
 
     const data = JSON.parse(match[1]);
-    const table = data.table || {};
+    if(data.status==="error"||!data.table||!Array.isArray(data.table.rows))throw Error("Google Sheets did not return catalog rows.");
+    const table = data.table;
     const cols = (table.cols || []).map(
       (col, index) =>
         String(col.label || col.id || "column_" + index)
@@ -4705,7 +4712,7 @@
 
       cards.push(card);
 
-      if (index > 0 && index % 1000 === 0) {
+      if (index > 0 && index % 4000 === 0) {
         await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
@@ -4713,53 +4720,59 @@
     return cards;
   }
 
-  async function loadCatalogFromGoogleSheets() {
-    const [cardRows, setRows] = await Promise.all([
-      loadGoogleSheetTab("Cards"),
-      loadGoogleSheetTab("Sets")
-    ]);
-
-    const sets = normalizeGoogleSetRows(setRows);
-    const cards = await normalizeGoogleCardRows(cardRows, sets);
-
-    return {
-      cards: cards,
-      sets: sets
-    };
+  async function loadCatalogFromGoogleSheets(force=false) {
+    const key=GOOGLE_CATALOG_SHEET_ID+":normalized-v1";
+    const cache=typeof PublicCatalogCache!=="undefined"?PublicCatalogCache:null;
+    const cached=cache?await cache.read(key):null;
+    if(cached?.fresh&&!force)return {cards:cached.cards,sets:cached.sets,cached:true};
+    try{
+      const [cardRows,setRows]=await Promise.all([
+        loadGoogleSheetTab("Cards",force),loadGoogleSheetTab("Sets",force)
+      ]);
+      const sets=normalizeGoogleSetRows(setRows);
+      const cards=await normalizeGoogleCardRows(cardRows,sets);
+      if(!cards.length)throw Error("Google Sheets returned an empty card catalog.");
+      const catalog={cards,sets};
+      // Cache only the public sheet snapshot, before merging private user records.
+      if(cache)void cache.write(key,catalog);
+      return catalog;
+    }catch(error){
+      if(cached)return {cards:cached.cards,sets:cached.sets,cached:true,stale:true,warning:String(error?.message||error)};
+      throw error;
+    }
   }
 
   const communityOwnershipFields="user_id,card_id,quantity,possession,grade,grading_company,for_sale_price";
   async function loadSessionOwnership(userId){
-    const own=await safeTableLoad(supabaseClient,"users","card_ownership","*",q=>q.eq("user_id",userId).order("card_id"));
+    const ownTask=safeTableLoad(supabaseClient,"users","card_ownership","*",q=>q.eq("user_id",userId).order("card_id"));
     // Prefer the restricted database view; until migration 015 is applied,
     // read only public columns from the old table, never other users' notes.
     const probe=await supabaseClient.from("community_card_ownership").select("card_id").limit(1);
     const table=probe.error?"card_ownership":"community_card_ownership";
-    const others=await safeTableLoad(supabaseClient,"community",table,communityOwnershipFields,q=>q.neq("user_id",userId).in("possession",["Collection","For Sale"]).gt("quantity",0).order("user_id").order("card_id"));
+    const [own,others]=await Promise.all([ownTask,safeTableLoad(supabaseClient,"community",table,communityOwnershipFields,q=>q.neq("user_id",userId).in("possession",["Collection","For Sale"]).gt("quantity",0).order("user_id").order("card_id"))]);
     return [...own,...others.map(r=>({...r,for_sale_price:r.possession==="For Sale"?r.for_sale_price:null}))];
   }
-  async function loadDatabase() {
-    const loadingUserId=String(currentUser?.id||"");
-    if(!loadingUserId)return;
-    databaseLoadErrors = [];
-
-    showToast(
-      "Connecting to the card database...",
-      "info"
-    );
-
-    let catalog = null;
-
-    try {
-      catalog = await loadCatalogFromGoogleSheets();
-    } catch (error) {
-      console.error("Google Sheets catalog error:", error);
-
-      databaseLoadErrors.push({
-        table: "Google Sheets Catalog",
-        message: error.message || String(error)
-      });
-    }
+  function loadDatabase(force=false) {
+    const user=String(currentUser?.id||"");if(!user)return Promise.resolve();
+    if(databaseLoadTask&&databaseLoadUser===user)return databaseLoadTask;
+    databaseLoadUser=user;
+    const task=loadDatabaseOnce(user,force);
+    databaseLoadTask=task;
+    const clear=()=>{if(databaseLoadTask===task){databaseLoadTask=null;databaseLoadUser="";const banner=document.getElementById("studioLoadingStatus");if(banner)banner.hidden=true;}};
+    task.then(clear,clear);
+    return task;
+  }
+  async function loadDatabaseOnce(loadingUserId,force) {
+    databaseLoadErrors=[];
+    const banner=document.getElementById("studioLoadingStatus");
+    if(banner){banner.hidden=false;banner.textContent=databaseLoadedUser===loadingUserId?"Refreshing catalog and collection…":"Loading catalog and collection…";}
+    // Start both independent sources together. The slow Sheets download must
+    // not delay the Supabase requests.
+    const catalogTask=loadCatalogFromGoogleSheets(force).catch(error=>{
+      console.error("Google Sheets catalog error:",error);
+      databaseLoadErrors.push({table:"Google Sheets Catalog",message:String(error?.message||error)});
+      return null;
+    });
 
     const [
       ownership,
@@ -4769,7 +4782,8 @@
       supabaseCards,
       teams,
       players,
-      supabaseSets
+      supabaseSets,
+      catalog
     ] = await Promise.all([
 
       loadSessionOwnership(loadingUserId),
@@ -4821,11 +4835,12 @@
         "users",
         "card_sets",
         "*"
-      )
+      ),catalogTask
 
     ]);
 
     if(String(currentUser?.id||"")!==loadingUserId)return;
+    if(catalog?.stale)databaseLoadErrors.push({table:"Google Sheets Catalog",message:"Using cached catalog because refresh failed. "+catalog.warning});
     const sheetCards = catalog ? catalog.cards : [];
     const sheetSets = catalog ? catalog.sets : [];
     allOwnership = ownership;
@@ -4879,7 +4894,7 @@
       return !clean(master.card_number)&&clean(bridge?.card_number)?{...master,card_number:bridge.card_number}:master;
     });
     allCards = [...reviewedSheetCards, ...supabaseOnlyCards].sort(
-      (a, b) => clean(a.name).localeCompare(clean(b.name))
+      (a,b)=>catalogNameOrder.compare(clean(a.name),clean(b.name))
     );
 
     allSets = [...sheetSets];
@@ -4984,6 +4999,7 @@
     currentProfile =
       getProfile(currentUser?.id);
 
+    databaseLoadedUser=loadingUserId;
     updateUserInterface();
     populateAllFilters();
 
@@ -5002,7 +5018,7 @@
       );
     } else {
       showToast(
-        "Catalog loaded from Google Sheets.",
+        catalog?.cached?"Catalog ready from device cache.":"Catalog loaded from Google Sheets.",
         "success"
       );
     }
@@ -5023,8 +5039,10 @@
     showScreen(activeScreen || "home");
 
     await loadDatabase();
-    await AdminMode.refresh();
+    if(!currentUser||passwordRecovery)return;
     showScreen(activeScreen || "home");
+    // Admin mode refresh is independent of collection display.
+    void AdminMode.refresh();
   }
 
 
@@ -5436,44 +5454,27 @@ function getCurrentUserOwnershipSummary() {
   }
 
 
-  function populateAllFilters() {
-
-    const sports =
-      uniqueValues(
-        allCards.map(card => card.sport)
-      );
-
-    const years =
-      uniqueValues(
-        allCards.map(card => card.year_made)
-      );
-
-    const sets =
-      uniqueValues(
-        allSets.map(set => set.name)
-      );
-
-    const grades =
-      uniqueValues(
-        allOwnership.map(item => item.grade)
-      );
-
-    setSelectOptions(
-      "catalogSport",
-      sports,
-      "All Sports"
-    );
-
-    setSelectOptions(
-      "catalogYear",
-      years,
-      "All Years"
-    );
-
+  function populateCatalogFiltersIfNeeded(){
+    if(catalogFilterSource===allCards&&catalogFilterLength===allCards.length&&catalogFilterSets===allSets)return;
+    catalogFilterSource=allCards;catalogFilterLength=allCards.length;catalogFilterSets=allSets;
+    setSelectOptions("catalogSport",uniqueValues(allCards.map(c=>c.sport)),"All Sports");
+    setSelectOptions("catalogYear",uniqueValues(allCards.map(c=>c.year_made)),"All Years");
     const setSelect=document.getElementById("catalogSet");
-    if(setSelect){const previous=setSelect.value;setSelect.replaceChildren(new Option("All sets",""));for(const [key,label] of CatalogExplorer.catalogSetOptions())setSelect.add(new Option(label,key));if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;}
+    if(setSelect){
+      const previous=setSelect.value,fragment=document.createDocumentFragment();
+      fragment.appendChild(new Option("All sets",""));
+      for(const [key,label] of CatalogExplorer.catalogSetOptions())fragment.appendChild(new Option(label,key));
+      setSelect.replaceChildren(fragment);
+      if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;
+    }
     setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
     setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
+  }
+  function populateAllFilters() {
+    catalogFilterSource=null;
+    if(activeScreen==="catalog")populateCatalogFiltersIfNeeded();
+    const sports=uniqueValues([...allSports.map(s=>s.name),...allSets.map(s=>s.sport)]);
+    const grades=uniqueValues(allOwnership.map(o=>o.grade));
 
     setSelectOptions(
       "collectionSport",
@@ -5744,7 +5745,7 @@ function getCurrentUserOwnershipSummary() {
       if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
       if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&!CatalogExplorer.cardTypes(card).includes(kind))return false;
       if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
-      return CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
+      return !q||CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
     });
     const priceCache=new Map(),price=c=>{if(!priceCache.has(c.card_id))priceCache.set(c.card_id,getDisplayValue(c));return priceCache.get(c.card_id);};
     const byName=(a,b)=>clean(a.name).localeCompare(clean(b.name));
@@ -5763,6 +5764,7 @@ function getCurrentUserOwnershipSummary() {
   let catalogFilterSignature="";
 
   function renderCatalog() {
+    populateCatalogFiltersIfNeeded();
     const signature=JSON.stringify(["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned","catalogSort"].map(id=>document.getElementById(id)?.value||""));
     if(signature!==catalogFilterSignature){catalogFilterSignature=signature;catalogDisplayLimit=100;}
 
@@ -7646,7 +7648,7 @@ function getCurrentUserOwnershipSummary() {
   }
 
   async function refreshData() {
-    await loadDatabase();
+    await loadDatabase(true);
     showScreen(activeScreen || "home");
   }
 
@@ -8731,6 +8733,7 @@ async function chooseCardFromLibrary(cardId) {
 
 
 function openAddCard() {
+  if(databaseLoadTask&&databaseLoadedUser!==String(currentUser?.id||"")){showToast("The catalog is still loading. Try Add Card when loading finishes.","info");return;}
   editingCardId = null;
 
   resetAddCardForm();
