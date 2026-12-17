@@ -6,7 +6,7 @@ const save=html.slice(html.indexOf("function cacheSavedOwnership("),html.indexOf
 const modal=html.slice(html.indexOf("async function saveOwnershipFromModal("),html.indexOf("// DELETE OWNERSHIP",html.indexOf("async function saveOwnershipFromModal(")));
 assert(!modal.includes("await loadDatabase()"),"Save must not reload the master catalog");
 assert(!save.includes("await CollectorGame.refresh"),"XP must not block ownership save");
-assert(!scan.includes("40000"),"Premature 40s cutoff removed");
+assert(scan.includes("65000"),"Browser deadline leaves room for the bounded backend fallback");
 (async()=>{
  const statuses=[],toasts=[],filled=[];
  const nodes={addCardPhotoStatus:{textContent:""}};
@@ -17,7 +17,7 @@ assert(!scan.includes("40000"),"Premature 40s cutoff removed");
  {getElementById:id=>nodes[id]}, {id:"user"},(...a)=>toasts.push(a),c=>filled.push(c),"identify-card",
  (fn,ms)=>{timerDelay=ms;return 7;},id=>{assert.equal(id,7);cleared=true;},console);
  assert.deepEqual(await identify({name:"front.jpg"},{name:"back.jpg"}),card);
- assert.equal(timerDelay,110000);assert.equal(requestOptions.timeout,110000);assert.ok(requestOptions.signal instanceof AbortSignal);
+ assert.equal(timerDelay,65000);assert.equal(requestOptions.timeout,65000);assert.ok(requestOptions.signal instanceof AbortSignal);
  assert.equal(requestOptions.body.back_image,"abc");assert(cleared);assert.deepEqual(filled,[card]);
  const allOwnership=[],ownershipByUserCard=new Map(),ownershipsByCard=new Map();
  let xpCalled=0,invalidated=0;
