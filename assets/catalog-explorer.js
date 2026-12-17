@@ -203,10 +203,10 @@ function imageFor(kind,g){
 }
 function progress(s){return '<div class="browse-progress"><div><strong>'+num(s.unique)+' / '+num(s.total)+'</strong><span>'+pct(s.percent)+' catalog coverage</span></div><progress max="'+Math.max(1,s.total)+'" value="'+s.unique+'" aria-label="Catalog cards owned"></progress></div>';}
 function setProgress(s,g){
- const base=knownBaseTotal(g);
+ const base=knownBaseTotal(g),declared=[...(g.declared||[])];
  // No trusted master denominator exists in the current schema. Never show
  // an imported-row count as completion of the manufacturer's entire release.
- return '<div class="browse-progress set-master-progress"><div><strong>Overall completion</strong><span>Full checklist total unknown</span></div><h3>'+num(s.unique)+' owned <small>/ '+num(s.total)+' loaded entries</small></h3><progress max="'+Math.max(1,s.total)+'" value="'+s.unique+'" aria-label="Owned loaded catalog entries"></progress><p>Loaded checklist progress only'+(base?' · '+num(base)+' official base cards':"")+'</p></div>';
+ return '<div class="browse-progress set-master-progress"><div><strong>Overall completion</strong><span>Full checklist total unknown</span></div><h3>'+num(s.unique)+' owned <small>/ '+num(s.total)+' loaded entries</small></h3><progress max="'+Math.max(1,s.total)+'" value="'+s.unique+'" aria-label="Owned loaded catalog entries"></progress><p>Loaded checklist progress only'+(base?' · '+num(base)+' official base cards':"")+(declared.length===1?' · '+num(declared[0])+' declared entries (scope unconfirmed)':declared.length>1?' · conflicting source totals':"")+'</p></div>';
 }
 function variationProgress(g,owned){
  const rows=breakdown(g,owned);
@@ -217,7 +217,7 @@ function variationProgress(g,owned){
   return '<button type="button" class="set-progress-row" data-set-variation="'+esc(r.label)+'"><div><strong>'+esc(r.label)+'</strong><span>'+esc(label)+'</span></div>'+(total?'<progress max="'+total+'" value="'+Math.min(total,r.unique)+'" aria-label="'+esc(r.label)+' progress"></progress>':"")+'<small>'+(r.expected?(r.unique>total?"Check duplicate catalog entries":pct(percent)+' complete · '+num(r.total)+' catalog entries loaded'):r.total?num(Math.max(0,r.total-r.unique))+' loaded entries missing · full total unknown':"No classified base entries loaded")+'</small></button>';
  }).join("")+(base?'<p class="browse-note">Official base size: <a href="https://ripped.topps.com/2026-topps-series-1-baseball-checklist/" target="_blank" rel="noopener noreferrer">Topps checklist</a>. Inserts and parallels are additional.</p>':"")+'</section>';
 }
-function coverageStats(s){return '<div class="browse-stat-grid"><div><span>Catalog entries</span><strong>'+num(s.total)+'</strong></div><div><span>You own</span><strong>'+num(s.unique)+'</strong></div><div><span>Still to collect</span><strong>'+num(s.missing)+'</strong></div><div><span>Copies owned</span><strong>'+num(s.copies)+'</strong></div><div><span>Priced subtotal</span><strong>'+money(s.value)+'</strong><small>'+num(s.priced)+' / '+num(s.unique)+' owned entries priced</small></div></div>';}
+function coverageStats(s,isSet=false){return '<div class="browse-stat-grid"><div><span>Catalog entries</span><strong>'+num(s.total)+'</strong></div><div><span>You own</span><strong>'+num(s.unique)+'</strong></div><div><span>'+(isSet?"Missing loaded entries":"Still to collect")+'</span><strong>'+num(s.missing)+'</strong></div><div><span>Copies owned</span><strong>'+num(s.copies)+'</strong></div><div><span>Priced subtotal</span><strong>'+money(s.value)+'</strong><small>'+num(s.priced)+' / '+num(s.unique)+' owned entries priced</small></div></div>';}
 function years(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>Number(b)-Number(a)||a.localeCompare(b));}
 function alpha(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function pageControls(total,p,size){const count=Math.max(1,Math.ceil(total/size));return '<div class="browse-pages"><button class="btn" data-browse-page="-1" '+(p<=1?'disabled':'')+'>Previous</button><span>Page '+num(p)+' of '+num(count)+' · '+num(total)+' results</span><button class="btn" data-browse-page="1" '+(p>=count?'disabled':'')+'>Next</button></div>';}
@@ -282,12 +282,12 @@ function drawDetail(kind,g,target){
  const list=filterCards(g.cards,owned,f,c=>ix.cardSets.get(id(c))||"",valueOf);
  f.page=Math.min(Math.max(1,f.page||1),Math.max(1,Math.ceil(list.length/detailSize)));
  const visible=list.slice((f.page-1)*detailSize,f.page*detailSize);
- const declared=g.declared?[...g.declared]:[];
+ 
  const details=kind==="players"?[g.sport,[...g.teams].join(" · "),years([...g.years]).slice(-1)[0]&&years([...g.years])[0]?years([...g.years]).slice(-1)[0]+"–"+years([...g.years])[0]:""].filter(Boolean).join(" · "):[g.year,g.brand,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ");
  const portrait=kind==="players"&&typeof SharedMedia!=="undefined"?SharedMedia.portrait(g):"";
  const portraitControl=kind==="players"&&typeof AdminMode!=="undefined"&&AdminMode.isActive()&&g.playerIds.size<=1?'<button type="button" class="btn" data-player-portrait-edit>Set player portrait</button>':"";
  const ambiguity=kind==="players"&&g.playerIds.size>1?'<p class="browse-note">Multiple player records share this name and sport. This is a catalog subject group, not a confirmed single-person identity.</p>':"";
- target.innerHTML=incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s)+
+ target.innerHTML=incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets")+
  (kind==="sets"?variationProgress(g,owned):ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
  '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
