@@ -21,16 +21,19 @@ function resolvePlayer(g){
 }
 function portrait(g){return url(resolvePlayer(g)?.headshot_path);}
 async function compress(file,kind){
- if(!file||!/^image\//i.test(file.type)||file.type==="image/svg+xml"||file.size>25*1024*1024)throw Error("Select a JPG, PNG or WebP photo under 25 MB.");
+ if(!file||(file.type&&!/^image\//i.test(file.type))||file.type==="image/svg+xml"||file.size>25*1024*1024)throw Error("Select a photo under 25 MB.");
  const maxW=kind==="player"?256:600,maxH=kind==="player"?256:840,limit=kind==="player"?15*1024:40*1024;
- const objectUrl=URL.createObjectURL(file);
+ let objectUrl="",bitmap=null;
  try{
-  const img=new Image();img.src=objectUrl;await img.decode();
-  if(!img.naturalWidth||!img.naturalHeight)throw Error("Could not read this image.");
-  const ratio=Math.min(1,maxW/img.naturalWidth,maxH/img.naturalHeight),canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+  if(typeof createImageBitmap==="function"){try{bitmap=await createImageBitmap(file);}catch{}}
+  let img=bitmap;
+  if(!img){objectUrl=URL.createObjectURL(file);img=new Image();img.src=objectUrl;await img.decode();}
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  if(!w||!h)throw Error("Could not read this image. Try a JPG or PNG.");
+  const ratio=Math.min(1,maxW/w,maxH/h),canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
   if(!ctx)throw Error("Image compression unavailable.");
-  for(const scale of [1,.9,.8,.7,.6]){
-   canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio*scale));
+  for(const scale of [1,.9,.8,.7,.6,.5,.4]){
+   canvas.width=Math.max(1,Math.round(w*ratio*scale));canvas.height=Math.max(1,Math.round(h*ratio*scale));
    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingQuality="high";ctx.drawImage(img,0,0,canvas.width,canvas.height);
    for(const quality of [.86,.76,.66,.56]){
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",quality));
@@ -39,7 +42,7 @@ async function compress(file,kind){
    }
   }
   throw Error("Image cannot fit the storage limit. Crop it tightly and try again.");
- }finally{URL.revokeObjectURL(objectUrl);}
+ }finally{bitmap?.close();if(objectUrl)URL.revokeObjectURL(objectUrl);}
 }
 function sameUser(user){return String(currentUser?.id||"")===user;}
 function requireUser(user,admin=false){if(!sameUser(user)||(admin&&!AdminMode.isActive()))throw Error("Session changed. Sign in or enable Admin Mode again.");}
@@ -56,16 +59,90 @@ function updateCard(cardId,uuid,path){
  const db=allSupabaseCards.find(x=>String(x.id)===String(uuid));if(db)db.front_image_path=path;
  CatalogExplorer.invalidate();renderAllScreens();
 }
+// Bound in-memory jobs: no permanent copies of the original camera file.
+const jobs=new Map(),statuses=new Map();
+function report(cardId,user,state,message){
+ if(!sameUser(user))return;
+ const key=user+"|"+cardId;statuses.delete(key);statuses.set(key,{state,message});
+ if(statuses.size>50)statuses.delete(statuses.keys().next().value);
+ const panel=document.getElementById("sharedFrontStatus");
+ if(panel&&panel.dataset.cardId===String(cardId)){panel.textContent=message;panel.dataset.state=state;}
+ const retry=document.getElementById("sharedFrontRetry");
+ if(retry&&retry.dataset.cardId===String(cardId))retry.hidden=state==="saving"||state==="saved"||state==="existing";
+}
+function status(cardId){return statuses.get(String(currentUser?.id||"")+"|"+cardId)||null;}
 async function contribute(owned,cardId,user,photos){
- if(!photos?.front||!photos.share||!sameUser(user)||front(getCard(cardId)))return;
- try{
-  const {data:card,error}=await supabaseClient.from("cards").select("id,front_image_path,game_catalog_blocked").eq("id",owned.card_id).single();
-  if(error||!card||card.front_image_path||card.game_catalog_blocked||!sameUser(user))return;
-  const path=await upload(photos.front,"card",card.id,user,false);requireUser(user);
-  const result=await supabaseClient.rpc("set_shared_card_front",{p_card_id:card.id,p_path:path});
-  if(result.error)throw result.error;
-  if(sameUser(user))updateCard(cardId,card.id,path);
- }catch(e){console.warn("Optional shared image not saved",e?.message||e);}
+ if(!photos?.front||!photos.share||!sameUser(user)||!owned?.card_id)return false;
+ const key=user+"|"+cardId;
+ if(jobs.has(key))return jobs.get(key);
+ const task=(async()=>{
+  report(cardId,user,"saving","Saving shared front image…");
+  const canonical=prefix+"cards/"+owned.card_id+"/front.webp";
+  try{
+   const read=async()=>{const {data,error}=await supabaseClient.from("cards").select("id,front_image_path,game_catalog_blocked").eq("id",owned.card_id).single();if(error||!data)throw error||Error("Catalog record unavailable");return data;};
+   const card=await read();requireUser(user);
+   if(String(card.front_image_path||"").trim()){
+    updateCard(cardId,card.id,card.front_image_path);
+    report(cardId,user,"existing","Already has a shared front image.");return true;
+   }
+   if(card.game_catalog_blocked)throw Error("Card identity needs admin correction before attaching an image.");
+   if(front(getCard(cardId))){report(cardId,user,"existing","Already has a catalog image.");return true;}
+   const bind=async()=>{requireUser(user);const {error}=await supabaseClient.rpc("set_shared_card_front",{p_card_id:card.id,p_path:canonical});if(error)throw error;};
+   let failure;
+   for(let attempt=0;attempt<2;attempt++){
+    try{
+     requireUser(user);
+     try{await upload(photos.front,"card",card.id,user,false);}
+     catch(error){
+      // A previous upload may have succeeded before the database link failed.
+      // The RPC validates the exact deterministic storage object and ownership.
+      try{await bind();failure=null;break;}catch{throw error;}
+     }
+     await bind();failure=null;break;
+    }catch(error){
+     failure=error;requireUser(user);
+     const latest=await read();
+     if(String(latest.front_image_path||"").trim()){
+      updateCard(cardId,card.id,latest.front_image_path);
+      report(cardId,user,"existing","Shared front image is saved.");return true;
+     }
+     if(attempt===0&&!/permission|policy|not authorized|bucket not found|403|42501|compression|WebP|could not read|storage limit/i.test(String(error?.message||error)))await new Promise(r=>setTimeout(r,700));
+     else break;
+    }
+   }
+   if(failure)throw failure;
+   requireUser(user);updateCard(cardId,card.id,canonical);
+   report(cardId,user,"saved","Shared front image saved.");return true;
+  }catch(e){
+   if(sameUser(user)){
+    const msg=String(e?.message||e);
+    report(cardId,user,"error","Card saved; front image not saved. "+msg+" Retry from this card.");
+    showToast("Card saved. Photo not saved — open the card to retry.","info");
+   }
+   console.warn("Shared image save failed",e?.message||e);return false;
+  }
+ })();
+ jobs.set(key,task);try{return await task;}finally{jobs.delete(key);}
+}
+function mountRetry(container,card,owned){
+ const panel=container?.querySelector("#sharedFrontStatus"),button=container?.querySelector("#sharedFrontRetry");
+ if(!panel||!button)return;
+ const id=String(card.card_id),user=String(currentUser?.id||"");
+ panel.dataset.cardId=id;button.dataset.cardId=id;
+ const saved=front(card),previous=status(id);
+ panel.textContent=previous?.message||(saved?"Shared front image available.":"No shared front image yet.");
+ const eligible=!!owned&&Number(owned.quantity)>0&&["Collection","For Sale"].includes(owned.possession);
+ button.hidden=!eligible||!!saved||previous?.state==="saving";
+ button.onclick=()=>{
+  if(!sameUser(user)||!eligible)return;
+  const input=document.createElement("input");input.type="file";input.accept="image/*";
+  input.onchange=()=>{
+   const file=input.files?.[0];if(!file||!sameUser(user))return;
+   if(!confirm("Share the front photo of this exact card and variant with all collectors?"))return;
+   void contribute(owned,id,user,{front:file,share:true});
+  };
+  input.click();
+ };
 }
 let editSeq=0;
 function edit(kind,subject){
@@ -116,5 +193,5 @@ function edit(kind,subject){
  dlg.showModal();
 }
 function close(){const dlg=document.getElementById("sharedMediaDialog");editSeq++;if(dlg?.open)dlg.close();dlg?.querySelector("form")?.reset();}
-root.SharedMedia={url,front,portrait,resolvePlayer,compress,contribute,edit,close};
+root.SharedMedia={url,front,portrait,resolvePlayer,compress,contribute,mountRetry,status,edit,close};
 })(globalThis);
