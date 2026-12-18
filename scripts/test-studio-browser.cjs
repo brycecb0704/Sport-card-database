@@ -67,7 +67,7 @@ const stub=`window.supabase={createClient:()=>{
     allProfiles=[currentProfile];
     allSports=[{id:"baseball",name:"Baseball"},{id:"football",name:"Football"}];
     allSets=[{card_set_id:"set-2025",name:"2025 Topps Baseball",sport:"Baseball",year_made:2025,card_brand:"Topps",card_series:"Series 1",card_count:350},{card_set_id:"set-football",name:"2025 Panini Prizm",sport:"Football",year_made:2025,card_brand:"Panini",card_series:"Prizm",card_count:300}];
-    allCards=Array.from({length:14},(_,i)=>({card_id:"fixture-"+i,id:"00000000-0000-4000-8000-"+String(i+1).padStart(12,"0"),name:i===0?"A long player name with several parts":i===1?"Player Two":"Player "+(i+1),player_name:i===0?"A long player name with several parts":i===1?"Player Two":"Player "+(i+1),sport:i<10?"Baseball":"Football",year_made:2025,card_brand:i<10?"Topps":"Panini",card_series:i<10?"Series 1":"Prizm",card_set_id:i<10?"set-2025":"set-football",card_number:String(i+1),parallel:i===1?"Gold Refractor":"Base",print_run:i===1?99:null,verified:i<3,rookie:i===2,game_catalog_trusted:i<3,numbered:i===1}));
+    allCards=Array.from({length:14},(_,i)=>({card_id:"fixture-"+i,id:"00000000-0000-4000-8000-"+String(i+1).padStart(12,"0"),name:i===0?"A long player name with several parts":i===1?"Player Two":"Player "+(i+1),player_name:i===0?"A long player name with several parts":i===1?"Player Two":"Player "+(i+1),sport:i<10?"Baseball":"Football",team:i===0?"LSU Tigers":i===1?"千葉ロッテマリーンズ":"",year_made:2025,card_brand:i<10?"Topps":"Panini",card_series:i<10?"Series 1":"Prizm",card_set_id:i<10?"set-2025":"set-football",card_number:String(i+1),parallel:i===1?"Gold Refractor":"Base",print_run:i===1?99:null,verified:i<3,rookie:i===2,game_catalog_trusted:i<3,numbered:i===1}));
     allSupabaseCards=allCards;
     cardById=new Map(allCards.map(c=>[c.card_id,c]));setById=new Map(allSets.map(c=>[c.card_set_id,c]));
     supabaseCardById=new Map(allCards.map(c=>[c.id,c]));supabaseCardByCatalogId=new Map(allCards.map(c=>[c.card_id,c]));
@@ -107,6 +107,11 @@ const stub=`window.supabase={createClient:()=>{
    await page.evaluate(()=>showScreen("sets"));await page.locator("#setsResults .browse-directory-card").first().click();await checkOverflow("set detail "+viewport.width);
    await page.evaluate(()=>showScreen("catalog"));await checkOverflow("catalog "+viewport.width);
    assert.equal(await page.locator("#catalogResults .card-tile").count(),14);
+   await page.locator("#catalogTeam").selectOption("LSU Tigers");
+   assert.equal(await page.locator("#catalogResults .card-tile").count(),1);
+   await page.locator("#catalogTeam").selectOption("千葉ロッテマリーンズ");
+   assert.equal(await page.locator("#catalogResults .card-tile").count(),1);
+   await page.locator("#catalogTeam").selectOption("");
    assert.equal(await page.locator("#catalogResults .studio-card-placeholder").count(),14);
    await page.screenshot({path:"artifacts/catalog-"+viewport.width+".png",fullPage:true});
    // Real client compression and front-only image display; no external calls.

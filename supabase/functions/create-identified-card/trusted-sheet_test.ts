@@ -45,3 +45,8 @@ Deno.test("card numbers survive alternative headers, formatted cells and raw CSV
  eq(exactSheetNumber([{...csv[0],source:"AI catalog export"}],"base-123"),null);
  eq(canonicalCard(csv[1])?.card_number,"007");
 });
+
+Deno.test("printed college and Japanese team names survive catalog lookup",()=>{
+ eq(canonicalCard({...row,school:"LSU Tigers"})?.team,"LSU Tigers");
+ eq(canonicalCard({...row,team_name:"千葉ロッテマリーンズ"})?.team,"千葉ロッテマリーンズ");
+});

@@ -206,7 +206,7 @@
         if(!syncCursor)break;
       }
       status.textContent+=(syncCursor?". More cards remain; choose Continue sync.":". Finished this pass. Mismatches remain pending for review.");
-      button.textContent=syncCursor?"Continue sync":"Sync master catalog rewards";
+      button.textContent=syncCursor?"Continue sync":"Sync master catalog rewards and teams";
       await refresh({force:true});
     }catch(error){
       status.textContent="Sync stopped safely: "+String(error?.message||error)+". Retry to resume.";
