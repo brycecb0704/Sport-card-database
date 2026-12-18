@@ -4,6 +4,7 @@ create table if not exists public.collector_copy_progress (
  user_id uuid not null references public.profiles(id) on delete cascade,
  card_id uuid not null references public.cards(id) on delete cascade,
  highest_quantity integer not null check(highest_quantity>=1),
+ first_earned_at timestamptz not null,
  primary key(user_id,card_id)
 );
 create table if not exists public.collector_copy_rewards (
@@ -28,8 +29,9 @@ begin
  if p_quantity is null or p_quantity<1 or not exists(
   select 1 from public.collector_card_rewards r where r.user_id=p_user and r.card_id=p_card
  ) then return; end if;
- insert into public.collector_copy_progress(user_id,card_id,highest_quantity)
- values(p_user,p_card,1) on conflict do nothing;
+ insert into public.collector_copy_progress(user_id,card_id,highest_quantity,first_earned_at)
+ select p_user,p_card,1,r.earned_at from public.collector_card_rewards r
+ where r.user_id=p_user and r.card_id=p_card on conflict do nothing;
  select highest_quantity into previous from public.collector_copy_progress
  where user_id=p_user and card_id=p_card for update;
  if p_quantity>previous then
@@ -61,6 +63,11 @@ create or replace function public.collector_copy_on_base_reward()
 returns trigger language plpgsql security definer set search_path=public as $$
 declare q integer;
 begin
+ -- Restore the original award date after a catalog block is reversed.
+ update public.collector_card_rewards r set earned_at=p.first_earned_at
+ from public.collector_copy_progress p
+ where r.user_id=new.user_id and r.card_id=new.card_id
+ and p.user_id=r.user_id and p.card_id=r.card_id;
  select quantity into q from public.card_ownership
  where user_id=new.user_id and card_id=new.card_id and quantity>0
  and possession in ('Collection','For Sale');
