@@ -6,7 +6,8 @@ const esc=v=>escapeHtml(v),norm=v=>String(v??"").trim().toLowerCase(),num=v=>Num
 let session="",profileId="",mode="collectors",query="",sport="",status="",sort="name",page=1,live=null,refreshing=false,notice="",seq=0,attempted=false;
 const size=24;
 let inventoryCache=null;
-function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";attempted=false;inventoryCache=null;seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
+const progressCache=new Map();
+function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";attempted=false;inventoryCache=null;progressCache.clear();seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
 function ensure(){if(session!==String(currentUser?.id||""))reset();return !!session;}
 function publicProfile(p){return {id:String(p.id),display_name:p.display_name,username:p.username,bio:p.bio,created_at:p.created_at};}
 function label(p){return [p.display_name,p.username].map(v=>String(v||"").trim()).find(v=>v&&!/^(collector(?:-[a-f0-9-]+)?|user)$/i.test(v))||(p.id===session?"You":"Collector");}
@@ -41,6 +42,49 @@ function pagination(n){const pages=Math.max(1,Math.ceil(n/size));page=Math.min(p
 const metric=(n,l)=>'<div><strong>'+esc(n)+'</strong><small>'+esc(l)+'</small></div>';
 function avatar(p){return '<span class="community-avatar" aria-hidden="true">'+esc(initials(label(p)))+'</span>';}
 function options(items,value){return items.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===value?"selected":"")+'>'+esc(l)+'</option>').join("");}
+function profileStats(p){
+ const sports=new Map(),teams=new Map(),players=new Map(),sets=new Map(),years=new Map(),rarities=new Map(),grades=new Map();
+ let value=0,priced=0,graded=0,highest=null;
+ const add=(map,key,n=1)=>{if(key)map.set(key,(map.get(key)||0)+n);};
+ for(const r of p.rows){
+  const c=r.card;if(!c)continue;
+  add(sports,r.sport,r.quantity);add(teams,c.team||allTeams.find(t=>String(t.id)===String(getSupabaseCard(r.cardId)?.team_id||""))?.name,r.quantity);add(years,String(c.year_made||""),r.quantity);
+  if(c.player_name||c.name)add(players,(c.player_name||c.name)+" · "+r.sport,r.quantity);
+  const set=CatalogExplorer.catalogSetKey(c);if(set)add(sets,[c.year_made,c.card_brand,getSetName(c)].filter(Boolean).join(" · ")||set,r.quantity);
+  if(r.grade||r.grading_company)graded+=r.quantity;
+  add(grades,[r.grading_company,r.grade].filter(Boolean).join(" ")||"Ungraded",r.quantity);
+  const v=getDisplayValue(c);if(v>0){value+=v*r.quantity;priced++;if(!highest||v>highest.value)highest={name:c.name,value:v};}
+  const db=getSupabaseCard(r.cardId)||c,xp=CollectorGame.rarityXP(db);
+  add(rarities,xp?CollectorGame.rarityLabel(xp):"Pending review",r.quantity);
+ }
+ const breakdown=(map,title)=>'<details class="community-breakdown"><summary>'+esc(title)+'</summary>'+
+  ([...map].sort((a,b)=>b[1]-a[1]).map(([label,n])=>'<div><span>'+esc(label)+'</span><strong>'+esc(n.toLocaleString())+'</strong></div>').join("")||'<p>None recorded</p>')+'</details>';
+ const progress=progressCache.get(p.id);
+ let game='<p class="muted">Loading game statistics…</p>';
+ if(progress?.error)game='<p class="muted">Game statistics unavailable. Check the public statistics database migration.</p>';
+ else if(progress?.data){
+  const d=progress.data,level=CollectorGame.levelInfo(num(d.xp));
+  game='<div class="community-metrics">'+metric(num(d.xp).toLocaleString(),"Lifetime XP")+metric(level.level,"Level · "+level.title)+metric(num(d.rare_count).toLocaleString(),"Rare rewards")+metric(num(d.weekly_count).toLocaleString(),"Unique rewards this week")+'</div>'+
+   '<p class="muted">Rewarded unique cards: '+num(d.rewarded_unique).toLocaleString()+' · Rewarded extra copies: '+num(d.rewarded_extra_copies).toLocaleString()+' · Rare rewards this week: '+num(d.weekly_rare_count).toLocaleString()+'</p>'+
+   '<progress class="game-xp-bar" max="100" value="'+level.percent+'" aria-label="Level progress"></progress><p class="muted">'+num(level.remaining).toLocaleString()+' XP to next level · Copy XP: '+num(d.copy_xp).toLocaleString()+' · Milestone XP: '+num(d.milestone_xp).toLocaleString()+' · Weekly bonus XP: '+num(d.weekly_bonus).toLocaleString()+'</p>';
+ }
+ return '<section class="community-stats"><h3>Collector statistics</h3><div class="community-metrics">'+
+  metric(money(value),"Estimated collection value")+metric(players.size,"Players")+metric(sets.size,"Sets")+metric(graded,"Graded copies")+'</div>'+
+  '<p class="muted">'+priced+' of '+p.rows.length+' unique cards have a catalog estimate.'+(highest?' Highest individual estimate: '+esc(highest.name)+' · '+esc(money(highest.value))+'.':"")+'</p>'+
+  '<h4>Game progress</h4>'+game+'<div class="community-breakdowns">'+breakdown(sports,"Sports · copies")+breakdown(teams,"Teams · copies")+breakdown(rarities,"Rarity · copies")+breakdown(years,"Years · copies")+breakdown(grades,"Grades · copies")+breakdown(players,"Players · copies")+breakdown(sets,"Sets · copies")+'</div></section>';
+}
+function loadProgress(id){
+ if(progressCache.has(id))return;
+ const user=session;progressCache.set(id,{loading:true});
+ void (async()=>{
+  try{
+   const {data,error}=await supabaseClient.rpc("collector_public_progress",{p_user_id:id});
+   if(error||!data)throw error||Error("No statistics");
+   if(session!==user)return;progressCache.set(id,{data});
+  }catch{if(session!==user)return;progressCache.set(id,{error:true});}
+  if(activeScreen==="community"&&profileId===id)draw();
+ })();
+}
 function cardRows(rows){
  const filtered=rows.filter(r=>(!sport||sport===r.sport)&&(!status||status===r.possession)&&(!query||CatalogExplorer.matches(query,[r.card?.name,r.card?.year_made,r.card?.card_brand,r.card?.card_series,r.card&&getSetName(r.card),r.card?.card_number,r.card?.parallel,r.sport].join(" "))));
  filtered.sort((a,b)=>sort==="quantity"?b.quantity-a.quantity:sort==="year"?num(b.card?.year_made)-num(a.card?.year_made):sort==="value"?getDisplayValue(b.card)-getDisplayValue(a.card):String(a.card?.name||"").localeCompare(String(b.card?.name||"")));
@@ -59,7 +103,8 @@ function draw(){
  const sorts=choices=>'<label>Sort by<select class="field" id="communitySort">'+options(choices,sort)+'</select></label>';
  const filters=rows=>'<div class="community-filters">'+search("Search cards…")+'<label>Sport<select class="field" id="communitySport">'+options([["","All sports"],...[...new Set(rows.map(r=>r.sport))].sort().map(v=>[v,v])],sport)+'</select></label><label>Status<select class="field" id="communityStatus">'+options([["","All active cards"],["Collection","Collection"],["For Sale","For sale"]],status)+'</select></label>'+sorts([["name","Card name"],["year","Newest year"],["quantity","Most copies"],["value","Highest catalog estimate"]])+'</div>';
  if(profileId&&p){
-  html+='<button class="btn community-back" data-community-back>← All collectors</button><section class="community-profile">'+avatar(p)+'<div class="community-profile-text"><h2>'+esc(label(p))+(p.id===session?' <small>(You)</small>':"")+'</h2><p>@'+esc(p.username||"collector")+'</p>'+(p.created_at?'<small>Member since '+esc(formatDate(p.created_at))+'</small>':"")+(p.bio?'<p class="community-bio">'+esc(p.bio)+'</p>':"")+'</div><div class="community-metrics">'+metric(p.rows.length,"Unique cards")+metric(p.copies,"Total copies")+metric(p.sports.size,"Sports")+metric(p.sale,"Copies for sale")+'</div></section><div class="studio-section-head"><div><h2>Collection</h2><p>Read-only collection overview</p></div></div>'+filters(p.rows);
+  loadProgress(p.id);
+  html+='<button class="btn community-back" data-community-back>← All collectors</button><section class="community-profile">'+avatar(p)+'<div class="community-profile-text"><h2>'+esc(label(p))+(p.id===session?' <small>(You)</small>':"")+'</h2><p>@'+esc(p.username||"collector")+'</p>'+(p.created_at?'<small>Member since '+esc(formatDate(p.created_at))+'</small>':"")+(p.bio?'<p class="community-bio">'+esc(p.bio)+'</p>':"")+'</div><div class="community-metrics">'+metric(p.rows.length,"Unique cards")+metric(p.copies,"Total copies")+metric(p.sports.size,"Sports")+metric(p.sale,"Copies for sale")+'</div></section>'+profileStats(p)+'<div class="studio-section-head"><div><h2>Collection</h2><p>Read-only collection overview</p></div></div>'+filters(p.rows);
   const result=cardRows(p.rows);shown=result.shown;html+=result.html;
  }else if(mode==="cards"){
   const combined=new Map();for(const person of people)for(const r of person.rows){if(status&&status!==r.possession)continue;const old=combined.get(r.cardId);if(old){old.quantity+=r.quantity;old.possession=old.possession===r.possession?old.possession:"Mixed ownership";}else combined.set(r.cardId,{...r,grade:null,grading_company:null,for_sale_price:null});}

@@ -227,5 +227,6 @@ do $$ begin
 end $$;
 \ir test-copy-xp.sql
 \ir test-rarity-xp.sql
+\ir test-community-stats.sql
 rollback;
 \echo Collector database tests passed.
