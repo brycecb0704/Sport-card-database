@@ -4272,6 +4272,38 @@
     return matching;
   }
 
+  async function openAdminSharedPrice(card){
+    if(!AdminMode.isActive()){showToast("Enable Admin Mode first.","error");return;}
+    const existing=document.getElementById("adminSharedPriceDialog");if(existing)existing.remove();
+    const dialog=document.createElement("dialog");dialog.id="adminSharedPriceDialog";dialog.className="admin-price-dialog";
+    dialog.innerHTML='<form><h3>Edit shared price</h3><p>This value appears for all collectors until an admin clears it.</p><label>Price in USD<input type="number" min="0.01" max="9999999999.99" step="0.01" required class="field"></label><p role="status"></p><div class="collector-review-actions"><button class="btn btn-primary" type="submit">Save price</button><button class="btn" type="button" data-clear>Clear override</button><button class="btn" type="button" data-cancel>Cancel</button></div></form>';
+    dialog.style.cssText="max-width:min(92vw,420px);border:1px solid #64748b;border-radius:14px;padding:22px;color:inherit;background:var(--surface,#fff)";
+    document.body.append(dialog);
+    const form=dialog.querySelector("form"),input=form.querySelector("input"),status=form.querySelector('[role="status"]');
+    const price=getPrice(card.card_id);
+    if(price?.source==="admin_manual")input.value=String(price.estimated_value);
+    form.querySelector("[data-clear]").hidden=price?.source!=="admin_manual";
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    form.querySelector("[data-cancel]").onclick=()=>dialog.close();
+    async function save(value){
+      const buttons=[...form.querySelectorAll("button")];buttons.forEach(b=>b.disabled=true);status.textContent="Saving…";
+      try{
+        if(!AdminMode.isActive())throw Error("Admin Mode expired. Enable it again.");
+        const id=await resolveOwnershipCardId(card.card_id);
+        const {data,error}=await supabaseClient.rpc("admin_set_card_price",{p_card_id:id,p_price:value});
+        if(error)throw error;
+        allPrices=allPrices.filter(p=>!(String(p.card_id)===String(id)&&p.source==="admin_manual"));
+        if(data)allPrices.push(data);
+        dialog.close();showToast(value===null?"Shared price override cleared.":"Shared price saved.","success");
+        updateUserInterface();
+        if(String(selectedCard?.card_id)===String(card.card_id))void openCardDetail(card);
+      }catch(error){status.textContent=String(error?.message||error);}finally{buttons.forEach(b=>b.disabled=false);}
+    }
+    form.onsubmit=event=>{event.preventDefault();if(form.reportValidity())void save(Number(input.value));};
+    form.querySelector("[data-clear]").onclick=()=>void save(null);
+    dialog.showModal();
+  }
+
   let indexedPriceRows=null,indexedPriceLength=-1,priceRowsByCard=new Map();
   function getPrice(cardId) {
     if (!cardId) return null;
@@ -4285,6 +4317,9 @@
       String(price.card_id) === String(cardId);
     const supported = ["cardpricer_reference", "ebay_active_asking"];
     const rows=String(resolvedCardId)===String(cardId)?(priceRowsByCard.get(String(cardId))||[]):[...(priceRowsByCard.get(String(resolvedCardId))||[]),...(priceRowsByCard.get(String(cardId))||[])];
+    // A manually reviewed shared value remains active until an admin clears it.
+    const manual=rows.find(price=>matchesCard(price)&&price.source==="admin_manual"&&Number(price.estimated_value)>0);
+    if(manual)return manual;
     const recent = rows.filter(price =>
       matchesCard(price) &&
       supported.includes(String(price.source || "")) &&
@@ -6481,6 +6516,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="studio-card-primary-actions">
             <button type="button" class="btn btn-primary" onclick="${selectedOwnership?"openEditOwnership":"openAddOwnership"}(${escapeHtml(JSON.stringify(String(card.card_id)))})">${selectedOwnership?"Edit my card":"Add to collection"}</button>
             <button type="button" class="btn" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button>
+            ${AdminMode.isActive()?'<button type="button" class="btn" id="adminEditSharedPrice">Edit shared price</button>':""}
             ${selectedOwnership&&!clean(card.card_number)?'<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(card.card_id)))+')">Re-identify card</button>':""}
           </div>
           <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Exact-card estimates, not a guaranteed sale price.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
@@ -6491,7 +6527,7 @@ function getCurrentUserOwnershipSummary() {
                   <div class="price-box">
 
                     <div>
-                      <span>${Number(price.estimated_value) > 0 ? (price.source === "ebay_sold_comps" ? "Estimated Market Value (Sold Comps)" : price.source === "cardpricer_reference" ? "Estimated Reference Value (CardPricer)" : "Estimated Value (Active Listings)") : "Pricing Check — No Reliable Estimate"}</span>
+                      <span>${Number(price.estimated_value) > 0 ? (price.source === "admin_manual" ? "Admin-set Shared Value" : price.source === "ebay_sold_comps" ? "Estimated Market Value (Sold Comps)" : price.source === "cardpricer_reference" ? "Estimated Reference Value (CardPricer)" : "Estimated Value (Active Listings)") : "Pricing Check — No Reliable Estimate"}</span>
                       <strong>
                         ${
                           Number(price.estimated_value) > 0
@@ -6516,7 +6552,7 @@ function getCurrentUserOwnershipSummary() {
                       <span>Source</span>
                       <strong>
                         ${escapeHtml(
-                          price.source === "ebay_sold_comps"
+                          price.source === "admin_manual" ? "Administrator override" : price.source === "ebay_sold_comps"
                             ? "eBay Sold Listings"
                             : price.source === "cardpricer_reference"
                               ? "CardPricer Reference API"
@@ -6773,6 +6809,7 @@ function getCurrentUserOwnershipSummary() {
     `;
     if(typeof SharedMedia!=="undefined")SharedMedia.mountRetry(body,card,selectedOwnership);
     body.querySelectorAll("[data-owner-profile]").forEach(button=>button.onclick=()=>{closeModal("cardDetailModal");CollectorCommunity.open(button.dataset.ownerProfile);});
+    const priceEdit=body.querySelector("#adminEditSharedPrice");if(priceEdit)priceEdit.onclick=()=>openAdminSharedPrice(card);
     const mediaEdit=body.querySelector("#sharedCardFrontEdit");if(mediaEdit)mediaEdit.onclick=()=>SharedMedia.edit("card",card);
 
     const playerLink=document.getElementById("browseCardPlayer"),setLink=document.getElementById("browseCardSet");
@@ -10951,6 +10988,7 @@ function needsCardPriceRefresh(cardOrId, explicitSave=false) {
   if (!card) return false;
 
   const resolvedId = resolveSupabaseCardId(card.card_id || cardOrId);
+  if(!explicitSave&&getPrice(card.card_id)?.source==="admin_manual")return false;
   // Suppress repeated auto-retries for cards that the backend could not price.
   // A manual refresh still bypasses this short local cooldown.
   const failedAt = automaticPricingFailures.get(String(card.card_id || cardOrId)) || 0;

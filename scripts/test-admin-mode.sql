@@ -116,5 +116,6 @@ do $$ begin
  if (select file_size_limit from storage.buckets where id='shared-card-media')<>40960 then raise exception 'Storage cap missing';end if;
  if (select count(*) from public.players)<>1 then raise exception 'Portrait created duplicate players';end if;
 end $$;
+\ir test-admin-price.sql
 rollback;
 \echo Admin mode isolation tests passed.
