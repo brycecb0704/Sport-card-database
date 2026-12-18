@@ -93,11 +93,11 @@ for each row execute function public.collector_move_copy_history();
 
 -- Existing duplicates receive credit on migration day. Historical acquisition
 -- times for individual copies are unavailable.
-do $$ declare o record;begin
- for o in select o.user_id,o.card_id,o.quantity from public.card_ownership o
+do $ declare rec record;begin
+ for rec in select o.user_id,o.card_id,o.quantity from public.card_ownership o
  join public.collector_card_rewards r on r.user_id=o.user_id and r.card_id=o.card_id
  where o.quantity>0 and o.possession in ('Collection','For Sale')
- loop perform public.collector_sync_copy_reward(o.user_id,o.card_id,o.quantity);end loop;
+ loop perform public.collector_sync_copy_reward(rec.user_id,rec.card_id,rec.quantity);end loop;
 end $$;
 
 create or replace function public.collector_game_state()
