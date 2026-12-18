@@ -21,7 +21,7 @@ const cardSchema = {
   properties: {
     name: { type: "STRING", description: "Player or subject name as printed on the card. Empty if unreadable." },
     sport: { type: "STRING", description: "Sport, such as Baseball, Football, Basketball, Hockey, Soccer, UFC, or Racing. Empty if uncertain." },
-    team: { type: "STRING", description: "Team or organization printed on the card. Empty if not visible." },
+    team: { type: "STRING", description: "Exact team, school, college, or Japanese/international club printed on this card. Preserve the printed affiliation and spelling, including NPB teams. Do not substitute a current MLB or professional team. Empty if not visible." },
     position: { type: "STRING", description: "Player position, if printed." },
     weight_division: { type: "STRING", description: "Combat-sports weight division, if printed." },
     card_number: { type: "STRING", description: "Card number exactly as printed, including letters or symbols." },

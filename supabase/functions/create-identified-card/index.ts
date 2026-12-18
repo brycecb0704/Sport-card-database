@@ -7,7 +7,7 @@ type Column={id?:string,label?:string,type?:string};
 type SheetTable={cols?:Column[],rows?:{c?:({v?:unknown,f?:unknown}|null)[]}[]};
 export type TrustedCard={
   card_id:string;name:string;year_made:number;card_number:string;card_brand:string;
-  set_name:string;card_series:string;sport:string;parallel:string;variant_type:string|null;
+  set_name:string;card_series:string;sport:string;team?:string;parallel:string;variant_type:string|null;
   rookie:boolean;autographed:boolean;relic:boolean;patch:boolean;numbered:boolean;
   print_run:number|null;insert_card:boolean;short_print:boolean;variation:boolean;
 };
@@ -35,6 +35,7 @@ const sheetAliases:Record<string,string[]>={
  player_name:["player_name","playername","name","player"],
  variant:["variant","variant_type","variation_type"],
  autograph:["autograph","autographed"],
+ team:["team","team_name","teamname","school","organization","club"],
  insert:["insert","insert_card"],
  card_id:["card_id","cardid","id"]
 };
@@ -82,7 +83,7 @@ export function canonicalCard(row:Record<string,unknown>):TrustedCard|null {
   const print=str(row.print_run),run=/^\d+$/.test(print)?Number(print):null;
   return {
     card_id:id,name:sheetValue(row,"player_name")||set+" #"+number,year_made:year,card_number:number,
-    card_brand:brand,set_name:set,card_series:sheetValue(row,"series")||set,sport:"Baseball",
+    card_brand:brand,set_name:set,card_series:sheetValue(row,"series")||set,sport:"Baseball",team:sheetValue(row,"team"),
     parallel:str(row.parallel),variant_type:sheetValue(row,"variant")||null,rookie:truth(row.rookie),
     autographed:truth(sheetValue(row,"autograph")),relic:truth(row.relic),patch:truth(row.patch),
     numbered:truth(row.numbered)||(run!==null&&run>0),
@@ -170,7 +171,7 @@ export function trustedRarity(card:TrustedCard){
 const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{...cors,"Content-Type":"application/json"}});
 const clean=(v:unknown,max=160)=>String(v??"").trim().replace(/\s+/g," ").slice(0,max);
-const norm=(v:unknown)=>clean(v).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const norm=(v:unknown)=>clean(v).normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const key=(...parts:unknown[])=>parts.map(norm).join("|");
 const uuid=()=>crypto.randomUUID();
 const bool=(v:unknown)=>v===true||/^(yes|true|1|y)$/i.test(String(v??"").trim());
@@ -187,6 +188,20 @@ Deno.serve(async request=>{
   const get=async(path:string)=>{const r=await fetch(url+"/rest/v1/"+path,{headers:adminHeaders});if(!r.ok){const detail=await r.text();console.error("Catalog read failed",path.split("?")[0],r.status,detail.slice(0,400));throw Error("Catalog database read failed (HTTP "+r.status+").");}return await r.json();};
   const post=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"POST",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,status:r.status,rows:r.ok?await r.json():[],detail:r.ok?"":await r.text()};};
   const patch=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"PATCH",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,rows:r.ok?await r.json():[]};};
+  async function resolveCardTeam(value:unknown,sportId:string|null){
+    const name=clean(value,120);
+    if(!sportId||!name||/^(unknown|unconfirmed|uncertain|none|n\/a)$/i.test(name))return null;
+    const escaped=name.replace(/[\\%_]/g, ch=>"\\"+ch);
+    const teamKey=(v:unknown)=>clean(v,120).normalize("NFKC").toLowerCase();
+    const find=async()=>{
+      const rows=await get("teams?sport_id=eq."+encodeURIComponent(sportId)+"&name=ilike."+encodeURIComponent(escaped)+"&select=id,name&limit=100");
+      return rows.find((r:Record<string,unknown>)=>teamKey(r.name)===teamKey(name))?.id??null;
+    };
+    const found=await find();if(found)return found;
+    const made=await post("teams",{name,sport_id:sportId});
+    if(made.ok)return made.rows[0]?.id??null;
+    return await find();
+  }
   async function resolveBridgeSet(set:string,year:number,brand:string,series:string,sport:string,sportId:string|null,userId:string){
     if(!set)return null;
     const setKey=key(set,year,sport,brand,series);
@@ -221,8 +236,8 @@ Deno.serve(async request=>{
       if(!check.ok||await check.json()!==true)return json({error:"Active Admin Mode required"},403);
       const cursor=clean(payload.cursor,36);
       if(cursor&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursor))return json({error:"Invalid sync cursor"},422);
-      const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false"+
-        "&select=id,card_id,name,year_made,card_number,card_brand,card_series,parallel,sport_id,card_set_id,updated_at,card_sets(name,year,brand,series,sport_id)&order=id.asc&limit=10"+
+      const rows=await get("cards?source=eq."+encodeURIComponent("Google Sheets bridge")+"&game_catalog_blocked=eq.false&or=(and(verified.eq.false,game_catalog_trusted.eq.false),team_id.is.null)"+
+        "&select=id,card_id,name,year_made,card_number,card_brand,card_series,parallel,sport_id,team_id,verified,game_catalog_trusted,card_set_id,updated_at,card_sets(name,year,brand,series,sport_id)&order=id.asc&limit=10"+
         (cursor?"&id=gt."+encodeURIComponent(cursor):""));
       if(!rows.length)return json({success:true,processed:0,trusted:0,skipped:0,next_cursor:null});
       let matches:Map<string,TrustedCard>;
@@ -249,11 +264,31 @@ Deno.serve(async request=>{
           setId=await resolveBridgeSet(canonical.set_name,canonical.year_made,canonical.card_brand,canonical.card_series,canonical.sport,sportId,user.id);
         }
         if(!setId){skipped++;continue;}
-        const saved=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&verified=eq.false&game_catalog_trusted=eq.false&game_catalog_blocked=eq.false&updated_at=eq."+encodeURIComponent(existing.updated_at),
-          {...trustedRarity(canonical),sport_id:sportId,card_set_id:setId,game_catalog_trusted:true});
+        const teamId=existing.team_id||await resolveCardTeam(canonical.team,sportId);
+        const needsTrust=!existing.verified&&!existing.game_catalog_trusted;
+        if(!needsTrust&&!teamId){skipped++;continue;}
+        const changes:Record<string,unknown>={};
+        if(!existing.team_id&&teamId)changes.team_id=teamId;
+        if(needsTrust)Object.assign(changes,trustedRarity(canonical),{sport_id:sportId,card_set_id:setId,game_catalog_trusted:true});
+        if(!Object.keys(changes).length){skipped++;continue;}
+        const saved=await patch("cards?id=eq."+encodeURIComponent(existing.id)+"&game_catalog_blocked=eq.false&updated_at=eq."+encodeURIComponent(existing.updated_at),changes);
         if(saved.ok&&saved.rows.length)trusted++;else failed++;
       }
       return json({success:true,processed:rows.length,trusted,skipped,failed,next_cursor:rows.length===10?rows[rows.length-1].id:null});
+    }
+    if(payload?.mode==="admin-set-team"){
+      const check=await fetch(url+"/rest/v1/rpc/is_catalog_admin",{method:"POST",headers:{apikey:service,Authorization:token,"Content-Type":"application/json"},body:"{}"});
+      if(!check.ok||await check.json()!==true)return json({error:"Active Admin Mode required"},403);
+      const id=clean(payload.card?.id,36);
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return json({error:"Invalid card ID"},422);
+      const rows=await get("cards?id=eq."+encodeURIComponent(id)+"&select=id,sport_id,updated_at&limit=1");
+      if(!rows[0]?.sport_id)return json({error:"Card needs a sport before setting its team"},422);
+      const team=await resolveCardTeam(payload.card?.team,rows[0].sport_id);
+      if(clean(payload.card?.team)&&!team)return json({error:"Team could not be resolved"},422);
+      const saved=await patch("cards?id=eq."+encodeURIComponent(id)+"&updated_at=eq."+encodeURIComponent(rows[0].updated_at),{team_id:team});
+      if(!saved.ok||!saved.rows.length)return json({error:"Card changed or team could not be saved"},409);
+      const teams=team?await get("teams?id=eq."+encodeURIComponent(team)+"&select=id,name&limit=1"):[];
+      return json({success:true,card:saved.rows[0],team:teams[0]||null});
     }
     const card=payload?.card;
     if(!card||typeof card!=="object")return json({error:"Card details required"},400);
@@ -304,7 +339,8 @@ Deno.serve(async request=>{
       }
       const setId=await resolveBridgeSet(set,year,brand,series,sport,sportId,user.id);
       const identity=key("sheets-bridge",catalogId);
-      const row={card_id:catalogId,name,card_number:number||null,year_made:year,card_brand:brand||null,
+      const teamId=await resolveCardTeam(facts.team||card.team,sportId);
+      const row={card_id:catalogId,name,team_id:teamId,card_number:number||null,year_made:year,card_brand:brand||null,
         sport_id:sportId,card_set_id:setId,card_series:series||null,
         parallel:clean(facts.parallel,80)||null,
         ...(canonical&&sportId&&setId?{...trustedRarity(canonical),game_catalog_trusted:true}:{}),
@@ -344,7 +380,16 @@ Deno.serve(async request=>{
       (!sportId||!c.sport_id||String(c.sport_id)===String(sportId)));
     const exact=candidates.find((c:Record<string,unknown>)=>
       Boolean(c.card_set_id&&matchingSetIds.has(String(c.card_set_id)))&&(!run||Number(c.print_run)===run));
-    if(exact)return json({success:true,created:false,card:exact});
+    if(exact){
+      if(!exact.team_id&&card.team){
+        const teamId=await resolveCardTeam(card.team,sportId);
+        if(teamId){
+          const saved=await patch("cards?id=eq."+encodeURIComponent(exact.id)+"&team_id=is.null&updated_at=eq."+encodeURIComponent(exact.updated_at),{team_id:teamId});
+          if(saved.ok&&saved.rows[0])return json({success:true,created:false,card:saved.rows[0]});
+        }
+      }
+      return json({success:true,created:false,card:exact});
+    }
     // Older Sheets bridge rows may not have a set UUID. Never silently
     // create a near-identical AI record when an existing card is plausible.
     if(candidates.length)return json({error:"A similar card already exists in the catalog. Review its set and parallel before adding a new shared card.",possible_duplicates:candidates.slice(0,5).map((c:Record<string,unknown>)=>({card_id:c.card_id,name:c.name,year_made:c.year_made,card_number:c.card_number}))},409);
@@ -361,9 +406,10 @@ Deno.serve(async request=>{
       }
     }
     if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
+    const teamId=await resolveCardTeam(card.team??card.team_name,sportId);
     const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"");
     const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
-    const record={card_id:slug,name,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
+    const record={card_id:slug,name,team_id:teamId,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
       print_run:run,numbered:bool(card.numbered)||run!==null,rookie:bool(card.rookie),autographed:bool(card.autographed),
       relic:bool(card.relic),patch:bool(card.patch),insert_card:bool(card.insert_card),short_print:bool(card.short_print),variation:bool(card.variation),
       identity_key:identity,source:"AI identified (unverified)",verified:false,created_by:user.id};

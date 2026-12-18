@@ -2068,7 +2068,7 @@
 </style>
   
   <link rel="stylesheet" href="assets/collector-game.css?v=3" />
-  <script src="assets/collector-game.js?v=22"></script>
+  <script src="assets/collector-game.js?v=24"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=4" />
   <script src="assets/catalog-explorer.js?v=23"></script>
   <script src="assets/public-catalog-cache.js?v=1"></script>
@@ -2411,6 +2411,7 @@
             </select>
 
             <select id="catalogSet" class="field" onchange="renderCatalog()" aria-label="Set"><option value="">All sets</option></select>
+            <select id="catalogTeam" class="field" onchange="renderCatalog()" aria-label="Team or school"><option value="">All teams</option></select>
             <select id="catalogBrand" class="field" onchange="renderCatalog()" aria-label="Brand"><option value="">All brands</option></select>
             <select id="catalogType" class="field" onchange="renderCatalog()" aria-label="Card type"><option value="">All card types</option></select>
             <select id="catalogOwned" class="field" onchange="renderCatalog()" aria-label="Ownership"><option value="">All cards</option><option value="owned">Owned</option><option value="missing">Missing</option></select>
@@ -4272,6 +4273,31 @@
     return matching;
   }
 
+  async function editCardTeam(card,button){
+    if(!AdminMode.isActive())return;
+    const name=prompt("Team or school printed on this card",card.team||"");
+    if(name===null)return;
+    if(!name.trim()){showToast("Enter the team or school name.","error");return;}
+    button.disabled=true;
+    try{
+      const id=await resolveOwnershipCardId(card.card_id);
+      const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{mode:"admin-set-team",card:{id,team:name.trim()}}});
+      if(error||!data?.success){
+        let message=data?.error||error?.message||"Could not save team.";
+        try{message=(await error?.context?.clone()?.json())?.error||message;}catch{}
+        throw Error(message);
+      }
+      if(data.team&&!allTeams.some(t=>String(t.id)===String(data.team.id)))allTeams.push(data.team);
+      if(data.card){supabaseCardById.set(String(data.card.id),data.card);supabaseCardByCatalogId.set(String(data.card.card_id),data.card);allSupabaseCards=allSupabaseCards.map(c=>String(c.id)===String(data.card.id)?data.card:c);}
+      const updated={...card,team:data.team?.name||""};
+      allCards=allCards.map(c=>String(c.card_id)===String(card.card_id)?updated:c);
+      cardById.set(String(card.card_id),updated);CatalogExplorer.invalidate();
+      showToast("Shared team saved.","success");
+      if(String(selectedCard?.card_id)===String(card.card_id))void openCardDetail(updated);
+    }catch(error){showToast(String(error?.message||error),"error");}
+    finally{button.disabled=false;}
+  }
+
   async function openAdminSharedPrice(card){
     if(!AdminMode.isActive()){showToast("Enable Admin Mode first.","error");return;}
     const existing=document.getElementById("adminSharedPriceDialog");if(existing)existing.remove();
@@ -4497,6 +4523,7 @@
   const GOOGLE_CATALOG_SPORT = "Baseball";
 
   const googleSheetAliases={
+    team:["team","team_name","teamname","school","organization","club"],
     card_number:["card_number","cardnumber","card_no","card_num","card","number","collector_number"],
     year:["year","year_made","yearmade","release_year"],
     brand:["brand","card_brand","manufacturer"],
@@ -4937,9 +4964,10 @@
     const dbCardsByStableId=new Map(allSupabaseCards.map(c=>[String(c.card_id),c]));
     const reviewedSheetCards=sheetCards.map(master=>{
       const db=verifiedByCatalogId.get(String(master.card_id)),set=db&&supabaseSetsById.get(String(db.card_set_id));
-      if(db&&set)return mergeReviewedCatalogCard(master,db,set,sportsById.get(String(db.sport_id))?.name);
       const bridge=dbCardsByStableId.get(String(master.card_id));
-      return !clean(master.card_number)&&clean(bridge?.card_number)?{...master,card_number:bridge.card_number}:master;
+      const linkedTeam=teamsById.get(String(bridge?.team_id||""))?.name;
+      if(db&&set){const merged=mergeReviewedCatalogCard(master,db,set,sportsById.get(String(db.sport_id))?.name);return linkedTeam?{...merged,team:linkedTeam}:merged;}
+      return {...master,...(!clean(master.card_number)&&clean(bridge?.card_number)?{card_number:bridge.card_number}:{}),...(linkedTeam?{team:linkedTeam}:{})};
     });
     allCards = [...reviewedSheetCards, ...supabaseOnlyCards].sort(
       (a,b)=>catalogNameOrder.compare(clean(a.name),clean(b.name))
@@ -5515,6 +5543,7 @@ function getCurrentUserOwnershipSummary() {
       setSelect.replaceChildren(fragment);
       if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;
     }
+    setSelectOptions("catalogTeam",uniqueValues(allCards.map(c=>c.team)),"All teams");
     setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
     setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
   }
@@ -5788,9 +5817,10 @@ function getCurrentUserOwnershipSummary() {
 
   function getCatalogFilteredCards() {
     const value=id=>clean(document.getElementById(id)?.value);
-    const q=value("catalogSearch"),sport=value("catalogSport"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
+    const q=value("catalogSearch"),sport=value("catalogSport"),team=value("catalogTeam"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
     const cards=allCards.filter(card=>{
       if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
+      if(team&&clean(card.team)!==team)return false;
       if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&!CatalogExplorer.cardTypes(card).includes(kind))return false;
       if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
       return !q||CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
@@ -5803,7 +5833,7 @@ function getCurrentUserOwnershipSummary() {
     return cards;
   }
   function clearCatalogFilters(){
-    for(const id of ["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"]){const el=document.getElementById(id);if(el)el.value="";}
+    for(const id of ["catalogSearch","catalogSport","catalogTeam","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"]){const el=document.getElementById(id);if(el)el.value="";}
     const sort=document.getElementById("catalogSort");if(sort)sort.value="name";
     catalogDisplayLimit=100;renderCatalog();
   }
@@ -5813,13 +5843,13 @@ function getCurrentUserOwnershipSummary() {
 
   function renderCatalog() {
     populateCatalogFiltersIfNeeded();
-    const signature=JSON.stringify(["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned","catalogSort"].map(id=>document.getElementById(id)?.value||""));
+    const signature=JSON.stringify(["catalogSearch","catalogSport","catalogTeam","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned","catalogSort"].map(id=>document.getElementById(id)?.value||""));
     if(signature!==catalogFilterSignature){catalogFilterSignature=signature;catalogDisplayLimit=100;}
 
     const cards =
       getCatalogFilteredCards();
 
-    const filterCount=document.getElementById("catalogFilterCount");if(filterCount){const n=["catalogSearch","catalogSport","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
+    const filterCount=document.getElementById("catalogFilterCount");if(filterCount){const n=["catalogSearch","catalogSport","catalogTeam","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
     const count =
       document.getElementById(
         "catalogResultCount"
@@ -6516,7 +6546,7 @@ function getCurrentUserOwnershipSummary() {
           <div class="studio-card-primary-actions">
             <button type="button" class="btn btn-primary" onclick="${selectedOwnership?"openEditOwnership":"openAddOwnership"}(${escapeHtml(JSON.stringify(String(card.card_id)))})">${selectedOwnership?"Edit my card":"Add to collection"}</button>
             <button type="button" class="btn" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button>
-            ${AdminMode.isActive()?'<button type="button" class="btn" id="adminEditSharedPrice">Edit shared price</button>':""}
+            ${AdminMode.isActive()?'<button type="button" class="btn" id="adminEditSharedPrice">Edit shared price</button><button type="button" class="btn" id="adminEditCardTeam">Edit team</button>':""}
             ${selectedOwnership&&!clean(card.card_number)?'<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(card.card_id)))+')">Re-identify card</button>':""}
           </div>
           <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Exact-card estimates, not a guaranteed sale price.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
@@ -6809,6 +6839,7 @@ function getCurrentUserOwnershipSummary() {
     `;
     if(typeof SharedMedia!=="undefined")SharedMedia.mountRetry(body,card,selectedOwnership);
     body.querySelectorAll("[data-owner-profile]").forEach(button=>button.onclick=()=>{closeModal("cardDetailModal");CollectorCommunity.open(button.dataset.ownerProfile);});
+    const teamEdit=body.querySelector("#adminEditCardTeam");if(teamEdit)teamEdit.onclick=()=>void editCardTeam(card,teamEdit);
     const priceEdit=body.querySelector("#adminEditSharedPrice");if(priceEdit)priceEdit.onclick=()=>openAdminSharedPrice(card);
     const mediaEdit=body.querySelector("#sharedCardFrontEdit");if(mediaEdit)mediaEdit.onclick=()=>SharedMedia.edit("card",card);
 
@@ -8304,7 +8335,7 @@ async function createIdentifiedCard() {
   try {
     const result = await supabaseClient.functions.invoke("create-identified-card", {
       body: {card: {
-        name, sport, year_made:year, card_number:number, card_brand:brand,
+        name, sport, team:value("team","Team","team_name","Team Name"), year_made:year, card_number:number, card_brand:brand,
         set_name:set, card_series:value("card_series","series") || set,
         parallel:value("parallel","Parallel","variant_type","variant","Variant"),
         variant_type:data.variant_type,print_run:data.print_run,numbered:data.numbered,rookie:data.rookie,
@@ -8326,7 +8357,7 @@ async function createIdentifiedCard() {
     supabaseCardByCatalogId.set(String(created.card_id),created);
     if(!allSupabaseCards.some(c=>c.id===created.id))allSupabaseCards.push(created);
     let card=getCard(created.card_id)||getCard(created.id);
-    if(!card){card={...created,card_id:String(created.card_id),sport:resolveCardSport(created,created)||sport,player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
+    if(!card){card={...created,card_id:String(created.card_id),sport:resolveCardSport(created,created)||sport,team:value("team","Team","team_name","Team Name"),player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
     if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
     if(button)button.textContent="Saving your copy…";
     const ownership=await saveIdentifiedOwnership(created,ownerId);
@@ -9584,6 +9615,7 @@ async function ensureSupabaseCard(catalogCard) {
             card_number: catalogCard.card_number,
             card_brand: catalogCard.card_brand,
             sport: catalogCard.sport,
+            team: catalogCard.team || "",
             set_name: getSetName(catalogCard),
             card_series: catalogCard.card_series,
             parallel: catalogCard.parallel

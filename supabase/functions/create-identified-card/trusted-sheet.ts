@@ -5,7 +5,7 @@ type Column={id?:string,label?:string,type?:string};
 type SheetTable={cols?:Column[],rows?:{c?:({v?:unknown,f?:unknown}|null)[]}[]};
 export type TrustedCard={
   card_id:string;name:string;year_made:number;card_number:string;card_brand:string;
-  set_name:string;card_series:string;sport:string;parallel:string;variant_type:string|null;
+  set_name:string;card_series:string;sport:string;team?:string;parallel:string;variant_type:string|null;
   rookie:boolean;autographed:boolean;relic:boolean;patch:boolean;numbered:boolean;
   print_run:number|null;insert_card:boolean;short_print:boolean;variation:boolean;
 };
@@ -33,6 +33,7 @@ const sheetAliases:Record<string,string[]>={
  player_name:["player_name","playername","name","player"],
  variant:["variant","variant_type","variation_type"],
  autograph:["autograph","autographed"],
+ team:["team","team_name","teamname","school","organization","club"],
  insert:["insert","insert_card"],
  card_id:["card_id","cardid","id"]
 };
@@ -80,7 +81,7 @@ export function canonicalCard(row:Record<string,unknown>):TrustedCard|null {
   const print=str(row.print_run),run=/^\d+$/.test(print)?Number(print):null;
   return {
     card_id:id,name:sheetValue(row,"player_name")||set+" #"+number,year_made:year,card_number:number,
-    card_brand:brand,set_name:set,card_series:sheetValue(row,"series")||set,sport:"Baseball",
+    card_brand:brand,set_name:set,card_series:sheetValue(row,"series")||set,sport:"Baseball",team:sheetValue(row,"team"),
     parallel:str(row.parallel),variant_type:sheetValue(row,"variant")||null,rookie:truth(row.rookie),
     autographed:truth(sheetValue(row,"autograph")),relic:truth(row.relic),patch:truth(row.patch),
     numbered:truth(row.numbered)||(run!==null&&run>0),
