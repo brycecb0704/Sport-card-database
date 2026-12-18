@@ -23,6 +23,8 @@ jobs:
           python-version: "3.12"
       - name: Check inline JavaScript syntax
         run: python scripts/check-inline-js.py index.html
+      - name: Test shared manual price display
+        run: node scripts/test-admin-price.js
       - name: Check collector support JavaScript syntax
         run: node --check assets/collector-support.js
       - name: Check critical workflow invariants
