@@ -329,10 +329,6 @@ Deno.serve(async request=>{
     const sport=clean(card.sport,50);
     if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!number||!brand||!set||!sport)
       return json({error:"Identification needs player, sport, year, brand, set and card number before a shared card can be created."},422);
-    // Rate limit unverified new shared records per account to protect the free database.
-    const since=new Date(Date.now()-86400000).toISOString();
-    const recent=await get("cards?created_by=eq."+encodeURIComponent(user.id)+"&created_at=gte."+encodeURIComponent(since)+"&select=id&limit=21");
-    if(recent.length>=20)return json({error:"Daily new-card limit reached. Try again tomorrow."},429);
     const sports=await get("sports?name=ilike."+encodeURIComponent(sport)+"&select=id,name&limit=30");
     const sportId=sports.find((row:Record<string,unknown>)=>norm(row.name)===norm(sport))?.id??null;
     const existing=await get("cards?year_made=eq."+year+"&card_number=eq."+encodeURIComponent(number)+"&select=*&limit=200");
