@@ -33,7 +33,7 @@ checks = {
     "new shared cards remain unverified": "verified:false" in creation,
     "new card identity has database uniqueness guard": "identity_key:identity" in creation,
     "new card backend verifies auth session": '"/auth/v1/user"' in creation,
-    "new card creation is rate limited": "recent.length>=20" in creation,
+    "new card creation has no daily count cap": "Daily new-card limit reached" not in creation and "recent.length>=20" not in creation,
     "price lookup does not reload whole catalog": "const refreshedPrice = result.data;\n    await loadDatabase();" not in html,
     "silent automatic price lookup supported": "forceRefresh = false,\n  silent = false" in html,
     "new card saves a first owned copy": "await saveIdentifiedOwnership(created,ownerId)" in html and "ignoreDuplicates:true" in html,
