@@ -225,5 +225,6 @@ insert into auth.users values
 do $$ begin
  if (select count(distinct username) from public.profiles where id in ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000007'))<>2 then raise exception 'Signup name collision';end if;
 end $$;
+\ir test-copy-xp.sql
 rollback;
 \echo Collector database tests passed.
