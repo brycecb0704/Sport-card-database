@@ -107,11 +107,13 @@ const stub=`window.supabase={createClient:()=>{
    await page.evaluate(()=>showScreen("sets"));await page.locator("#setsResults .browse-directory-card").first().click();await checkOverflow("set detail "+viewport.width);
    await page.evaluate(()=>showScreen("catalog"));await checkOverflow("catalog "+viewport.width);
    assert.equal(await page.locator("#catalogResults .card-tile").count(),14);
+   await page.locator("#catalogFilterPanel").evaluate(panel=>panel.open=true);
    await page.locator("#catalogTeam").selectOption("LSU Tigers");
    assert.equal(await page.locator("#catalogResults .card-tile").count(),1);
    await page.locator("#catalogTeam").selectOption("千葉ロッテマリーンズ");
    assert.equal(await page.locator("#catalogResults .card-tile").count(),1);
    await page.locator("#catalogTeam").selectOption("");
+   if(viewport.width<=800)await page.locator("#catalogFilterPanel").evaluate(panel=>panel.open=false);
    assert.equal(await page.locator("#catalogResults .studio-card-placeholder").count(),14);
    await page.screenshot({path:"artifacts/catalog-"+viewport.width+".png",fullPage:true});
    // Real client compression and front-only image display; no external calls.
