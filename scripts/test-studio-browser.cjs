@@ -192,7 +192,9 @@ const stub=`window.supabase={createClient:()=>{
     allProfiles.push({id:"friend-fixture",username:"friend",display_name:"Friend Collector",bio:"Baseball fan",email:"private@example.invalid"},{id:"empty-fixture",username:"empty",display_name:"Empty Collector"});
     allOwnership.push({user_id:"friend-fixture",card_id:allCards[0].id,quantity:3,possession:"Collection",grade:"9",purchase_price:12345,notes:"PRIVATE-FIXTURE-NOTE",front_photo_path:"https://private.invalid/photo.jpg"},{user_id:"friend-fixture",card_id:allCards[1].id,quantity:1,possession:"For Sale",for_sale_price:18},{user_id:"friend-fixture",card_id:allCards[2].id,quantity:1,possession:"Sold"});
     const originalFrom=supabaseClient.from.bind(supabaseClient);
-    window.restoreCommunityFixture=()=>{supabaseClient.from=originalFrom;};
+    const originalRpc=supabaseClient.rpc.bind(supabaseClient);
+    window.restoreCommunityFixture=()=>{supabaseClient.from=originalFrom;supabaseClient.rpc=originalRpc;};
+    supabaseClient.rpc=(name,args)=>name==="collector_public_progress"?Promise.resolve({data:{xp:125,rare_count:2,weekly_count:1,rewarded_unique:2,rewarded_extra_copies:2,copy_xp:20,milestone_xp:25,weekly_bonus:0},error:null}):originalRpc(name,args);
     supabaseClient.from=table=>{
       if(table!=="profiles"&&table!=="community_card_ownership")return originalFrom(table);
       const data=table==="profiles"?allProfiles:allOwnership;
@@ -208,6 +210,10 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator(".community-person").click();
    assert.equal(await page.locator(".community-card").count(),2);
    assert.match(await page.locator(".community-profile").innerText(),/Friend Collector/);
+   await page.getByText("Lifetime XP",{exact:true}).waitFor();
+   assert.match(await page.locator(".community-stats").innerText(),/125/);
+   await page.getByText("Sports · copies",{exact:true}).click();
+   assert(await page.locator(".community-breakdown[open]").count()===1);
    assert.match(await page.locator(".community-profile").innerText(),/4\s*Total copies/);
    assert(!(await page.locator("#communityResults").innerText()).includes("PRIVATE-FIXTURE-NOTE"));
    assert(!(await page.locator("#communityResults").innerText()).includes("private@example.invalid"));
