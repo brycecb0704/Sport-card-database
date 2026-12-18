@@ -86,6 +86,22 @@ const stub=`window.supabase={createClient:()=>{
    await page.screenshot({path:"artifacts/home-"+viewport.width+".png",fullPage:true});
    if(viewport.width<=800){await page.locator("#studioMoreNav").click();assert(await page.locator("#studioMenuModal").isVisible());await page.locator("#studioMenuModal button").filter({hasText:"Players"}).click();}else await page.locator("#navPlayers").click();
    await checkOverflow("players "+viewport.width);
+   // Keep the same input mounted across debounced updates, including trailing spaces.
+   const playerSearch=page.locator('#playersResults [data-browse-filter="search"]');
+   const searchNode=await playerSearch.elementHandle();
+   await playerSearch.pressSequentially("A long",{delay:35});
+   await page.waitForTimeout(300);
+   await playerSearch.press("Space");
+   await page.waitForTimeout(300);
+   assert.equal(await playerSearch.inputValue(),"A long ");
+   assert(await searchNode.evaluate(node=>node===document.activeElement&&node.isConnected));
+   await playerSearch.pressSequentially("player",{delay:35});
+   await page.waitForTimeout(300);
+   assert.equal(await playerSearch.inputValue(),"A long player");
+   assert.equal(await page.locator("#playersResults [data-browse-open]").count(),1);
+   await playerSearch.fill("");
+   await page.waitForTimeout(300);
+   await searchNode.dispose();
    assert((await page.locator("#playersResults .browse-directory-card").count())>0);
    await page.locator("#playersResults .browse-directory-card").first().click();await checkOverflow("player profile "+viewport.width);
    await page.evaluate(()=>showScreen("sets"));await page.locator("#setsResults .browse-directory-card").first().click();await checkOverflow("set detail "+viewport.width);

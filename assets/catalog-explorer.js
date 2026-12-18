@@ -164,12 +164,27 @@ function filterCards(cards,owned,f,lookupSet=()=>"",valueOf=()=>0){
 }
 const pure={setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
-const esc=v=>str(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
 const by=id=>document.getElementById(id);
 let cached=null,sourceCards=null,sourceSets=null,owned=new Map(),ownerRows=null,ownerUser=null;
 let detail={players:null,sets:null},page={players:1,sets:1},filter={players:{},sets:{}},detailFilter={players:{},sets:{}};
 const pageSize=48,detailSize=60;
+const searchTimers={players:null,sets:null};
+let directoryStats=null;
+function setBrowseMarkup(target,markup,keepSearch=false){
+ const toolbar=target.querySelector(".browse-toolbar");
+ if(keepSearch&&toolbar){
+  const template=document.createElement("template");template.innerHTML=markup;
+  const next=template.content.querySelector(".browse-toolbar");
+  if(next){
+   while(toolbar.nextSibling)toolbar.nextSibling.remove();
+   while(next.nextSibling)target.append(next.nextSibling);
+   return;
+  }
+ }
+ target.innerHTML=markup;
+}
 function index(){
  if(!cached||sourceCards!==allCards||sourceSets!==allSets){
   cached=buildIndex(allCards,allSets);sourceCards=allCards;sourceSets=allSets;ownerRows=null;
@@ -221,13 +236,15 @@ function coverageStats(s,isSet=false){return '<div class="browse-stat-grid"><div
 function years(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>Number(b)-Number(a)||a.localeCompare(b));}
 function alpha(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function pageControls(total,p,size){const count=Math.max(1,Math.ceil(total/size));return '<div class="browse-pages"><button class="btn" data-browse-page="-1" '+(p<=1?'disabled':'')+'>Previous</button><span>Page '+num(p)+' of '+num(count)+' · '+num(total)+' results</span><button class="btn" data-browse-page="1" '+(p>=count?'disabled':'')+'>Next</button></div>';}
-function draw(kind){
+function draw(kind,keepSearch=false){
+ if(!keepSearch){clearTimeout(searchTimers[kind]);searchTimers[kind]=null;}
  const ix=index(),target=active(kind);if(!target)return;
  const map=kind==="players"?ix.players:ix.groups,chosen=map.get(detail[kind]);
- if(chosen){drawDetail(kind,chosen,target);return;}
+ if(chosen){drawDetail(kind,chosen,target,keepSearch);return;}
  detail[kind]=null;
  const f=filter[kind],rows=[...map.values()];
- const enriched=rows.map(g=>({g,s:stats(g.cards,owned)}));
+ if(!directoryStats||directoryStats.index!==ix||directoryStats.owned!==owned)directoryStats={index:ix,owned,players:null,sets:null};
+ const enriched=directoryStats[kind]||=rows.map(g=>({g,s:stats(g.cards,owned)}));
  const filtered=enriched.filter(({g,s})=>{
   if(f.sport&&g.sport!==f.sport||f.year&&g.year!==f.year||f.brand&&g.brand!==f.brand||f.team&&!g.teams?.has(f.team))return false;
   if(f.owned==="owned"&&!s.unique||f.owned==="complete"&&(!s.total||s.unique!==s.total)||f.owned==="missing"&&(!s.unique||!s.missing))return false;
@@ -236,7 +253,7 @@ function draw(kind){
  filtered.sort((a,b)=>f.sort==="owned"?b.s.unique-a.s.unique||a.g.name.localeCompare(b.g.name):f.sort==="progress"?b.s.percent-a.s.percent||b.s.unique-a.s.unique:f.sort==="name"?a.g.name.localeCompare(b.g.name):f.sort==="year"?Number(b.g.year||0)-Number(a.g.year||0)||a.g.name.localeCompare(b.g.name):b.s.total-a.s.total||a.g.name.localeCompare(b.g.name));
  page[kind]=Math.min(page[kind],Math.max(1,Math.ceil(filtered.length/pageSize)));
  const visible=filtered.slice((page[kind]-1)*pageSize,page[kind]*pageSize);
- target.innerHTML=incompleteWarning()+'<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
+ setBrowseMarkup(target,incompleteWarning()+'<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
  (kind==="sets"?select("Year","year",years(rows.map(r=>r.year)),f.year,"All years")+select("Brand","brand",alpha(rows.map(r=>r.brand)),f.brand,"All brands"):select("Team","team",alpha(rows.flatMap(r=>[...r.teams])),f.team,"All teams"))+
  '<label>Collection<select class="field" data-browse-filter="owned">'+choices([["","All"],["owned","I own cards"],["missing","In progress"],["complete","All known entries owned"]],f.owned||"")+'</select></label>'+
  optionsSort("sort",f.sort||"count",[["count","Most catalog cards"],["name","Name A–Z"],["owned","Most owned"],["progress","Collection progress"],...(kind==="sets"?[["year","Newest year"]]:[])])+
@@ -244,19 +261,28 @@ function draw(kind){
  const desc=kind==="players"?[g.sport,[...g.teams].slice(0,2).join(", "),num(g.sets.size)+" sets"].filter(Boolean).join(" · "):[g.year,g.brand,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ");
  const glyph=kind==="players"?g.name.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase():g.year||"SET",image=imageFor(kind,g);
  return '<button type="button" class="browse-directory-card" data-browse-open="'+i+'"><div class="browse-directory-top"><span class="browse-avatar">'+esc(glyph)+(image?'<img src="'+esc(image)+'" alt="" loading="lazy" onerror="this.remove()">':"")+'</span><div><strong>'+esc(g.name)+'</strong><span>'+esc(desc)+'</span></div></div>'+(kind==="sets"?'<div class="browse-progress"><div><strong>'+num(s.unique)+' owned / '+num(s.total)+' loaded</strong></div><progress max="'+Math.max(1,s.total)+'" value="'+s.unique+'" aria-label="Loaded entries owned"></progress></div>':progress(s))+'<div class="browse-directory-footer"><span>'+num(s.total)+' catalog entries</span><strong>Explore →</strong></div></button>';
- }).join("")+'</div>'+(visible.length?"":'<div class="game-empty">No matching '+kind+'. Try different filters.</div>')+pageControls(filtered.length,page[kind],pageSize);
+ }).join("")+'</div>'+(visible.length?"":'<div class="game-empty">No matching '+kind+'. Try different filters.</div>')+pageControls(filtered.length,page[kind],pageSize),keepSearch);
  target.querySelectorAll("[data-browse-open]").forEach(b=>b.onclick=()=>open(kind,visible[Number(b.dataset.browseOpen)].g.key));
  wireFilters(kind,target,false);wirePages(kind,target,false);
 }
 function wireFilters(kind,target,isDetail){
  const f=isDetail?detailFilter[kind]:filter[kind];
  target.querySelectorAll("[data-browse-filter]").forEach(e=>{
-  const change=()=>{const key=e.dataset.browseFilter;f[key]=e.value;if(isDetail)f.page=1;else page[kind]=1;
-   // Re-rendering a search input must preserve keyboard focus and caret.
-   const cursor=e.selectionStart;draw(kind);
-   if(e.tagName==="INPUT"){const next=active(kind)?.querySelector('[data-browse-filter="search"]');if(next){next.focus();try{next.setSelectionRange(cursor,cursor);}catch{}}}
-  };
-  if(e.tagName==="INPUT")e.oninput=change;else e.onchange=change;
+  const key=e.dataset.browseFilter;
+  const update=()=>{f[key]=e.value;if(isDetail)f.page=1;else page[kind]=1;};
+  if(e.tagName==="INPUT"){
+   let composing=false;
+   const schedule=()=>{
+    update();clearTimeout(searchTimers[kind]);
+    searchTimers[kind]=setTimeout(()=>{
+     searchTimers[kind]=null;
+     if(activeScreen===kind&&e.isConnected)draw(kind,true);
+    },180);
+   };
+   e.oncompositionstart=()=>{composing=true;clearTimeout(searchTimers[kind]);};
+   e.oncompositionend=()=>{composing=false;schedule();};
+   e.oninput=event=>{update();if(!composing&&!event.isComposing)schedule();};
+  }else e.onchange=()=>{update();draw(kind);};
  });
 }
 function wirePages(kind,target,isDetail){
@@ -274,7 +300,7 @@ function openCardPlayer(c){const key=index().cardPlayers.get(id(c));if(key){clos
 function cardLinks(c){
  const ix=index();return (ix.cardPlayers.has(id(c))?'<button type="button" class="btn" id="browseCardPlayer">Player profile →</button>':"")+(ix.cardSets.has(id(c))?'<button type="button" class="btn" id="browseCardSet">Set checklist →</button>':"");
 }
-function drawDetail(kind,g,target){
+function drawDetail(kind,g,target,keepSearch=false){
  const f=detailFilter[kind],ix=index(),values=new Map(),valueOf=c=>{const key=id(c);if(!values.has(key))values.set(key,getDisplayValue(c));return values.get(key);},s=stats(g.cards,owned,valueOf);
  const groups=kind==="players"?[...g.sets].map(k=>ix.groups.get(k)).filter(Boolean).sort((a,b)=>Number(b.year||0)-Number(a.year||0)||a.name.localeCompare(b.name)):[];
  const groupLabel=x=>[x.year,x.brand,x.name,x.series!==x.name?x.series:""].filter(Boolean).join(" · ");
@@ -287,7 +313,7 @@ function drawDetail(kind,g,target){
  const portrait=kind==="players"&&typeof SharedMedia!=="undefined"?SharedMedia.portrait(g):"";
  const portraitControl=kind==="players"&&typeof AdminMode!=="undefined"&&AdminMode.isActive()&&g.playerIds.size<=1?'<button type="button" class="btn" data-player-portrait-edit>Set player portrait</button>':"";
  const ambiguity=kind==="players"&&g.playerIds.size>1?'<p class="browse-note">Multiple player records share this name and sport. This is a catalog subject group, not a confirmed single-person identity.</p>':"";
- target.innerHTML=incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets")+
+ setBrowseMarkup(target,incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets")+
  (kind==="sets"?variationProgress(g,owned):ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
  '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
@@ -300,7 +326,7 @@ function drawDetail(kind,g,target){
  const o=owned.get(id(c)),v=valueOf(c);const desc=[year(c),brand(c),c.set_name||series(c),c.parallel,type(c),positive(c.print_run)?"/"+c.print_run:""].filter(Boolean).join(" · ");
  return '<div class="browse-check-row"><span class="browse-owned '+(o?'yes':'')+'" aria-label="'+(o?'Owned':'Missing')+'">'+(o?'✓':'○')+'</span><span class="browse-number">#'+esc(c.card_number||"—")+'</span><button type="button" class="browse-card-link" data-browse-card="'+i+'"><strong>'+esc(c.name||"Catalog card")+'</strong><span>'+esc(desc)+'</span></button><div class="browse-price"><strong>'+esc(v>0?money(v):"—")+'</strong><span>'+(o?num(o.quantity)+' owned':"Missing")+'</span></div><button class="btn '+(o?'':'btn-primary')+'" type="button" data-browse-add="'+i+'">'+(o?"Edit":"+ Add")+'</button></div>';
  }).join("")+'</div>')+
- (!visible.length?'<div class="game-empty">No cards match this checklist filter.</div>':"")+pageControls(list.length,f.page,detailSize);
+ (!visible.length?'<div class="game-empty">No cards match this checklist filter.</div>':"")+pageControls(list.length,f.page,detailSize),keepSearch);
  target.querySelectorAll("[data-set-variation]").forEach(b=>b.onclick=()=>{f.variation=b.dataset.setVariation;f.kind="";f.owned="";f.search="";f.page=1;draw(kind);active(kind)?.querySelector(".browse-toolbar")?.scrollIntoView({block:"start"});});
  target.querySelector("[data-browse-back]").onclick=()=>{detail[kind]=null;draw(kind);};
  target.querySelectorAll("[data-browse-view]").forEach(b=>b.onclick=()=>{f.view=b.dataset.browseView;draw(kind);});
