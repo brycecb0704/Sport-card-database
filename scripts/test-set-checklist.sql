@@ -90,5 +90,29 @@ do $$ begin
   if sqlerrm not like '%same identity%' then raise;end if;
  end;
 end $$;
+\ir ../supabase/migrations/024_collector_set_totals.sql
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
+do $$ begin
+ begin
+  perform public.refresh_collector_set_totals();
+  raise exception 'Collector refreshed totals';
+ exception when insufficient_privilege then null;end;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',true);
+do $$ declare s uuid:='30000000-0000-0000-0000-000000000001'; n bigint; begin
+ perform public.refresh_collector_set_totals();
+ select count(*) into n from public.cards where card_set_id=s;
+ if (select loaded_count from public.collector_set_totals where set_id=s)<>n then raise exception 'Wrong loaded count';end if;
+ perform public.admin_set_published_total(s,500,'https://example.com/checklist');
+ perform public.refresh_collector_set_totals();
+ if (select official_total from public.collector_set_totals where set_id=s)<>500 then raise exception 'Published total lost';end if;
+ if jsonb_array_length(public.get_collector_set_totals())<1 then raise exception 'Missing public summary';end if;
+ begin
+  perform public.admin_set_published_total(s,1,'https://example.com/checklist');
+  raise exception 'Invalid total accepted';
+ exception when raise_exception then
+  if sqlerrm='Invalid total accepted' then raise;end if;
+ end;
+end $$;
 rollback;
 \echo Admin checklist import tests passed.
