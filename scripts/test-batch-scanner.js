@@ -1,0 +1,13 @@
+const assert=require("node:assert/strict");
+const {difference,createGate}=require("../assets/batch-scanner.js");
+const frame=n=>new Uint8ClampedArray([n,n,n,255,n,n,n,255]);
+assert.equal(difference(frame(0),frame(30)),30);
+const gate=createGate();
+assert.equal(gate.sample(frame(0)),false);
+assert.deepEqual([30,30,30,30,30].map(n=>gate.sample(frame(n))),[false,false,false,true,false]);
+assert.equal(gate.sample(frame(30)),false);
+assert.equal(gate.sample(frame(0)),false);
+assert.deepEqual([30,30,30,30].map(n=>gate.sample(frame(n))),[false,false,false,true]);
+assert.deepEqual([65,65,65,65].map(n=>gate.sample(frame(n))),[false,false,false,true]);
+gate.reset();assert.equal(gate.sample(frame(65)),false);
+console.log("Batch scanner capture gate passed.");

@@ -1,0 +1,25 @@
+.batch-scanner{width:min(840px,96vw);max-width:96vw;max-height:92dvh;padding:0;border:1px solid #cbd5e1;border-radius:16px;background:var(--surface,#fff);color:var(--text,#182334);box-shadow:0 20px 60px #0004}
+.batch-scanner::backdrop{background:#101828aa}
+.batch-scanner header,.batch-scanner footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border,#dce3ef)}
+.batch-scanner header h2,.batch-scanner h3,.batch-scanner p{margin:0 0 8px}
+.batch-scanner footer{border-bottom:0;border-top:1px solid var(--border,#dce3ef);flex-wrap:wrap}
+.batch-body{padding:16px 20px;display:grid;gap:20px}
+.batch-body section{min-width:0}
+.batch-scanner button,.batch-upload{font:inherit;border:1px solid #b9c6db;border-radius:8px;background:var(--surface,#fff);color:inherit;padding:9px 12px;cursor:pointer}
+.batch-scanner button:disabled{opacity:.5;cursor:default}
+.batch-scanner [data-save],.batch-scanner [data-identify]{background:#2945d9;color:white;border-color:#2945d9}
+.batch-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.batch-upload input{display:block;max-width:100%;margin-top:5px}
+.batch-view{position:relative;max-width:400px;margin:10px auto;background:#101828;overflow:hidden;border-radius:10px}
+.batch-view video{display:block;width:100%;height:auto}
+.batch-guide{position:absolute;border:2px solid #5df6a1;box-shadow:0 0 0 999px #0005;pointer-events:none;border-radius:5px}
+.batch-list{display:grid;gap:10px}
+.batch-item{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;padding:12px;border:1px solid var(--border,#dce3ef);border-radius:10px}
+.batch-item img{width:90px;max-height:135px;object-fit:contain}
+.batch-item label{display:block;margin:7px 0}
+.batch-item select,.batch-item input[type=search]{width:100%;padding:7px;border:1px solid #b9c6db;border-radius:6px;background:var(--surface,#fff);color:inherit}
+.batch-item input[type=number]{width:72px;padding:5px}
+.batch-item [data-results] button{display:block;text-align:left;width:100%;margin:3px 0}
+.batch-item small{display:block;overflow-wrap:anywhere}
+.batch-camera[hidden]{display:none}
+@media(max-width:540px){.batch-body{padding:12px}.batch-scanner header,.batch-scanner footer{padding:12px}.batch-item{grid-template-columns:62px minmax(0,1fr);padding:8px}.batch-item img{width:62px;max-height:95px}}

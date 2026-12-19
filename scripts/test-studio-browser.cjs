@@ -183,7 +183,12 @@ const stub=`window.supabase={createClient:()=>{
    await page.evaluate(()=>showScreen("leaderboard"));await checkOverflow("game center "+viewport.width);
    await page.evaluate(()=>openAccountModal());assert(await page.locator("#accountModal").isVisible());await checkOverflow("account "+viewport.width);await page.evaluate(()=>closeModal("accountModal"));
    await page.evaluate(()=>openAddCardModal());assert(await page.locator("#addCardModal").isVisible());await checkOverflow("add card "+viewport.width);
-   await page.screenshot({path:"artifacts/add-card-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("addCardModal"));
+   await page.screenshot({path:"artifacts/add-card-"+viewport.width+".png",fullPage:true});
+   await page.locator("[data-batch-open]").click();
+   assert(await page.locator(".batch-scanner").isVisible());
+   assert.equal(await page.locator("[data-files]").getAttribute("multiple"),"");
+   await page.locator("[data-close-footer]").click();
+   assert.equal(await page.locator(".batch-scanner").count(),0);
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
    await page.screenshot({path:"artifacts/detail-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("cardDetailModal"));
