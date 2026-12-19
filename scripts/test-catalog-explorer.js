@@ -84,3 +84,26 @@ assert.equal(ex.baseReference({...official,year:"2026",name:"Series 2",series:"S
 const numbered={...official,cards:[{card_id:"n1",card_number:"001",parallel:"Base"},{card_id:"n2",card_number:"2",parallel:"Gold"}]};
 assert.equal(ex.baseNumbers(numbered,new Map([["n1",{}],["n2",{}]])).owned,1);
 assert.equal(ex.baseNumbers(numbered,new Map()).missing.length,350);
+
+assert.equal(ex.canonicalTeam("Angels","Baseball"),"Los Angeles Angels");
+assert.equal(ex.canonicalTeam("St Louis Cardinals","Baseball"),"St. Louis Cardinals");
+assert.equal(ex.canonicalTeam("Hanshin Tigers","Baseball"),"Hanshin Tigers");
+assert.equal(ex.canonicalTeam("LSU","Baseball"),"LSU Tigers");
+for(const bad of ["AL","NL","Border Collie","Afghan Hound","ACT PASSED","Japan","KellyNew York Giants","#123 GBroakeldyn Dodgers","New York Yankees / Boston Red Sox"])
+ assert.equal(ex.canonicalTeam(bad,"Baseball"),"",bad);
+assert.equal(ex.canonicalTeam("New York Yankees","Football"),"");
+const dirty=ex.buildIndex([
+ c("combo","sheet-26","Cole/Flexen/Matz","270",{team:"AL"}),
+ c("dog","sheet-26","Louis","",{team:"Afghan Hound"}),
+ c("valid","sheet-26","Shohei Ohtani","1",{team:"Los Angeles Dodgers"}),
+ c("college","sheet-26","Test Player","2",{team:"LSU"}),
+ c("japan","sheet-26","Another Player","3",{team:"Hanshin Tigers"}),
+ c("garbage","sheet-26","Bad Subject","4",{team:"Border Collie"})
+],sets);
+assert.equal(dirty.cardSets.size,6);
+assert.equal(dirty.cardPlayers.has("combo"),false);
+assert.equal(dirty.cardPlayers.has("dog"),false);
+assert.equal(dirty.cardPlayers.has("garbage"),false);
+assert.deepEqual([...dirty.players.get(ex.playerIdentity({player_name:"Test Player",sport:"Baseball"})).teams],["LSU Tigers"]);
+assert.deepEqual([...dirty.players.get(ex.playerIdentity({player_name:"Another Player",sport:"Baseball"})).teams],["Hanshin Tigers"]);
+console.log("Player team normalization and non-sport isolation passed.");
