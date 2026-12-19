@@ -228,5 +228,6 @@ end $$;
 \ir test-copy-xp.sql
 \ir test-rarity-xp.sql
 \ir test-community-stats.sql
+\ir test-batch-scan-import.sql
 rollback;
 \echo Collector database tests passed.

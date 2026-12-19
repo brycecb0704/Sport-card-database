@@ -1,0 +1,236 @@
+/* Capture locally, identify one card at a time, and review before importing. */
+(function(root){
+"use strict";
+function difference(a,b){
+ if(!a||!b||a.length!==b.length)return Infinity;
+ let sum=0;for(let i=0;i<a.length;i+=4)sum+=(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]))/3;
+ return sum/(a.length/4);
+}
+function createGate(){
+ let baseline=null,previous=null,last=null,stable=0,armed=true;
+ return {
+  reset(){baseline=previous=last=null;stable=0;armed=true;},
+  captured(frame){last=frame.slice();armed=false;stable=0;},
+  sample(frame){
+   if(!baseline){baseline=frame.slice();previous=frame.slice();return false;}
+   const motion=difference(frame,previous);previous=frame.slice();
+   if(difference(frame,baseline)<7){armed=true;stable=0;return false;}
+   stable=motion<4?stable+1:0;
+   if(stable>=3&&(armed||difference(frame,last)>12)){this.captured(frame);return true;}
+   return false;
+  }
+ };
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate};return;}
+const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let dialog=null,stream=null,starting=false,timer=null,gate=createGate(),items=[],busy=false,saving=false,session="",controller=null,urls=new Set(),sequence=0;
+const $=sel=>dialog?.querySelector(sel);
+const sameUser=()=>session&&String(currentUser?.id||"")===session;
+function status(message){const el=$("[data-status]");if(el)el.textContent=message;}
+function stopCamera(){
+ clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
+ const video=$("video");if(video)video.srcObject=null;
+ gate.reset();const start=$("[data-camera]");if(start)start.textContent="Start camera";
+}
+function close(){
+ if(saving){status("Import is in progress. Please wait for the current saves.");return;}
+ controller?.abort();controller=null;sequence++;stopCamera();
+ for(const url of urls)URL.revokeObjectURL(url);urls.clear();items=[];busy=false;
+ dialog?.close();dialog?.remove();dialog=null;
+}
+function open(){
+ if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
+ if(dialog)return;
+ session=String(currentUser.id);items=[];busy=false;saving=false;
+ dialog=document.createElement("dialog");dialog.className="batch-scanner";
+ dialog.innerHTML='<header><div><h2>Batch card scanner</h2><p>Capture a stack, review matches, then add to your collection.</p></div><button type="button" data-close aria-label="Close scanner">×</button></header>'+
+ '<div class="batch-body"><section><h3>1. Capture cards</h3><p>Place your phone above a plain surface. Start with the guide empty, then slide one card into the frame at a time.</p>'+
+ '<div class="batch-camera" hidden><div class="batch-view"><video autoplay playsinline muted></video><div class="batch-guide"></div></div><label><input type="checkbox" data-auto checked> Automatically capture when stable</label><div class="batch-actions"><button type="button" data-capture>Capture now</button><button type="button" data-calibrate>Reset empty frame</button></div></div>'+
+ '<div class="batch-actions"><button type="button" data-camera>Start camera</button><label class="batch-upload">Upload multiple photos<input type="file" data-files accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple></label></div>'+
+ '<p>Up to 50 photos per batch. Use a clear front photo for each card. Photos are sent to Gemini for identification and are not saved to the collection. Keep this window open until all saves are confirmed.</p></section>'+
+ '<section><h3>2. Identify and review</h3><div class="batch-actions"><button type="button" data-identify>Identify pending photos</button><button type="button" data-approve>Approve exact matches</button></div><p data-status role="status" aria-live="polite"></p><div data-list class="batch-list"></div></section></div>'+
+ '<footer><button type="button" data-save>Add approved cards</button><button type="button" data-close-footer>Close</button></footer>';
+ document.body.appendChild(dialog);dialog.showModal();
+ dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
+ $("[data-close]").onclick=close;$("[data-close-footer]").onclick=close;
+ $("[data-camera]").onclick=()=>stream?stopCamera():void startCamera();
+ $("[data-capture]").onclick=()=>capture();
+ $("[data-calibrate]").onclick=()=>{gate.reset();status("Keep the guide empty while the new baseline is captured.");};
+ $("[data-files]").onchange=async e=>{
+  const current=dialog,files=[...e.target.files];e.target.value="";
+  for(const file of files){if(items.length>=MAX)break;try{const blob=await normalize(file);if(dialog!==current)return;addBlob(blob,file.name);}catch(err){status("Could not open "+file.name+". Try a JPG, PNG or WebP photo.");}}
+  render();
+ };
+ $("[data-identify]").onclick=()=>void identify();
+ $("[data-approve]").onclick=()=>{if(busy)return;for(const item of items)if(item.match&&!item.saved)item.approved=true;render();};
+ $("[data-save]").onclick=()=>void save();
+ render();
+}
+function addBlob(blob,name){
+ if(items.length>=MAX){status("Batch limit reached. Review and add these cards first.");return;}
+ const url=URL.createObjectURL(blob);urls.add(url);
+ items.push({id:crypto.randomUUID(),blob,url,name:name||"Camera capture",state:"pending",approved:false,quantity:1});
+}
+async function normalize(file){
+ if(file.size>20*1024*1024)throw Error("Photo is too large.");
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  const scale=Math.min(1,1440/Math.max(img.naturalWidth,img.naturalHeight));
+  const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+  return await blobFrom(canvas);
+ }finally{URL.revokeObjectURL(url);}
+}
+function blobFrom(canvas){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("Capture failed.")),"image/jpeg",0.86));}
+function rect(video){
+ const w=video.videoWidth,h=video.videoHeight,width=Math.min(w*.72,h*.88*5/7),height=width*7/5;
+ return {x:(w-width)/2,y:(h-height)/2,width,height,w,h};
+}
+function frame(){
+ const video=$("video");if(!video?.videoWidth)return null;
+ const r=rect(video),canvas=document.createElement("canvas");canvas.width=18;canvas.height=25;
+ const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(video,r.x,r.y,r.width,r.height,0,0,18,25);
+ return ctx.getImageData(0,0,18,25).data;
+}
+async function startCamera(){
+ if(starting)return;
+ if(!navigator.mediaDevices?.getUserMedia){status("Camera access requires HTTPS and a supported browser. You can upload photos instead.");return;}
+ const current=dialog;starting=true;
+ try{
+  const incoming=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false});
+  if(dialog!==current){incoming.getTracks().forEach(t=>t.stop());return;}
+  stream=incoming;const video=$("video");video.srcObject=stream;$(".batch-camera").hidden=false;
+  await video.play();if(dialog!==current)return;
+  const r=rect(video),guide=$(".batch-guide");
+  Object.assign(guide.style,{left:100*r.x/r.w+"%",top:100*r.y/r.h+"%",width:100*r.width/r.w+"%",height:100*r.height/r.h+"%"});
+  $("[data-camera]").textContent="Stop camera";gate.reset();status("Leave the guide empty briefly to calibrate.");
+  timer=setInterval(()=>{
+   if(!stream||!sameUser()||items.length>=MAX){stopCamera();return;}
+   const f=frame();if(f&&$("[data-auto]")?.checked&&gate.sample(f))void capture(f);
+  },500);
+ }catch(e){if(dialog===current){stopCamera();status("Camera unavailable. Check browser permissions or upload photos. "+String(e.message||e));}}finally{starting=false;}
+}
+async function capture(sample=null){
+ const video=$("video");if(!video?.videoWidth||items.length>=MAX)return;
+ const current=dialog,r=rect(video),canvas=document.createElement("canvas"),scale=Math.min(1,1440/Math.max(r.width,r.height));
+ canvas.width=Math.round(r.width*scale);canvas.height=Math.round(r.height*scale);
+ canvas.getContext("2d").drawImage(video,r.x,r.y,r.width,r.height,0,0,canvas.width,canvas.height);
+ if(!sample){const f=frame();if(f)gate.captured(f);}
+ try{const blob=await blobFrom(canvas);if(dialog!==current)return;addBlob(blob,"Camera capture");render();status("Captured "+items.length+" photo(s). Remove the card before the next one.");}
+ catch(e){status(String(e.message||e));}
+}
+async function identify(){
+ if(busy||!sameUser())return;
+ const current=dialog;stopCamera();busy=true;controller=new AbortController();const signal=controller.signal;render();
+ try{
+  for(const item of items){
+   if(signal.aborted||!sameUser())break;
+   if(!["pending","error"].includes(item.state))continue;
+   item.state="reading";status("Identifying photo "+(items.indexOf(item)+1)+" of "+items.length+"…");render();
+   try{
+    const payload=await fileToBase64(new File([item.blob],"scan.jpg",{type:"image/jpeg"}));
+    if(signal.aborted||!sameUser())break;
+    const {data,error}=await supabaseClient.functions.invoke("identify-card",{signal,timeout:65000,body:{image:payload.base64,mime_type:payload.mimeType,file_name:"scan.jpg"}});
+    if(error){let msg=error.message;try{msg=(await error.context?.clone().json())?.error||msg;}catch{}throw Error(msg);}
+    if(!data?.card)throw Error("No card details returned.");
+    item.data=data.card;
+    const result=findAIInCatalog(item.data);
+    item.match=result.exact.length===1?result.exact[0]:null;
+    item.candidates=[...result.exact,...result.possible].filter((c,i,a)=>a.findIndex(x=>x.card_id===c.card_id)===i).slice(0,8);
+    item.canCreate=result.complete&&!result.exact.length&&!(result.blocking||result.possible).length&&item.data.confidence==="high"&&
+     ["name","year_made","card_number","card_brand","set_name","sport"].every(k=>String(item.data[k]||"").trim());
+    item.newCard=false;item.state="review";
+   }catch(e){item.state="error";item.error=String(e.message||e);}
+   render();
+  }
+ }finally{if(dialog===current){busy=false;controller=null;render();status("Identification finished. Review matches before adding. Retry any failed photos.");}}
+}
+function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · ");}
+function render(){
+ if(!dialog)return;
+ const list=$("[data-list]");
+ list.innerHTML=items.map((item,i)=>{
+  const d=item.data||{},choices=item.candidates||[];
+  return '<article class="batch-item" data-i="'+i+'"><img src="'+esc(item.url)+'" alt="Card photo '+(i+1)+'"><div><strong>Card '+(i+1)+' · '+esc(item.saved?"Added":item.state)+'</strong>'+
+   (item.error?'<p>'+esc(item.error)+'</p>':"")+
+   (item.data?'<p>'+esc([d.name,d.year_made,d.card_brand,d.set_name,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p><small>Confidence '+esc(d.confidence||"low")+' · '+esc(d.notes||"")+'</small>':"")+
+   (item.state==="review"&&!item.saved?
+    '<label>Catalog match<select data-match><option value="">Choose a match</option>'+choices.map((c,k)=>'<option value="'+k+'" '+(item.match?.card_id===c.card_id&&!item.newCard?"selected":"")+'>'+esc(label(c))+'</option>').join("")+
+    (item.canCreate?'<option value="new" '+(item.newCard?"selected":"")+'>Create identified card</option>':"")+'</select></label>'+
+    '<label>Search catalog<input data-search type="search" placeholder="Player, year, set or number"></label><div data-results></div>'+
+    '<label>Copies <input data-qty type="number" min="1" max="100" value="'+item.quantity+'"></label>'+
+    '<label><input data-approved type="checkbox" '+(item.approved?"checked":"")+' '+(!item.match&&!item.newCard?"disabled":"")+'> Approve this card</label>':"")+
+   (!item.saved?'<button type="button" data-remove>Remove</button>':"")+'</div></article>';
+ }).join("")||"<p>No photos yet.</p>";
+ for(const row of list.querySelectorAll("[data-i]")){
+  const item=items[Number(row.dataset.i)];
+  row.querySelector("[data-remove]")?.addEventListener("click",()=>{if(busy)return;URL.revokeObjectURL(item.url);urls.delete(item.url);items.splice(items.indexOf(item),1);render();});
+  const match=row.querySelector("[data-match]");if(match)match.onchange=()=>{
+   item.match=match.value==="new"?null:match.value===""?null:item.candidates[Number(match.value)];item.newCard=match.value==="new";item.approved=false;render();
+  };
+  const qty=row.querySelector("[data-qty]");if(qty)qty.onchange=()=>{item.quantity=Math.max(1,Math.min(100,Math.floor(Number(qty.value)||1)));qty.value=item.quantity;};
+  const approved=row.querySelector("[data-approved]");if(approved)approved.onchange=()=>item.approved=approved.checked;
+  const search=row.querySelector("[data-search]");if(search){
+   let timeout;search.oninput=()=>{clearTimeout(timeout);timeout=setTimeout(()=>{
+    const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean),results=row.querySelector("[data-results]");
+    if(terms.join("").length<2){results.replaceChildren();return;}
+    const found=getAddCardLibraryCards().filter(c=>terms.every(t=>[c.name,c.year_made,c.card_number,c.card_brand,c.card_series,c.set_name,c.parallel].join(" ").toLowerCase().includes(t))).slice(0,8);
+    results.innerHTML=found.map((c,k)=>'<button type="button" data-pick="'+k+'">'+esc(label(c))+'</button>').join("")||"<small>No matching catalog cards.</small>";
+    results.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{const c=found[Number(b.dataset.pick)];item.candidates=[c,...(item.candidates||[]).filter(x=>x.card_id!==c.card_id)];item.match=c;item.newCard=false;item.approved=false;render();});
+   },250);};
+  }
+ }
+ for(const el of dialog.querySelectorAll("[data-camera],[data-files],[data-capture],[data-calibrate]"))el.disabled=busy;
+ if(busy)for(const el of dialog.querySelectorAll("select,[data-search],[data-qty],[data-approved],[data-remove]"))el.disabled=true;
+ $("[data-identify]").disabled=busy||!items.some(x=>["pending","error"].includes(x.state));
+ $("[data-approve]").disabled=busy||!items.some(x=>x.match&&!x.saved);
+ $("[data-save]").disabled=busy||!items.some(x=>x.approved&&!x.saved);
+}
+async function resolveNew(item){
+ const d=item.data;
+ const check=findAIInCatalog(d);
+ if(check.exact.length===1)return ensureSupabaseCard(check.exact[0]);
+ if(!check.complete||check.exact.length||(check.blocking||check.possible).length)throw Error("Catalog changed or a possible match exists. Select the exact card before retrying.");
+ const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{card:{
+  name:d.name,sport:d.sport,team:d.team,year_made:d.year_made,card_number:d.card_number,card_brand:d.card_brand,
+  set_name:d.set_name,card_series:d.card_series||d.set_name,parallel:d.parallel,variant_type:d.variant_type,
+  print_run:d.print_run,numbered:d.numbered,rookie:d.rookie,autographed:d.autographed,relic:d.relic,patch:d.patch,
+  insert_card:d.insert_card,short_print:d.short_print,variation:d.variation
+ }}});
+ if(error||!data?.card?.id)throw Error(error?.message||"Could not create the shared card.");
+ const c=data.card;
+ supabaseCardById.set(String(c.id),c);supabaseCardByCatalogId.set(String(c.card_id),c);
+ if(!allSupabaseCards.some(x=>x.id===c.id))allSupabaseCards.push(c);
+ if(!getCard(c.card_id)){
+  const local={...c,card_id:String(c.card_id),name:c.name,player_name:c.name,sport:d.sport,team:d.team||"",set_name:d.set_name};
+  allCards.push(local);cardById.set(local.card_id,local);CatalogExplorer.invalidate();
+ }
+ return c;
+}
+async function save(){
+ if(busy||!sameUser())return;
+ const approved=items.filter(x=>x.approved&&!x.saved&&(x.match||x.newCard));
+ if(!approved.length||!confirm("Add "+approved.length+" approved photo(s) to your collection? Each photo adds its selected number of copies."))return;
+ busy=saving=true;render();stopCamera();
+ try{
+  for(const item of approved){
+   if(!sameUser())break;
+   status("Adding "+(approved.indexOf(item)+1)+" of "+approved.length+"…");
+   try{
+    const card=item.match?await ensureSupabaseCard(item.match):await resolveNew(item);
+    if(!sameUser())throw Error("Session changed.");
+    const {data,error}=await supabaseClient.rpc("add_scanned_card_copy",{p_card_id:card.id,p_request_id:item.id,p_quantity:item.quantity});
+    if(error)throw Error(error.code==="PGRST202"?"Run Supabase migration 026_batch_scan_import.sql before importing.":error.message||"Import failed.");if(!data?.saved)throw Error("Save was not confirmed.");
+    item.saved=true;item.approved=false;item.error="";
+   }catch(e){item.error=String(e.message||e);}
+   render();
+  }
+ }finally{
+  saving=busy=false;render();
+  status(items.filter(x=>x.saved).length+" photo(s) added. Failed entries remain available to retry.");
+  if(sameUser()){try{await loadDatabase(true);renderAllScreens();updateUserInterface();}catch(e){console.warn("Collection refresh failed",e);}}
+ }
+}
+root.BatchScanner={open,close};
+})(globalThis);

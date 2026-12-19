@@ -39,6 +39,8 @@ jobs:
         run: node scripts/test-ai-shared-set-identity.js
       - name: Test pricing cache eligibility
         run: node scripts/test-pricing-cache.js
+      - name: Test batch scanner capture gate
+        run: node scripts/test-batch-scanner.js
       - name: Test catalog explorer
         run: node scripts/test-catalog-explorer.js
       - name: Test set coverage totals
