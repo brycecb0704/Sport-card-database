@@ -129,14 +129,37 @@ function variationGroup(c){
  else if(truth(c.numbered))parts.push("Numbered");
  return parts.join(" · ")||t;
 }
-// Manufacturer-published BASE count, never treated as the master total.
-// Exact product only: do not apply to Chrome, Update, inserts, or other years.
-function knownBaseTotal(g){
- const n=x=>norm(x).replace(/[^a-z0-9]+/g," ").trim().replace(/\bseries one\b/g,"series 1");
- const name=n(g.name),ser=n(g.series);
- return norm(g.sport)==="baseball"&&String(g.year)==="2026"&&norm(g.brand)==="topps"&&
- ["series 1","topps series 1","2026 topps series 1","2026 topps baseball series 1","2026 topps series 1 baseball"].includes(name)&&
- (!ser||["series 1","topps series 1",name].includes(ser))?350:null;
+// Manufacturer-published base counts. These exclude inserts and parallels.
+const baseReferences=[
+ [2026,"series 1","https://ripped.topps.com/2026-topps-series-1-baseball-checklist/"],
+ [2026,"series 2","https://ripped.topps.com/2026-topps-series-2-baseball-checklist-spotlight/"],
+ [2025,"series 1","https://ripped.topps.com/2025-topps-baseball-series-1-checklist-spotlight-product-2/"],
+ [2025,"series 2","https://ripped.topps.com/2025-topps-series-2-baseball-checklist/"],
+ [2025,"update series","https://ripped.topps.com/topps-2025-update-series-checklist/"],
+ [2024,"series 1","https://ripped.topps.com/2024-topps-series-1-baseball-checklist-spotlight/"]
+];
+function baseReference(g){
+ const n=x=>norm(x).replace(/[^a-z0-9]+/g," ").trim().replace(/\bseries one\b/g,"series 1").replace(/\bseries two\b/g,"series 2");
+ if(n(g.sport)!=="baseball"||n(g.brand)!=="topps")return null;
+ const name=n(g.name),ser=n(g.series),year=Number(g.year);
+ for(const [y,series,source] of baseReferences){
+  if(year!==y)continue;
+  const names=[series,"topps "+series,y+" topps "+series,"topps "+series+" baseball",y+" topps "+series+" baseball",y+" topps baseball "+series,series+" baseball"];
+  if(names.includes(name)&&(!ser||names.includes(ser)||ser==="base"||ser==="base set"))return {total:350,source,first:series==="series 1"?1:null};
+ }
+ return null;
+}
+function knownBaseTotal(g){return baseReference(g)?.total||null;}
+function baseNumbers(g,owned){
+ const ref=baseReference(g);if(!ref?.first)return null;
+ const have=new Set();
+ for(const c of g.cards){
+  const raw=str(c.card_number).replace(/^#/,"");
+  if(!/^\d+$/.test(raw)||variationGroup(c)!=="Base / standard"||!owned.has(id(c)))continue;
+  const n=Number(raw);if(n>=ref.first&&n<ref.first+ref.total)have.add(n);
+ }
+ const missing=[];for(let n=ref.first;n<ref.first+ref.total;n++)if(!have.has(n))missing.push(n);
+ return {owned:have.size,missing};
 }
 function breakdown(g,owned){
  const groups=new Map([["base / standard",{label:"Base / standard",total:0,unique:0}]]);
@@ -162,7 +185,7 @@ function filterCards(cards,owned,f,lookupSet=()=>"",valueOf=()=>0){
  const compareNumber=(a,b)=>str(a.card_number).localeCompare(str(b.card_number),undefined,{numeric:true,sensitivity:"base"});
  return items.sort((a,b)=>f.sort==="year"?Number(year(b)||0)-Number(year(a)||0)||compareNumber(a,b):f.sort==="value"?positive(valueOf(b))-positive(valueOf(a))||compareNumber(a,b):f.sort==="name"?str(a.name).localeCompare(str(b.name))||compareNumber(a,b):compareNumber(a,b)||str(a.name).localeCompare(str(b.name))||str(a.parallel).localeCompare(str(b.parallel)));
 }
-const pure={setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
+const pure={baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
@@ -323,7 +346,7 @@ function drawDetail(kind,g,target,keepSearch=false){
  const portrait=kind==="players"&&typeof SharedMedia!=="undefined"?SharedMedia.portrait(g):"";
  const portraitControl=kind==="players"&&typeof AdminMode!=="undefined"&&AdminMode.isActive()&&g.playerIds.size<=1?'<button type="button" class="btn" data-player-portrait-edit>Set player portrait</button>':"";
  const ambiguity=kind==="players"&&g.playerIds.size>1?'<p class="browse-note">Multiple player records share this name and sport. This is a catalog subject group, not a confirmed single-person identity.</p>':"";
- setBrowseMarkup(target,incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"&&typeof SetTotals!=="undefined"?SetTotals.markup(g,s):kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets")+
+ setBrowseMarkup(target,incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"&&typeof SetTotals!=="undefined"?SetTotals.markup(g,s,breakdown(g,owned),baseNumbers(g,owned)):kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets")+
  (kind==="sets"?variationProgress(g,owned):ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
  '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
@@ -356,5 +379,6 @@ function owns(c){index();return owned.has(id(c));}
 function openPlayerSubject(name,sportName){
  const key="player:"+JSON.stringify([norm(sportName),norm(name)]);open("players",key);
 }
-root.CatalogExplorer={...pure,draw,openSet,openCardSet,openCardPlayer,openPlayerSubject,cardLinks,invalidate,invalidateOwnership,reset,catalogSetOptions,catalogSetKey,owns};
+function setCoverageDiagnostics(){const groups=[...index().groups.values()];const sourced=groups.filter(g=>baseReference(g)).length;return {sourced,unknown:groups.length-sourced};}
+root.CatalogExplorer={...pure,setCoverageDiagnostics,draw,openSet,openCardSet,openCardPlayer,openPlayerSubject,cardLinks,invalidate,invalidateOwnership,reset,catalogSetOptions,catalogSetKey,owns};
 })(globalThis);
