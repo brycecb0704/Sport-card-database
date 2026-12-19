@@ -131,21 +131,32 @@ function variationGroup(c){
 }
 // Manufacturer-published base counts. These exclude inserts and parallels.
 const baseReferences=[
- [2026,"series 1","https://ripped.topps.com/2026-topps-series-1-baseball-checklist/"],
- [2026,"series 2","https://ripped.topps.com/2026-topps-series-2-baseball-checklist-spotlight/"],
- [2025,"series 1","https://ripped.topps.com/2025-topps-baseball-series-1-checklist-spotlight-product-2/"],
- [2025,"series 2","https://ripped.topps.com/2025-topps-series-2-baseball-checklist/"],
- [2025,"update series","https://ripped.topps.com/topps-2025-update-series-checklist/"],
- [2024,"series 1","https://ripped.topps.com/2024-topps-series-1-baseball-checklist-spotlight/"]
+ [2026,"series 1",350,"https://ripped.topps.com/2026-topps-series-1-baseball-checklist/"],
+ [2026,"series 2",350,"https://ripped.topps.com/2026-topps-series-2-baseball-checklist-spotlight/"],
+ [2025,"series 1",350,"https://ripped.topps.com/2025-topps-baseball-series-1-checklist-spotlight-product-2/"],
+ [2025,"series 2",350,"https://ripped.topps.com/2025-topps-series-2-baseball-checklist/"],
+ [2025,"update series",350,"https://ripped.topps.com/topps-2025-update-series-checklist/"],
+ [2024,"series 1",350,"https://ripped.topps.com/2024-topps-series-1-baseball-checklist-spotlight/"],
+ [2017,"series 2",350,"https://www.cardboardconnection.com/2017-topps-series-2-baseball-cards"],
+ [2016,"series 2",350,"https://www.cardboardconnection.com/2016-topps-series-2-baseball-cards"],
+ [2016,"update series",300,"https://www.cardboardconnection.com/2016-topps-update-series-baseball-cards"],
+ [2019,"opening day",200,"https://www.cardboardconnection.com/2019-topps-opening-day-baseball-cards"],
+ [2020,"update series",300,"https://www.psacard.com/cardfacts/baseball-cards/2020-topps-update/33625"]
 ];
 function baseReference(g){
  const n=x=>norm(x).replace(/[^a-z0-9]+/g," ").trim().replace(/\bseries one\b/g,"series 1").replace(/\bseries two\b/g,"series 2");
- if(n(g.sport)!=="baseball"||n(g.brand)!=="topps")return null;
- const name=n(g.name),ser=n(g.series),year=Number(g.year);
- for(const [y,series,source] of baseReferences){
+ if(n(g.sport)!=="baseball")return null;
+ const name=n(g.name),ser=n(g.series),year=Number(g.year),brand=n(g.brand);
+ if(year===1995&&brand==="score"&&["score","1995 score","score baseball","1995 score baseball"].includes(name)&&["","score","base","base set","baseball"].includes(ser))
+  return {total:605,source:"https://opg.beckett.com/baseball/1995/score",first:null};
+ if(brand!=="topps")return null;
+ for(const [y,series,total,source] of baseReferences){
   if(year!==y)continue;
-  const names=[series,"topps "+series,y+" topps "+series,"topps "+series+" baseball",y+" topps "+series+" baseball",y+" topps baseball "+series,series+" baseball"];
-  if(names.includes(name)&&(!ser||names.includes(ser)||ser==="base"||ser==="base set"))return {total:350,source,first:series==="series 1"?1:null};
+  const variants=series==="update series"?[series,"update"]: [series];
+  for(const label of variants){
+   const names=[label,"topps "+label,y+" topps "+label,"topps "+label+" baseball",y+" topps "+label+" baseball",y+" topps baseball "+label,label+" baseball"];
+   if(names.includes(name)&&(!ser||names.includes(ser)||ser==="base"||ser==="base set"))return {total,source,first:series==="series 1"?1:null};
+  }
  }
  return null;
 }
@@ -185,7 +196,7 @@ function filterCards(cards,owned,f,lookupSet=()=>"",valueOf=()=>0){
  const compareNumber=(a,b)=>str(a.card_number).localeCompare(str(b.card_number),undefined,{numeric:true,sensitivity:"base"});
  return items.sort((a,b)=>f.sort==="year"?Number(year(b)||0)-Number(year(a)||0)||compareNumber(a,b):f.sort==="value"?positive(valueOf(b))-positive(valueOf(a))||compareNumber(a,b):f.sort==="name"?str(a.name).localeCompare(str(b.name))||compareNumber(a,b):compareNumber(a,b)||str(a.name).localeCompare(str(b.name))||str(a.parallel).localeCompare(str(b.parallel)));
 }
-const pure={baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
+const pure={baseReference,baseNumbers,directoryCoverage,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
@@ -260,6 +271,20 @@ function coverageStats(s,isSet=false){return '<div class="browse-stat-grid"><div
 function years(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>Number(b)-Number(a)||a.localeCompare(b));}
 function alpha(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function pageControls(total,p,size){const count=Math.max(1,Math.ceil(total/size));return '<div class="browse-pages"><button class="btn" data-browse-page="-1" '+(p<=1?'disabled':'')+'>Previous</button><span>Page '+num(p)+' of '+num(count)+' · '+num(total)+' results</span><button class="btn" data-browse-page="1" '+(p>=count?'disabled':'')+'>Next</button></div>';}
+// Directory progress uses a published denominator only. Loaded rows are a separate count.
+function directoryCoverage(s,base,baseOwned,summary){
+ const full=summary?.total;
+ if(full)return {total:full,owned:Math.min(s.unique,full),scope:"set"};
+ if(base)return {total:base.total,owned:Math.min(baseOwned,base.total),scope:"base"};
+ return {total:null,owned:s.unique,scope:"unknown"};
+}
+function directorySetMarkup(c,s){
+ if(!c.total)return '<div class="browse-progress"><strong>'+num(s.unique)+' owned</strong><span>Published total unknown</span></div>';
+ const label=c.scope==="base"?"base cards":"total cards";
+ return '<div class="browse-progress"><div><strong>'+num(c.owned)+' / '+num(c.total)+' '+label+'</strong></div>'+
+ '<progress max="'+c.total+'" value="'+c.owned+'" aria-label="Published '+label+' completion"></progress>'+
+ '<small>'+num(c.total-c.owned)+' remaining</small></div>';
+}
 function draw(kind,keepSearch=false){
  if(kind==="sets"&&typeof SetTotals!=="undefined"&&totalsRequestedFor!==String(currentUser?.id||"")){
   totalsRequestedFor=String(currentUser?.id||"");void SetTotals.load().then(ok=>{if(ok&&activeScreen==="sets")draw("sets");});
@@ -272,25 +297,32 @@ function draw(kind,keepSearch=false){
  detail[kind]=null;
  const f=filter[kind],rows=[...map.values()];
  if(!directoryStats||directoryStats.index!==ix||directoryStats.owned!==owned)directoryStats={index:ix,owned,players:null,sets:null};
- const enriched=directoryStats[kind]||=rows.map(g=>({g,s:stats(g.cards,owned)}));
- const filtered=enriched.filter(({g,s})=>{
+ const enriched=directoryStats[kind]||=rows.map(g=>{
+  const s=stats(g.cards,owned),base=kind==="sets"?baseReference(g):null;
+  const baseOwned=base?(baseNumbers(g,owned)?.owned??breakdown(g,owned).find(r=>r.label==="Base / standard")?.unique??0):0;
+  return {g,s,base,baseOwned};
+ });
+ const coverage=({g,s,base,baseOwned})=>directoryCoverage(s,base,baseOwned,typeof SetTotals!=="undefined"?SetTotals.summary(g,s):null);
+ const filtered=enriched.filter(({g,s,base,baseOwned})=>{
   if(f.sport&&g.sport!==f.sport||f.year&&g.year!==f.year||f.brand&&g.brand!==f.brand||f.team&&!g.teams?.has(f.team))return false;
-  if(f.owned==="owned"&&!s.unique||f.owned==="complete"&&(!s.total||s.unique!==s.total)||f.owned==="missing"&&(!s.unique||!s.missing))return false;
+  const c=kind==="sets"?coverage({g,s,base,baseOwned}):null;
+  const full=kind==="sets"?(typeof SetTotals!=="undefined"?SetTotals.summary(g,s).total:null):null;
+  const missing=kind==="sets"?(s.missing>0||(c.total&&c.scope==="base"&&(baseOwned<c.total))||(full&&s.unique<full)):s.missing>0;
+  if(f.owned==="owned"&&!s.unique||f.owned==="complete"&&(kind==="sets"?(!full||s.unique<full):(!s.total||s.unique!==s.total))||f.owned==="missing"&&(!s.unique||!missing))return false;
   return matches(f.search,[g.name,g.sport,g.year,g.brand,g.series,...(g.teams||[])].join(" "));
  });
- filtered.sort((a,b)=>f.sort==="owned"?b.s.unique-a.s.unique||a.g.name.localeCompare(b.g.name):f.sort==="progress"?b.s.percent-a.s.percent||b.s.unique-a.s.unique:f.sort==="name"?a.g.name.localeCompare(b.g.name):f.sort==="year"?Number(b.g.year||0)-Number(a.g.year||0)||a.g.name.localeCompare(b.g.name):b.s.total-a.s.total||a.g.name.localeCompare(b.g.name));
+ filtered.sort((a,b)=>f.sort==="owned"?b.s.unique-a.s.unique||a.g.name.localeCompare(b.g.name):f.sort==="progress"?(kind==="sets"?((coverage(b).total?coverage(b).owned/coverage(b).total:-1)-(coverage(a).total?coverage(a).owned/coverage(a).total:-1)):b.s.percent-a.s.percent)||b.s.unique-a.s.unique:f.sort==="name"?a.g.name.localeCompare(b.g.name):f.sort==="year"?Number(b.g.year||0)-Number(a.g.year||0)||a.g.name.localeCompare(b.g.name):b.s.total-a.s.total||a.g.name.localeCompare(b.g.name));
  page[kind]=Math.min(page[kind],Math.max(1,Math.ceil(filtered.length/pageSize)));
  const visible=filtered.slice((page[kind]-1)*pageSize,page[kind]*pageSize);
  setBrowseMarkup(target,incompleteWarning()+'<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
  (kind==="sets"?select("Year","year",years(rows.map(r=>r.year)),f.year,"All years")+select("Brand","brand",alpha(rows.map(r=>r.brand)),f.brand,"All brands"):select("Team","team",alpha(rows.flatMap(r=>[...r.teams])),f.team,"All teams"))+
- '<label>Collection<select class="field" data-browse-filter="owned">'+choices([["","All"],["owned","I own cards"],["missing","In progress"],["complete","All known entries owned"]],f.owned||"")+'</select></label>'+
+ '<label>Collection<select class="field" data-browse-filter="owned">'+choices([["","All"],["owned","I own cards"],["missing","In progress"],["complete","Published set complete"]],f.owned||"")+'</select></label>'+
  optionsSort("sort",f.sort||"count",[["count","Most catalog cards"],["name","Name A–Z"],["owned","Most owned"],["progress","Collection progress"],...(kind==="sets"?[["year","Newest year"]]:[])])+
- '</div><div class="browse-result-heading"><strong>'+num(filtered.length)+' '+kind+'</strong><span>Coverage reflects the loaded catalog, not an exhaustive checklist.</span></div><div class="browse-directory">'+visible.map(({g,s},i)=>{
+ '</div><div class="browse-result-heading"><strong>'+num(filtered.length)+' '+kind+'</strong><span>'+(kind==="sets"?"Published base totals exclude inserts and parallels. Unknown totals are marked.":"Coverage reflects the loaded catalog.")+'</span></div><div class="browse-directory">'+visible.map(({g,s,base,baseOwned},i)=>{
  const desc=kind==="players"?[g.sport,[...g.teams].slice(0,2).join(", "),num(g.sets.size)+" sets"].filter(Boolean).join(" · "):[g.year,g.brand,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ");
- const coverage=kind==="sets"&&typeof SetTotals!=="undefined"?SetTotals.summary(g,s):null;
- const denominator=coverage?.total||coverage?.known||s.total;
+ const display=kind==="sets"?coverage({g,s,base,baseOwned}):null;
  const glyph=kind==="players"?g.name.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase():g.year||"SET",image=imageFor(kind,g);
- return '<button type="button" class="browse-directory-card" data-browse-open="'+i+'"><div class="browse-directory-top"><span class="browse-avatar">'+esc(glyph)+(image?'<img src="'+esc(image)+'" alt="" loading="lazy" onerror="this.remove()">':"")+'</span><div><strong>'+esc(g.name)+'</strong><span>'+esc(desc)+'</span></div></div>'+(kind==="sets"?'<div class="browse-progress"><div><strong>'+num(s.unique)+' owned / '+num(denominator)+(coverage?.total?' total':' known')+'</strong></div><progress max="'+Math.max(1,denominator)+'" value="'+Math.min(s.unique,denominator)+'" aria-label="Set coverage"></progress></div>':progress(s))+'<div class="browse-directory-footer"><span>'+num(s.total)+' catalog entries</span><strong>Explore →</strong></div></button>';
+ return '<button type="button" class="browse-directory-card" data-browse-open="'+i+'"><div class="browse-directory-top"><span class="browse-avatar">'+esc(glyph)+(image?'<img src="'+esc(image)+'" alt="" loading="lazy" onerror="this.remove()">':"")+'</span><div><strong>'+esc(g.name)+'</strong><span>'+esc(desc)+'</span></div></div>'+(kind==="sets"?directorySetMarkup(display,s):progress(s))+'<div class="browse-directory-footer"><span>'+num(s.total)+' catalog entries</span><strong>Explore →</strong></div></button>';
  }).join("")+'</div>'+(visible.length?"":'<div class="game-empty">No matching '+kind+'. Try different filters.</div>')+pageControls(filtered.length,page[kind],pageSize),keepSearch);
  target.querySelectorAll("[data-browse-open]").forEach(b=>b.onclick=()=>open(kind,visible[Number(b.dataset.browseOpen)].g.key));
  wireFilters(kind,target,false);wirePages(kind,target,false);
