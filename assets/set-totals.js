@@ -27,17 +27,20 @@ function load(){
  }catch{return false;}finally{if(owner===user)task=null;}})();
  return task;
 }
-function markup(g,s){
+function markup(g,s,types=[],numbers=null){
  ensure();const summary=summarize(g.aliases,s.total,records),missing=Math.max(0,summary.known-s.unique);
  const total=summary.total||summary.known;
  const label=summary.conflict?"Conflicting published totals":summary.total?"Published set total": "Known catalog minimum";
  const pct=total?Math.min(100,100*s.unique/total):0;
+ const base=CatalogExplorer.baseReference(g),baseRow=types.find(r=>r.label==="Base / standard"),baseOwned=numbers?.owned??Math.min(base?.total||0,baseRow?.unique||0);
+ const missingNumbers=numbers?'<details><summary>Missing base card numbers ('+fmt(numbers.missing.length)+')</summary><p>'+numbers.missing.map(n=>"#"+n).join(", ")+'</p></details>':"";
+ const baseHtml=base?'<p><strong>Published base set: '+fmt(baseOwned)+' / '+fmt(base.total)+'</strong> · '+fmt(base.total-baseOwned)+' remaining</p><progress max="'+base.total+'" value="'+baseOwned+'" aria-label="Base set completion"></progress><p><a href="'+esc(base.source)+'" target="_blank" rel="noopener noreferrer">Topps base checklist</a> · Inserts and parallels are additional.</p>':"";
  return '<div class="browse-progress set-master-progress"><div><strong>Set completion</strong><span>'+esc(label)+'</span></div>'+
   '<h3>'+fmt(s.unique)+' owned <small>/ '+fmt(total)+(summary.total?' total':' known minimum')+'</small></h3>'+
   '<progress max="'+Math.max(1,total)+'" value="'+Math.min(total,s.unique)+'" aria-label="Set completion"></progress>'+
   '<p>'+fmt(Math.max(0,total-s.unique))+(summary.total?' remaining':' known missing at minimum')+' · '+fmt(missing)+' loaded entries missing'+
   (summary.total?' · '+pct.toFixed(1)+'% complete':' · Full published total not recorded')+'</p>'+
-  (summary.source?'<p><a href="'+esc(summary.source)+'" target="_blank" rel="noopener noreferrer">Published total source</a></p>':'')+
+  baseHtml+missingNumbers+(summary.source?'<p><a href="'+esc(summary.source)+'" target="_blank" rel="noopener noreferrer">Published total source</a></p>':'')+
   '<button type="button" class="btn" data-show-missing>Show missing cards</button></div>';
 }
 function mountAdmin(){
@@ -53,8 +56,8 @@ function mountAdmin(){
  button.onclick=async()=>{
   if(!AdminMode.isActive())return;button.disabled=true;status.textContent="Refreshing all database set counts…";
   try{const {data,error}=await supabaseClient.rpc("refresh_collector_set_totals");if(error)throw error;
-   reset();await load();status.textContent="Updated "+fmt(data?.sets)+" database sets. Published totals were preserved.";
-  }catch(e){status.textContent="Refresh failed. Apply migration 024 and confirm Admin Mode is active. "+String(e.message||e);}
+   reset();await load();const refs=CatalogExplorer.setCoverageDiagnostics();status.textContent="Refreshed "+fmt(data?.sets)+" database sets. "+fmt(refs.sourced)+" catalog set groups have published base counts; "+fmt(refs.unknown)+" lack a published base count. Full-set totals require a source.";
+  }catch(e){status.textContent="Database refresh failed. Apply migration 024 and confirm Admin Mode is active. Published base counts still display on matching sets. "+String(e.message||e);}
   finally{button.disabled=false;}
  };
  form.onsubmit=async e=>{

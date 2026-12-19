@@ -75,3 +75,12 @@ assert.equal(detail.reduce((sum,row)=>sum+row.unique,0),2);
 assert.deepEqual(ex.filterCards(official.cards,ownedTypes,{variation:ex.variationGroup(official.cards[0])}).map(c=>c.card_id),["gold"]);
 assert.equal(ex.breakdown({...official,cards:[]},new Map())[0].expected,350);
 console.log("Official base denominator and nonoverlapping variant progress passed.");
+
+assert.equal(ex.knownBaseTotal({...official,year:"2025",name:"Series 2",series:"Series 2"}),350);
+assert.equal(ex.knownBaseTotal({...official,year:"2025",name:"Chrome Series 2",series:"Series 2"}),null);
+assert.equal(ex.knownBaseTotal({...official,brand:"Panini"}),null);
+assert.equal(ex.baseReference({...official,year:"2026",name:"Series 2",series:"Series 2"}).total,350);
+
+const numbered={...official,cards:[{card_id:"n1",card_number:"001",parallel:"Base"},{card_id:"n2",card_number:"2",parallel:"Gold"}]};
+assert.equal(ex.baseNumbers(numbered,new Map([["n1",{}],["n2",{}]])).owned,1);
+assert.equal(ex.baseNumbers(numbered,new Map()).missing.length,350);

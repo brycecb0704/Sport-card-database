@@ -91,6 +91,7 @@ do $$ begin
  end;
 end $$;
 \ir ../supabase/migrations/024_collector_set_totals.sql
+\ir ../supabase/migrations/025_live_set_totals.sql
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
 do $$ begin
  begin
@@ -113,6 +114,14 @@ do $$ declare s uuid:='30000000-0000-0000-0000-000000000001'; n bigint; begin
  exception when raise_exception then
   if sqlerrm='Invalid total accepted' then raise;end if;
  end;
+end $$;
+do $$ declare n bigint; begin
+ insert into public.cards(id,card_id,identity_key,name,card_set_id,sport_id)
+ values('20000000-0000-0000-0000-000000000099','live-test','live-test','Live test','30000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001');
+ select count(*) into n from public.cards where card_set_id='30000000-0000-0000-0000-000000000001';
+ if not exists(select 1 from jsonb_array_elements(public.get_collector_set_totals()) r
+ where r->>'set_id'='30000000-0000-0000-0000-000000000001' and (r->>'loaded_count')::bigint=n)
+ then raise exception 'Live count failed to update';end if;
 end $$;
 rollback;
 \echo Admin checklist import tests passed.
