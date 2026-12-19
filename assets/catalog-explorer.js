@@ -21,6 +21,60 @@ function setIdentity(c){
 function cardSetIdentity(c){
  return setIdentity({card_id:c.card_set_id||("unassigned:"+id(c)),sport:sport(c),year_made:year(c),card_brand:brand(c),name:c.set_name,card_series:series(c)});
 }
+// Exact team aliases keep free-text checklist labels, leagues and non-sport subjects
+// out of the team picker. Unrecognized values remain on the original card.
+const baseballTeams=[
+ "Arizona Diamondbacks","Atlanta Braves","Baltimore Orioles","Boston Red Sox","Chicago Cubs","Chicago White Sox",
+ "Cincinnati Reds","Cleveland Guardians","Colorado Rockies","Detroit Tigers","Houston Astros","Kansas City Royals",
+ "Los Angeles Angels|Angels","Los Angeles Dodgers|LA Dodgers","Miami Marlins","Milwaukee Brewers","Minnesota Twins",
+ "New York Mets","New York Yankees|Yankees","Oakland Athletics","Athletics","Philadelphia Phillies","Pittsburgh Pirates",
+ "San Diego Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals","Tampa Bay Rays",
+ "Texas Rangers","Toronto Blue Jays","Washington Nationals","Brooklyn Dodgers","Cleveland Indians",
+ "California Angels","Anaheim Angels","Montreal Expos|Montréal Expos","New York Giants","Milwaukee Braves",
+ "Florida Marlins","St. Louis Browns|St Louis Browns","Tampa Bay Devil Rays","Philadelphia Athletics",
+ "Washington Senators","Kansas City Athletics","Homestead Grays","New York Mets",
+ "Yomiuri Giants|Tokyo Yomiuri Giants","Hanshin Tigers","Yokohama DeNA BayStars|DeNA BayStars",
+ "Hiroshima Toyo Carp|Hiroshima Carp","Tokyo Yakult Swallows|Yakult Swallows","Chunichi Dragons",
+ "Fukuoka SoftBank Hawks|SoftBank Hawks","Hokkaido Nippon-Ham Fighters|Nippon-Ham Fighters",
+ "Chiba Lotte Marines|Lotte Marines","Tohoku Rakuten Golden Eagles|Rakuten Golden Eagles",
+ "Saitama Seibu Lions|Seibu Lions","Orix Buffaloes","Japan National Team|Team Japan",
+ "LSU Tigers|LSU|Louisiana State Tigers","Texas Longhorns|Texas","Florida Gators|Florida",
+ "Tennessee Volunteers|Tennessee","Vanderbilt Commodores|Vanderbilt","Arkansas Razorbacks|Arkansas",
+ "Ole Miss Rebels|Ole Miss","Mississippi State Bulldogs|Mississippi State","Alabama Crimson Tide|Alabama",
+ "Auburn Tigers|Auburn","Georgia Bulldogs|Georgia","Kentucky Wildcats|Kentucky","South Carolina Gamecocks|South Carolina",
+ "Texas A&M Aggies|Texas A&M","Missouri Tigers|Missouri","Oklahoma Sooners|Oklahoma",
+ "Florida State Seminoles|Florida State","Miami Hurricanes|Miami (FL)","Clemson Tigers|Clemson",
+ "Virginia Cavaliers|Virginia","North Carolina Tar Heels|North Carolina","Wake Forest Demon Deacons|Wake Forest",
+ "Duke Blue Devils|Duke","Georgia Tech Yellow Jackets|Georgia Tech","Louisville Cardinals|Louisville",
+ "NC State Wolfpack|NC State","East Carolina Pirates|East Carolina","Stanford Cardinal|Stanford",
+ "UCLA Bruins|UCLA","USC Trojans|USC","Oregon Ducks|Oregon","Oregon State Beavers|Oregon State",
+ "Arizona Wildcats|Arizona","Arizona State Sun Devils|Arizona State","Cal State Fullerton Titans|Cal State Fullerton",
+ "UC Santa Barbara Gauchos|UC Santa Barbara","Texas Tech Red Raiders|Texas Tech","TCU Horned Frogs|TCU",
+ "Baylor Bears|Baylor","Oklahoma State Cowboys|Oklahoma State","Nebraska Cornhuskers|Nebraska",
+ "Michigan Wolverines|Michigan","Michigan State Spartans|Michigan State","Ohio State Buckeyes|Ohio State",
+ "Indiana Hoosiers|Indiana","Illinois Fighting Illini|Illinois","Maryland Terrapins|Maryland",
+ "Penn State Nittany Lions|Penn State","Notre Dame Fighting Irish|Notre Dame","Coastal Carolina Chanticleers|Coastal Carolina",
+ "Dallas Baptist Patriots|Dallas Baptist","Rice Owls|Rice","Houston Cougars|Houston",
+ "Louisiana Ragin' Cajuns|Louisiana","Cal Bears|California Golden Bears"
+];
+const otherTeams={
+ football:["Dallas Cowboys","Kansas City Chiefs","Philadelphia Eagles","Green Bay Packers","San Francisco 49ers","Buffalo Bills","Chicago Bears","New York Giants","New York Jets","Pittsburgh Steelers","Baltimore Ravens","Cincinnati Bengals","Detroit Lions","Minnesota Vikings","Denver Broncos","Los Angeles Rams","Los Angeles Chargers","Seattle Seahawks","Miami Dolphins","New England Patriots","Tampa Bay Buccaneers","Houston Texans","Atlanta Falcons","New Orleans Saints","Carolina Panthers","Jacksonville Jaguars","Indianapolis Colts","Tennessee Titans","Cleveland Browns","Las Vegas Raiders","Arizona Cardinals","Washington Commanders","New York Jets"],
+ basketball:["Los Angeles Lakers","Boston Celtics","Chicago Bulls","Golden State Warriors","New York Knicks","Miami Heat","Dallas Mavericks","Denver Nuggets","Philadelphia 76ers","Milwaukee Bucks","Phoenix Suns","San Antonio Spurs","Los Angeles Clippers","Indiana Pacers","Cleveland Cavaliers","Oklahoma City Thunder","Houston Rockets","Orlando Magic","Minnesota Timberwolves","Memphis Grizzlies","Brooklyn Nets","Toronto Raptors","Detroit Pistons","Atlanta Hawks","Charlotte Hornets","Washington Wizards","Portland Trail Blazers","Utah Jazz","Sacramento Kings","New Orleans Pelicans"],
+ hockey:["Boston Bruins","Chicago Blackhawks","Detroit Red Wings","Toronto Maple Leafs","Montreal Canadiens","New York Rangers","Pittsburgh Penguins","Edmonton Oilers","Colorado Avalanche","Vegas Golden Knights","Tampa Bay Lightning","Dallas Stars","Florida Panthers","Washington Capitals","Carolina Hurricanes","Los Angeles Kings","Vancouver Canucks","Calgary Flames","Ottawa Senators","Winnipeg Jets","Philadelphia Flyers","New Jersey Devils","New York Islanders","St. Louis Blues","Nashville Predators","Seattle Kraken","Minnesota Wild","Buffalo Sabres","Anaheim Ducks","San Jose Sharks","Columbus Blue Jackets","Utah Mammoth"],
+ soccer:["Manchester United","Manchester City","Liverpool","Arsenal","Chelsea","Tottenham Hotspur|Tottenham","Newcastle United","Aston Villa","Everton","West Ham United","Real Madrid","Barcelona|FC Barcelona","Atletico Madrid","Bayern Munich","Borussia Dortmund","Paris Saint-Germain|PSG","Inter Milan","AC Milan","Juventus","Napoli","Ajax","Benfica","Porto","Celtic","Rangers","Inter Miami CF|Inter Miami","LA Galaxy","Los Angeles FC","Seattle Sounders FC","Japan National Team|Team Japan"]
+};
+const collegeTeams=baseballTeams.slice(baseballTeams.findIndex(x=>x.startsWith("LSU Tigers")));
+const teamKey=v=>text(v).replace(/[.'’]/g,"").replace(/[^a-z0-9&]+/g," ").trim();
+const teamMaps=new Map();
+for(const [sportName,teams] of Object.entries({baseball:baseballTeams,...otherTeams})){
+ const map=new Map();
+ for(const entry of [...teams,...(["football","basketball"].includes(sportName)?collegeTeams:[])]){const [name,...aliases]=entry.split("|");for(const v of [name,...aliases])map.set(teamKey(v),name);}
+ teamMaps.set(sportName,map);
+}
+const nonSportLabels=new Set(["Border Collie","Afghan Hound","Affenpinscher","Beagle","Bichon Frise","Black Cocker Spaniel","Colored Bull Terrier","German Shepherd","Giant Schnauzer","Golden Retriever","Miniature Poodle","Shih Tzu","Sussex Spaniel","Wire Fox Terrier"].map(teamKey));
+function canonicalTeam(value,sportName){
+ return teamMaps.get(norm(sportName))?.get(teamKey(value))||"";
+}
 function subjectName(c){
  // A blank explicit Sheets player_name denotes a non-player/checklist card.
  if(Object.prototype.hasOwnProperty.call(c,"player_name"))return str(c.player_name);
@@ -28,7 +82,7 @@ function subjectName(c){
 }
 function playerIdentity(c){
  const name=subjectName(c);
- if(!name||/^(unknown(?: card| player)?|catalog card)$/i.test(name))return "";
+ if(!name||/^(unknown(?: card| player)?|catalog card|checklist|base cards?)$/i.test(name)||/[\/<>]/.test(name)||/\s&\s|\s+and\s+/i.test(name))return "";
  return "player:"+JSON.stringify([norm(sport(c)),norm(name)]);
 }
 function type(c){
@@ -80,11 +134,14 @@ function buildIndex(cards,sets){
    }
   }
   if(key&&groups.has(key)){groups.get(key).cards.push(c);cardSets.set(cid,key);}
-  const pk=playerIdentity(c);
+  const team=canonicalTeam(c.team,sport(c));
+  // Non-sport subjects stay in the card catalog. Unknown teams are never offered as filters.
+  const nonSport=nonSportLabels.has(teamKey(c.team));
+  const pk=nonSport||str(c.team)&&!team&&!c.player_id&&!/\s/.test(subjectName(c))?"":playerIdentity(c);
   if(pk){
    let p=players.get(pk);
    if(!p){p={key:pk,name:subjectName(c),sport:sport(c),cards:[],teams:new Set(),sets:new Set(),years:new Set(),playerIds:new Set()};players.set(pk,p);}
-   p.cards.push(c);if(str(c.team))p.teams.add(str(c.team));if(key)p.sets.add(key);
+   p.cards.push(c);if(team)p.teams.add(team);if(key)p.sets.add(key);
    if(year(c))p.years.add(year(c));if(c.player_id)p.playerIds.add(String(c.player_id));cardPlayers.set(cid,pk);
   }
  }
@@ -185,7 +242,7 @@ function filterCards(cards,owned,f,lookupSet=()=>"",valueOf=()=>0){
  const compareNumber=(a,b)=>str(a.card_number).localeCompare(str(b.card_number),undefined,{numeric:true,sensitivity:"base"});
  return items.sort((a,b)=>f.sort==="year"?Number(year(b)||0)-Number(year(a)||0)||compareNumber(a,b):f.sort==="value"?positive(valueOf(b))-positive(valueOf(a))||compareNumber(a,b):f.sort==="name"?str(a.name).localeCompare(str(b.name))||compareNumber(a,b):compareNumber(a,b)||str(a.name).localeCompare(str(b.name))||str(a.parallel).localeCompare(str(b.parallel)));
 }
-const pure={baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
+const pure={canonicalTeam,baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
