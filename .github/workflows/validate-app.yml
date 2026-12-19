@@ -41,6 +41,8 @@ jobs:
         run: node scripts/test-pricing-cache.js
       - name: Test catalog explorer
         run: node scripts/test-catalog-explorer.js
+      - name: Test set coverage totals
+        run: node scripts/test-set-totals.js
       - name: Test checklist input parsing
         run: node scripts/test-checklist-import.js
       - name: Test collector game progression
