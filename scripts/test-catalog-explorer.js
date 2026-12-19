@@ -84,3 +84,11 @@ assert.equal(ex.baseReference({...official,year:"2026",name:"Series 2",series:"S
 const numbered={...official,cards:[{card_id:"n1",card_number:"001",parallel:"Base"},{card_id:"n2",card_number:"2",parallel:"Gold"}]};
 assert.equal(ex.baseNumbers(numbered,new Map([["n1",{}],["n2",{}]])).owned,1);
 assert.equal(ex.baseNumbers(numbered,new Map()).missing.length,350);
+
+assert.equal(ex.baseReference({year:2017,brand:"Topps",sport:"Baseball",name:"2017 Topps Series 2",series:"Series 2"}).total,350);
+assert.equal(ex.baseReference({year:2016,brand:"Topps",sport:"Baseball",name:"2016 Topps Series Two",series:"Series Two"}).total,350);
+assert.equal(ex.baseReference({year:2019,brand:"Topps",sport:"Baseball",name:"2019 Topps Opening Day",series:"Opening Day"}).total,200);
+assert.equal(ex.baseReference({year:1995,brand:"Score",sport:"Baseball",name:"1995 Score",series:"Score"}).total,605);
+assert.deepEqual(ex.directoryCoverage({unique:5,total:5},null,0,{known:5,total:null}),{total:null,owned:5,scope:"unknown"});
+assert.deepEqual(ex.directoryCoverage({unique:5,total:5},{total:350},5,{known:5,total:null}),{total:350,owned:5,scope:"base"});
+assert.deepEqual(ex.directoryCoverage({unique:5,total:5},{total:350},5,{known:5,total:500}),{total:500,owned:5,scope:"set"});
