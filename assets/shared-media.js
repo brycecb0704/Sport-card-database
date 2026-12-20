@@ -9,7 +9,6 @@ function url(path){
  if(/^[a-z][a-z0-9+.-]*:/i.test(p)||p.startsWith("/")||p.includes(".."))return "";
  try{return p.startsWith(prefix)?supabaseClient.storage.from(bucket).getPublicUrl(p.slice(prefix.length)).data?.publicUrl||"":catalogSupabase.storage.from("catalog-images").getPublicUrl(p).data?.publicUrl||"";}catch{return "";}
 }
-function back(card){return url(getSupabaseCard(card?.card_id)?.back_image_path||card?.back_image_path||"");}
 function cardPath(card){return getSupabaseCard(card?.card_id)?.front_image_path||card?.front_image_path||"";}
 function front(card){return url(cardPath(card));}
 function resolvePlayer(g){
@@ -55,9 +54,9 @@ async function compress(file,kind){
 }
 function sameUser(user){return String(currentUser?.id||"")===user;}
 function requireUser(user,admin=false){if(!sameUser(user)||(admin&&!AdminMode.isActive()))throw Error("Session changed. Sign in or enable Admin Mode again.");}
-async function upload(file,kind,id,user,admin,side="front"){
+async function upload(file,kind,id,user,admin){
  const blob=await compress(file,kind);requireUser(user,admin);
- const name=kind==="player"?"players/"+id+"/portrait.webp":"cards/"+id+"/"+side+".webp";
+ const name=kind==="player"?"players/"+id+"/portrait.webp":"cards/"+id+"/front.webp";
  // Keep the legacy object key fixed even for JPEG: the HTTP Content-Type
  // comes from the actual encoded bytes, not the key suffix. This prevents
  // a separate JPEG and WebP object for the same card or player.
@@ -98,24 +97,6 @@ function report(cardId,user,state,message){
  if(retry&&retry.dataset.cardId===String(cardId))retry.hidden=retry.dataset.eligible!=="true"||state==="saving"||state==="saved"||state==="existing";
 }
 function status(cardId){return statuses.get(String(currentUser?.id||"")+"|"+cardId)||null;}
-async function contributeBack(card,user,file){
- if(!file||!card?.id||!sameUser(user))return false;
- const key=user+"|back|"+card.id;if(jobs.has(key))return jobs.get(key);
- const task=(async()=>{
-  try{
-   requireUser(user);
-   const read=async()=>{const {data,error}=await supabaseClient.from("cards").select("id,back_image_path,game_catalog_blocked").eq("id",card.id).single();if(error||!data)throw error||Error("Card unavailable.");return data;};
-   const update=path=>{for(const c of [getSupabaseCard(card.card_id),getCard(card.card_id),allSupabaseCards.find(x=>String(x.id)===String(card.id))])if(c)c.back_image_path=path;};
-   const existing=await read();if(existing.back_image_path){update(existing.back_image_path);return true;}
-   if(existing.game_catalog_blocked)throw Error("Card needs admin correction.");
-   const path=prefix+"cards/"+card.id+"/back.webp";
-   const bind=async()=>{requireUser(user);const {error}=await supabaseClient.rpc("set_shared_card_back",{p_card_id:card.id,p_path:path});if(error)throw error;};
-   try{await upload(file,"card",card.id,user,false,"back");}catch(error){try{await bind();update(path);return true;}catch{throw error;}}
-   await bind();update(path);return true;
-  }catch(e){console.warn("Shared back image could not be saved",e);return false;}
- })();
- jobs.set(key,task);try{return await task;}finally{jobs.delete(key);}
-}
 async function contribute(owned,cardId,user,photos){
  if(!photos?.front||!photos.share||!sameUser(user)||!owned?.card_id)return false;
  const key=user+"|"+cardId;
@@ -239,5 +220,5 @@ function edit(kind,subject){
  dlg.showModal();
 }
 function close(){const dlg=document.getElementById("sharedMediaDialog");editSeq++;if(dlg?.open)dlg.close();dlg?.querySelector("form")?.reset();}
-root.SharedMedia={url,front,back,contributeBack,portrait,resolvePlayer,compress,contribute,mountRetry,status,edit,close};
+root.SharedMedia={url,front,portrait,resolvePlayer,compress,contribute,mountRetry,status,edit,close};
 })(globalThis);

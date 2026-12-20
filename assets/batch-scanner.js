@@ -29,7 +29,7 @@ const sameUser=()=>session&&String(currentUser?.id||"")===session;
 function status(message){const el=$("[data-status]");if(el)el.textContent=message;}
 function stopCamera(){
  clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
- const video=$("video");if(video)video.srcObject=null;
+ const video=$("video");if(video)video.srcObject=null;const camera=$(".batch-camera");if(camera)camera.hidden=true;
  gate.reset();const start=$("[data-camera]");if(start)start.textContent="Start camera";
 }
 function close(){
@@ -45,11 +45,11 @@ function open(){
  dialog=document.createElement("dialog");dialog.className="batch-scanner";
  dialog.innerHTML='<header><div><h2>Batch card scanner</h2><p>Capture a stack, review matches, then add to your collection.</p></div><button type="button" data-close aria-label="Close scanner">×</button></header>'+
  '<div class="batch-body"><section><h3>1. Capture cards</h3><p>Place your phone above a plain surface. Start with the guide empty, then slide one card into the frame at a time.</p>'+
- '<div class="batch-camera" hidden><div class="batch-actions"><label>Capture side <select data-side><option value="front">Front</option><option value="back">Back</option></select></label><label data-target-label hidden>Match back to front <select data-target></select></label></div><div class="batch-view"><video autoplay playsinline muted></video><div class="batch-guide"></div></div><label><input type="checkbox" data-auto checked> Automatically capture when stable</label><div class="batch-actions"><button type="button" data-capture>Capture now</button><button type="button" data-calibrate>Reset empty frame</button></div></div>'+
+ '<div class="batch-camera" hidden><div class="batch-actions"><label hidden>Capture side <select data-side><option value="front">Front</option><option value="back">Back</option></select></label><label data-target-label hidden>Match back to front <select data-target></select></label></div><div class="batch-view"><video autoplay playsinline muted></video><div class="batch-guide"></div></div><label><input type="checkbox" data-auto checked> Automatically capture when stable</label><div class="batch-actions"><button type="button" data-capture>Capture now</button><button type="button" data-calibrate>Reset empty frame</button></div></div>'+
  '<div class="batch-actions"><button type="button" data-camera>Start camera</button><label class="batch-upload">Upload multiple photos<input type="file" data-files accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple></label></div>'+
- '<p>Up to 50 cards per batch. Capture each front, then optionally capture its back. You can also attach a back to each uploaded front below. Photos are sent to Gemini for identification. Keep this window open until all saves are confirmed.</p></section>'+
+ '<p>Start with the front of each card. Optionally add a rear photo for identification, just like normal Add Card. Only the front can be saved to the card profile. Keep this window open until saves are confirmed.</p></section>'+
  '<section><h3>2. Identify and review</h3><div class="batch-actions"><button type="button" data-identify>Identify pending photos</button><button type="button" data-approve>Approve exact matches</button></div><p data-status role="status" aria-live="polite"></p><div data-list class="batch-list"></div></section></div>'+
- '<footer><label><input type="checkbox" data-share checked> Save scans as shared card images when missing</label><small>Shared images are visible to other collectors.</small><button type="button" data-save>Add approved cards</button><button type="button" data-close-footer>Close</button></footer>';
+ '<footer><label><input type="checkbox" data-share checked> Save front photo to the card profile when missing</label><small>The optional back photo is used only for identification and is not saved.</small><button type="button" data-save>Add approved cards</button><button type="button" data-close-footer>Close</button></footer>';
  document.body.appendChild(dialog);dialog.showModal();
  dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
  $("[data-close]").onclick=close;$("[data-close-footer]").onclick=close;
@@ -132,8 +132,8 @@ async function capture(sample=null){
  canvas.width=Math.round(r.width*scale);canvas.height=Math.round(r.height*scale);
  canvas.getContext("2d").drawImage(video,r.x,r.y,r.width,r.height,0,0,canvas.width,canvas.height);
  if(!sample){const f=frame();if(f)gate.captured(f);}
- try{const blob=await blobFrom(canvas);if(dialog!==current)return;if(side==="back")attachBack(target,blob);else addBlob(blob,"Camera capture");
- render();status(side==="back"?"Back attached. Remove the card before the next one.":"Captured "+items.length+" card(s). Remove the card before the next one.");}
+ try{const blob=await blobFrom(canvas);if(dialog!==current)return;if(side==="back"){attachBack(target,blob);stopCamera();$("[data-side]").value="front";}else addBlob(blob,"Camera capture");
+ render();status(side==="back"?"Rear photo attached for identification only. Camera stopped.":"Captured "+items.length+" card(s). Remove the card before the next one.");}
  catch(e){status(String(e.message||e));}
 }
 async function identify(){
@@ -175,7 +175,7 @@ function render(){
  list.innerHTML=items.map((item,i)=>{
   const d=item.data||{},choices=item.candidates||[];
   return '<article class="batch-item" data-i="'+i+'"><div class="batch-thumbs"><img src="'+esc(item.url)+'" alt="Card front '+(i+1)+'">'+(item.backUrl?'<img src="'+esc(item.backUrl)+'" alt="Card back '+(i+1)+'">':"") +'</div><div><strong>Card '+(i+1)+' · '+esc(item.saved?"Added":item.state)+'</strong>'+
-   (!item.saved?'<label class="batch-upload"> '+(item.backUrl?'Replace back photo':'Add back photo')+'<input type="file" data-back-file accept="image/*"></label>'+(item.backUrl?'<button type="button" data-remove-back>Remove back</button>':""):"")+
+   (!item.saved?'<label class="batch-upload"> '+(item.backUrl?'Replace rear photo (optional)':'Add rear photo (optional)')+'<input type="file" data-back-file accept="image/*"></label>'+(item.backUrl?'<button type="button" data-remove-back>Remove rear photo</button>':'<button type="button" data-capture-back>Capture rear photo</button>'):"")+
    (item.imageNote?'<p>'+esc(item.imageNote)+'</p>':"")+
    (item.error?'<p>'+esc(item.error)+'</p>':"")+
    (item.data?'<p>'+esc([d.name,d.year_made,d.card_brand,d.set_name,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p><small>Confidence '+esc(d.confidence||"low")+' · '+esc(d.notes||"")+'</small>':"")+
@@ -189,6 +189,12 @@ function render(){
  }).join("")||"<p>No photos yet.</p>";
  for(const row of list.querySelectorAll("[data-i]")){
   const item=items[Number(row.dataset.i)];
+  const captureBack=row.querySelector("[data-capture-back]");if(captureBack)captureBack.onclick=async()=>{
+   if(busy)return;
+   $("[data-side]").value="back";render();$("[data-target]").value=item.id;gate.reset();
+   if(!stream)await startCamera();else status("Leave the guide empty briefly, then capture the rear of this card.");
+   $(".batch-camera")?.scrollIntoView({block:"nearest"});
+  };
   const backFile=row.querySelector("[data-back-file]");if(backFile)backFile.onchange=async()=>{
    const file=backFile.files[0],current=dialog;if(!file)return;
    try{const blob=await normalize(file);if(dialog!==current||!items.includes(item)||busy)return;attachBack(item,blob);render();status("Back attached. Identify this card again.");}catch(e){status("Could not open back photo. Try JPG, PNG or WebP.");}
@@ -210,7 +216,7 @@ function render(){
    },250);};
   }
  }
- for(const el of dialog.querySelectorAll("[data-camera],[data-files],[data-capture],[data-calibrate],[data-back-file],[data-remove-back],[data-side],[data-target],[data-share]"))el.disabled=busy;
+ for(const el of dialog.querySelectorAll("[data-camera],[data-files],[data-capture],[data-calibrate],[data-back-file],[data-remove-back],[data-capture-back],[data-side],[data-target],[data-share]"))el.disabled=busy;
  if(busy)for(const el of dialog.querySelectorAll("select,[data-search],[data-qty],[data-approved],[data-remove]"))el.disabled=true;
  $("[data-identify]").disabled=busy||!items.some(x=>["pending","error"].includes(x.state));
  $("[data-approve]").disabled=busy||!items.some(x=>x.match&&!x.saved);
@@ -256,8 +262,7 @@ async function save(){
     if(share&&typeof SharedMedia!=="undefined"){
      const front=new File([item.blob],"front.jpg",{type:"image/jpeg"});
      const frontOk=await SharedMedia.contribute({card_id:card.id},card.card_id,session,{front,share:true});
-     const backOk=item.backBlob?await SharedMedia.contributeBack(card,session,new File([item.backBlob],"back.jpg",{type:"image/jpeg"})):true;
-     item.imageNote=frontOk&&backOk?"Shared images saved or already available.":"Card added. A shared image could not be saved.";
+     item.imageNote=frontOk?"Front image saved or already available.":"Card added. The front image could not be saved.";
     }
    }catch(e){item.error=String(e.message||e);}
    render();
