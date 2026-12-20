@@ -1,3 +1,4 @@
+import { confirmedAutograph } from "./recognition-identity.ts";
 // Sports Card Database — secure card-photo identification (front/back support)
 // Deploy this file as the Supabase Edge Function named "identify-card".
 // Required Edge Function secret: GEMINI_API_KEY
@@ -34,7 +35,9 @@ const cardSchema = {
     numbered: { type: "BOOLEAN", description: "True only when serial numbering is visibly printed on the card." },
     rookie: { type: "BOOLEAN", description: "True only when a rookie indicator is visible or unambiguous." },
     patch: { type: "BOOLEAN", description: "True only when a memorabilia patch/relic is visible." },
-    autographed: { type: "BOOLEAN", description: "True only when an autograph or autograph label is visibly present." },
+    signature_type: { type: "STRING", description: "certified_on_card, certified_sticker, facsimile, none, or uncertain." },
+    autograph_evidence: { type: "STRING", description: "Exact visible manufacturer autograph certification text, or empty." },
+    autographed: { type: "BOOLEAN", description: "True only for a genuine certified autograph supported by explicit manufacturer certification text. Printed facsimile signatures do not count." },
     confidence: { type: "STRING", enum: ["high", "medium", "low"], description: "Confidence in the overall identification." },
     notes: { type: "STRING", description: "Briefly note uncertain or unreadable details and what the user should verify." },
   },
@@ -106,7 +109,7 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: "The photo set is too large to identify. Try smaller photos or screenshots." }, 413);
   }
 
-  const prompt = `You are reading a sports/trading card from photo(s). Return ONLY a JSON object, no other text, no markdown fences. Identify the exact card using both photos when available. Read the printed facts; never guess. Determine the parallel or variant yourself from the border, foil pattern, image, serial stamp and set markings. Use Base only when the ordinary base version is identifiable. If the variant cannot be determined, return Unknown for Parallel and explain why in Notes. Do not infer a named parallel from glare alone.
+  const prompt = `You are reading a sports/trading card from photo(s). Return ONLY a JSON object, no other text, no markdown fences. Identify the exact card using both photos when available. Read the printed facts; never guess. Determine the parallel or variant yourself from the border, foil pattern, image, serial stamp and set markings. Use Base only when the ordinary base version is identifiable. If the variant cannot be determined, return Unknown for Parallel and explain why in Notes. Do not infer a named parallel from glare alone. Distinguish the full product name from the brand and finish. For example, Topps Chrome Platinum Anniversary is a different set from Topps Chrome and Topps Chrome Update. Preserve Platinum, Anniversary, Update, and other product qualifiers when supported by the card. If the full product is unclear, lower confidence and request a back photo in Notes. Base cards often carry a printed facsimile signature. Do not mark Auto unless explicit manufacturer certification is visible, preferably on the back.
 
 Fields to return (use "" for anything you cannot determine, never guess):
 {
@@ -115,7 +118,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
   "Team": "team name if shown",
   "Position": "player's position if shown on the card, e.g. Outfielder, Quarterback, Point Guard",
   "Card Number": "the card number, usually preceded by # on the card",
-  "Card Series": "the specific product line, e.g. Chrome, Prizm, Optic",
+  "Card Series": "the complete specific product line, e.g. Chrome Platinum, Chrome Update, Chrome, Prizm, Optic. Preserve all distinguishing words.",
   "Card Brand": "Topps, Panini, Upper Deck, etc.",
   "Set Name": "the full product/set name, combining brand, year, and product line when identifiable (e.g. 2025 Topps Series 1, 2024 Panini Prizm Football)",
   "Year Made": "the product release year for this card/set, not the player birth year or current year; use visible set branding and the back of card when possible; blank if genuinely uncertain",
@@ -126,7 +129,9 @@ Fields to return (use "" for anything you cannot determine, never guess):
   "Rookie": "Yes, No, or Unknown - only Yes if an RC logo or rookie marking is visible",
   "Patch": "Yes, No, or Unknown - Yes only if a fabric/jersey patch is visible",
   "Relic": "Yes, No, or Unknown - Yes only if a memorabilia piece is part of the card",
-  "Autographed": "Yes, No, or Unknown - Yes only if an autograph or autograph label is visible",
+  "Autographed": "Yes only for a genuine manufacturer-certified autograph. A printed facsimile signature on a base card, even if it looks handwritten, is No. A signature alone never proves an autograph.",
+  "Autograph Evidence": "Exact visible manufacturer certification wording such as Topps Certified Autograph Issue, or blank if none is readable. Never invent certification.",
+  "Signature Type": "certified_on_card, certified_sticker, facsimile, none, or uncertain",
   "Variant Type": "specific image/variation type if identifiable, otherwise blank",
   "Insert Card": "Yes/No/Unknown only when the card is visibly an insert/subset",
   "Short Print": "Yes/No/Unknown only when supported by the card or reliable visible markings",
@@ -247,7 +252,7 @@ Fields to return (use "" for anything you cannot determine, never guess):
       insert_card: yes(card["Insert Card"], card.insert_card, card.insertCard),
       short_print: yes(card["Short Print"], card.short_print, card.shortPrint),
       variation: yes(card["Variation"], card.variation),
-      autographed: yes(card["Autographed"], card.autographed, card.autograph),
+      autographed: confirmedAutograph(yes(card["Autographed"], card.autographed, card.autograph), textValue(card["Signature Type"],card.signature_type), textValue(card["Autograph Evidence"],card.autograph_evidence)),
       confidence: ["high", "medium", "low"].includes(textValue(card["Confidence"], card.confidence).toLowerCase())
         ? textValue(card["Confidence"], card.confidence).toLowerCase()
         : "medium",

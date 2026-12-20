@@ -8431,7 +8431,8 @@ function findAIInCatalog(data) {
   const complete = Boolean(brand && set && sport && !uncertain && !/^(low|medium)$/i.test(field("confidence","Confidence")));
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
-    [getSetName(card),card.card_series].some(setMatches) &&
+    setMatches(getSetName(card) || card.card_series) &&
+    (typeof data.autographed!=="boolean" || !!card.autographed===data.autographed) &&
     variant(card.parallel || card.variant_type) === parallel &&
     (!Number(data.print_run) || Number(card.print_run) === Number(data.print_run))
   ) : [];
@@ -8439,7 +8440,7 @@ function findAIInCatalog(data) {
   // speculative shared-record creation and prompt a closer review.
   const possible = base.filter(card => !exact.some(match => match.card_id === card.card_id))
     .slice(0,8);
-  const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && [getSetName(card),card.card_series].some(setMatches) && variant(card.parallel || card.variant_type) === parallel));
+  const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && setMatches(getSetName(card) || card.card_series) && variant(card.parallel || card.variant_type) === parallel));
   return {exact,possible,complete,blocking};
 }
 
