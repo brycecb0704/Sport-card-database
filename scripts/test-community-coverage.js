@@ -1,0 +1,11 @@
+const assert=require("node:assert/strict");
+const {mergeCoverage,stats}=require("../assets/catalog-explorer.js");
+const own=new Map([["a",{quantity:2}],["b",{quantity:1}]]);
+const result=mergeCoverage([{card_id:"uuid-a",quantity:3},{card_id:"c",quantity:4},{card_id:"empty",quantity:0}],own,id=>id==="uuid-a"?"a":id);
+assert.equal(result.get("a").quantity,5);
+assert.equal(result.get("b").quantity,1);
+assert.equal(result.get("c").quantity,4);
+assert.equal(result.has("empty"),false);
+assert.equal(own.get("a").quantity,2);
+assert.deepEqual([stats([{card_id:"a"},{card_id:"b"},{card_id:"d"}],result).unique,stats([{card_id:"a"},{card_id:"b"},{card_id:"d"}],result).copies],[2,6]);
+console.log("Community coverage tests passed.");

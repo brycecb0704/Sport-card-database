@@ -173,7 +173,7 @@ const stub=`window.supabase={createClient:()=>{
    await checkOverflow("player portrait "+viewport.width);
    await page.evaluate(()=>openCardDetail(allCards[0]));
    assert.equal(await page.locator('#cardDetailBody img[src="https://media-fixture.invalid/front.png"]').count(),1);
-   assert.equal(await page.locator('#cardDetailBody img[src="https://media-fixture.invalid/back.png"]').count(),0);
+   assert.equal(await page.locator('#cardDetailBody img[src="https://media-fixture.invalid/back.png"]').count(),1);
    await page.evaluate(()=>closeModal("cardDetailModal"));
 
    await page.evaluate(()=>showScreen("collection"));await checkOverflow("collection "+viewport.width);

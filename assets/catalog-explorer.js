@@ -242,7 +242,13 @@ function filterCards(cards,owned,f,lookupSet=()=>"",valueOf=()=>0){
  const compareNumber=(a,b)=>str(a.card_number).localeCompare(str(b.card_number),undefined,{numeric:true,sensitivity:"base"});
  return items.sort((a,b)=>f.sort==="year"?Number(year(b)||0)-Number(year(a)||0)||compareNumber(a,b):f.sort==="value"?positive(valueOf(b))-positive(valueOf(a))||compareNumber(a,b):f.sort==="name"?str(a.name).localeCompare(str(b.name))||compareNumber(a,b):compareNumber(a,b)||str(a.name).localeCompare(str(b.name))||str(a.parallel).localeCompare(str(b.parallel)));
 }
-const pure={canonicalTeam,baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
+function mergeCoverage(rows,own,resolve){
+ const result=new Map();
+ for(const row of rows){const key=str(resolve(row.card_id));if(key&&positive(row.quantity)){const prev=result.get(key);result.set(key,{quantity:(prev?.quantity||0)+positive(row.quantity),possession:"Collection"});}}
+ for(const [key,row] of own){const prev=result.get(key);result.set(key,{quantity:(prev?.quantity||0)+positive(row.quantity),possession:"Collection"});}
+ return result;
+}
+const pure={mergeCoverage,canonicalTeam,baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
@@ -252,6 +258,47 @@ let detail={players:null,sets:null},page={players:1,sets:1},filter={players:{},s
 const pageSize=48,detailSize=60;
 const searchTimers={players:null,sets:null};
 let directoryStats=null;
+let browseScope={players:"mine",sets:"mine"},communityRows=null,communityError="",communityTask=null,communitySession="",communityMap=null,communityOwn=null,communitySource=null;
+function clearCommunity(){communitySession=String(currentUser?.id||"");communityRows=null;communityError="";communityTask=null;communityMap=communityOwn=communitySource=null;}
+function selectedOwned(kind){
+ if(browseScope[kind]!=="community"||!communityRows)return owned;
+ if(communityMap&&communityOwn===owned&&communitySource===communityRows)return communityMap;
+ communityOwn=owned;communitySource=communityRows;return communityMap=mergeCoverage(communityRows,owned,resolveCatalogCardId);
+}
+function scopeControl(kind){
+ return '<label>Collection view<select class="field" data-browse-scope>'+choices([["mine","Your collection"],["community","Community + yours"]],browseScope[kind])+'</select></label>';
+}
+function scopeNotice(kind){
+ if(browseScope[kind]!=="community")return "";
+ if(communityError)return '<p class="browse-note" role="status">'+esc(communityError)+' <button type="button" class="btn" data-scope-retry>Retry</button></p>';
+ if(!communityRows)return '<p class="browse-note" role="status">Loading community coverage…</p>';
+ return '<p class="browse-note">Community coverage counts unique catalog entries and copies across active collections, including yours. <button type="button" class="btn" data-scope-retry>Refresh</button></p>';
+}
+function loadCommunity(){
+ const user=String(currentUser?.id||"");if(communitySession!==user)clearCommunity();
+ if(!user){communityError="Sign in to view community coverage.";return;}
+ if(communityTask||communityRows)return;
+ communityError="";
+ const task=(async()=>{
+  const rows=[];
+  for(let i=0;i<100;i++){
+   const {data,error}=await supabaseClient.rpc("community_catalog_coverage").order("card_id").range(i*1000,(i+1)*1000-1);
+   if(error)throw error;
+   rows.push(...(data||[]));if(!data||data.length<1000)return rows;
+  }
+  throw Error("Community coverage exceeds the supported page limit.");
+ })();
+ communityTask=task;
+ void task.then(rows=>{if(communityTask===task&&String(currentUser?.id||"")===user)communityRows=rows;}).catch(()=>{if(communityTask===task)communityError="Could not load community coverage. Check migration 027 in Supabase.";}).finally(()=>{
+  if(communityTask!==task)return;communityTask=null;directoryStats=null;
+  if(["players","sets"].includes(activeScreen)&&browseScope[activeScreen]==="community")draw(activeScreen);
+ });
+}
+function wireScope(kind,target){
+ const control=target.querySelector("[data-browse-scope]");
+ if(control)control.onchange=()=>{browseScope[kind]=control.value;if(communitySession!==String(currentUser?.id||""))clearCommunity();if(control.value==="community")loadCommunity();directoryStats=null;page[kind]=1;detailFilter[kind].page=1;draw(kind);};
+ const retry=target.querySelector("[data-scope-retry]");if(retry)retry.onclick=()=>{clearCommunity();loadCommunity();draw(kind);};
+}
 function setBrowseMarkup(target,markup,keepSearch=false){
  const toolbar=target.querySelector(".browse-toolbar");
  if(keepSearch&&toolbar){
@@ -278,7 +325,7 @@ function index(){
 function invalidate(){cached=null;ownerRows=null;}
 function invalidateOwnership(){ownerRows=null;}
 let totalsRequestedFor="";
-function reset(){totalsRequestedFor="";invalidate();detail={players:null,sets:null};page={players:1,sets:1};filter={players:{},sets:{}};detailFilter={players:{},sets:{}};}
+function reset(){clearCommunity();browseScope={players:"mine",sets:"mine"};totalsRequestedFor="";invalidate();detail={players:null,sets:null};page={players:1,sets:1};filter={players:{},sets:{}};detailFilter={players:{},sets:{}};}
 function active(kind){return by(kind==="players"?"playersResults":"setsResults");}
 function opt(values,selected,first){return '<option value="">'+esc(first)+'</option>'+values.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join("");}
 function select(label,key,values,selected,first){return '<label>'+esc(label)+'<select class="field" data-browse-filter="'+key+'">'+opt(values,selected,first)+'</select></label>';}
@@ -313,7 +360,7 @@ function variationProgress(g,owned){
   return '<button type="button" class="set-progress-row" data-set-variation="'+esc(r.label)+'"><div><strong>'+esc(r.label)+'</strong><span>'+esc(label)+'</span></div>'+(total?'<progress max="'+total+'" value="'+Math.min(total,r.unique)+'" aria-label="'+esc(r.label)+' progress"></progress>':"")+'<small>'+(r.expected?(r.unique>total?"Check duplicate catalog entries":pct(percent)+' complete · '+num(r.total)+' catalog entries loaded'):r.total?num(Math.max(0,r.total-r.unique))+' loaded entries missing · full total unknown':"No classified base entries loaded")+'</small></button>';
  }).join("")+(base?'<p class="browse-note">Official base size: <a href="https://ripped.topps.com/2026-topps-series-1-baseball-checklist/" target="_blank" rel="noopener noreferrer">Topps checklist</a>. Inserts and parallels are additional.</p>':"")+'</section>';
 }
-function coverageStats(s,isSet=false){return '<div class="browse-stat-grid"><div><span>Catalog entries</span><strong>'+num(s.total)+'</strong></div><div><span>You own</span><strong>'+num(s.unique)+'</strong></div><div><span>'+(isSet?"Missing loaded entries":"Still to collect")+'</span><strong>'+num(s.missing)+'</strong></div><div><span>Copies owned</span><strong>'+num(s.copies)+'</strong></div><div><span>Priced subtotal</span><strong>'+money(s.value)+'</strong><small>'+num(s.priced)+' / '+num(s.unique)+' owned entries priced</small></div></div>';}
+function coverageStats(s,isSet=false,community=false){return '<div class="browse-stat-grid"><div><span>Catalog entries</span><strong>'+num(s.total)+'</strong></div><div><span>'+(community?"Community owns":"You own")+'</span><strong>'+num(s.unique)+'</strong></div><div><span>'+(isSet?"Missing loaded entries":"Still to collect")+'</span><strong>'+num(s.missing)+'</strong></div><div><span>Copies owned</span><strong>'+num(s.copies)+'</strong></div><div><span>Priced subtotal</span><strong>'+money(s.value)+'</strong><small>'+num(s.priced)+' / '+num(s.unique)+' owned entries priced</small></div></div>';}
 function years(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>Number(b)-Number(a)||a.localeCompare(b));}
 function alpha(values){return [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function pageControls(total,p,size){const count=Math.max(1,Math.ceil(total/size));return '<div class="browse-pages"><button class="btn" data-browse-page="-1" '+(p<=1?'disabled':'')+'>Previous</button><span>Page '+num(p)+' of '+num(count)+' · '+num(total)+' results</span><button class="btn" data-browse-page="1" '+(p>=count?'disabled':'')+'>Next</button></div>';}
@@ -327,9 +374,9 @@ function draw(kind,keepSearch=false){
  const map=kind==="players"?ix.players:ix.groups,chosen=map.get(detail[kind]);
  if(chosen){drawDetail(kind,chosen,target,keepSearch);return;}
  detail[kind]=null;
- const f=filter[kind],rows=[...map.values()];
- if(!directoryStats||directoryStats.index!==ix||directoryStats.owned!==owned)directoryStats={index:ix,owned,players:null,sets:null};
- const enriched=directoryStats[kind]||=rows.map(g=>({g,s:stats(g.cards,owned)}));
+ const scopeOwned=selectedOwned(kind),f=filter[kind],rows=[...map.values()];
+ if(!directoryStats||directoryStats.index!==ix||directoryStats.owned!==scopeOwned)directoryStats={index:ix,owned:scopeOwned,players:null,sets:null};
+ const enriched=directoryStats[kind]||=rows.map(g=>({g,s:stats(g.cards,scopeOwned)}));
  const filtered=enriched.filter(({g,s})=>{
   if(f.sport&&g.sport!==f.sport||f.year&&g.year!==f.year||f.brand&&g.brand!==f.brand||f.team&&!g.teams?.has(f.team))return false;
   if(f.owned==="owned"&&!s.unique||f.owned==="complete"&&(!s.total||s.unique!==s.total)||f.owned==="missing"&&(!s.unique||!s.missing))return false;
@@ -338,7 +385,7 @@ function draw(kind,keepSearch=false){
  filtered.sort((a,b)=>f.sort==="owned"?b.s.unique-a.s.unique||a.g.name.localeCompare(b.g.name):f.sort==="progress"?b.s.percent-a.s.percent||b.s.unique-a.s.unique:f.sort==="name"?a.g.name.localeCompare(b.g.name):f.sort==="year"?Number(b.g.year||0)-Number(a.g.year||0)||a.g.name.localeCompare(b.g.name):b.s.total-a.s.total||a.g.name.localeCompare(b.g.name));
  page[kind]=Math.min(page[kind],Math.max(1,Math.ceil(filtered.length/pageSize)));
  const visible=filtered.slice((page[kind]-1)*pageSize,page[kind]*pageSize);
- setBrowseMarkup(target,incompleteWarning()+'<div class="browse-toolbar">'+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
+ setBrowseMarkup(target,incompleteWarning()+scopeNotice(kind)+'<div class="browse-toolbar">'+scopeControl(kind)+searchControl(f.search||"",kind==="players"?"Find a player or team…":"Find a set, year or brand…")+select("Sport","sport",alpha(rows.map(r=>r.sport)),f.sport,"All sports")+
  (kind==="sets"?select("Year","year",years(rows.map(r=>r.year)),f.year,"All years")+select("Brand","brand",alpha(rows.map(r=>r.brand)),f.brand,"All brands"):select("Team","team",alpha(rows.flatMap(r=>[...r.teams])),f.team,"All teams"))+
  '<label>Collection<select class="field" data-browse-filter="owned">'+choices([["","All"],["owned","I own cards"],["missing","In progress"],["complete","All known entries owned"]],f.owned||"")+'</select></label>'+
  optionsSort("sort",f.sort||"count",[["count","Most catalog cards"],["name","Name A–Z"],["owned","Most owned"],["progress","Collection progress"],...(kind==="sets"?[["year","Newest year"]]:[])])+
@@ -350,7 +397,7 @@ function draw(kind,keepSearch=false){
  return '<button type="button" class="browse-directory-card" data-browse-open="'+i+'"><div class="browse-directory-top"><span class="browse-avatar">'+esc(glyph)+(image?'<img src="'+esc(image)+'" alt="" loading="lazy" onerror="this.remove()">':"")+'</span><div><strong>'+esc(g.name)+'</strong><span>'+esc(desc)+'</span></div></div>'+(kind==="sets"?'<div class="browse-progress"><div><strong>'+num(s.unique)+' owned / '+num(denominator)+(coverage?.total?' total':' known')+'</strong></div><progress max="'+Math.max(1,denominator)+'" value="'+Math.min(s.unique,denominator)+'" aria-label="Set coverage"></progress></div>':progress(s))+'<div class="browse-directory-footer"><span>'+num(s.total)+' catalog entries</span><strong>Explore →</strong></div></button>';
  }).join("")+'</div>'+(visible.length?"":'<div class="game-empty">No matching '+kind+'. Try different filters.</div>')+pageControls(filtered.length,page[kind],pageSize),keepSearch);
  target.querySelectorAll("[data-browse-open]").forEach(b=>b.onclick=()=>open(kind,visible[Number(b.dataset.browseOpen)].g.key));
- wireFilters(kind,target,false);wirePages(kind,target,false);
+ wireScope(kind,target);wireFilters(kind,target,false);wirePages(kind,target,false);
 }
 function wireFilters(kind,target,isDetail){
  const f=isDetail?detailFilter[kind]:filter[kind];
@@ -391,11 +438,11 @@ function drawDetail(kind,g,target,keepSearch=false){
  if(kind==="sets"&&typeof SetTotals!=="undefined"&&totalsRequestedFor!==String(currentUser?.id||"")){
   totalsRequestedFor=String(currentUser?.id||"");void SetTotals.load().then(ok=>{if(ok&&activeScreen==="sets"&&detail.sets)draw("sets");});
  }
- const f=detailFilter[kind],ix=index(),values=new Map(),valueOf=c=>{const key=id(c);if(!values.has(key))values.set(key,getDisplayValue(c));return values.get(key);},s=stats(g.cards,owned,valueOf);
+ const f=detailFilter[kind],ix=index(),scopeOwned=selectedOwned(kind),values=new Map(),valueOf=c=>{const key=id(c);if(!values.has(key))values.set(key,getDisplayValue(c));return values.get(key);},s=stats(g.cards,scopeOwned,valueOf);
  const groups=kind==="players"?[...g.sets].map(k=>ix.groups.get(k)).filter(Boolean).sort((a,b)=>Number(b.year||0)-Number(a.year||0)||a.name.localeCompare(b.name)):[];
  const groupLabel=x=>[x.year,x.brand,x.name,x.series!==x.name?x.series:""].filter(Boolean).join(" · ");
  const kinds=alpha(g.cards.flatMap(cardTypes));
- const list=filterCards(g.cards,owned,f,c=>ix.cardSets.get(id(c))||"",valueOf);
+ const list=filterCards(g.cards,scopeOwned,f,c=>ix.cardSets.get(id(c))||"",valueOf);
  f.page=Math.min(Math.max(1,f.page||1),Math.max(1,Math.ceil(list.length/detailSize)));
  const visible=list.slice((f.page-1)*detailSize,f.page*detailSize);
  
@@ -403,18 +450,18 @@ function drawDetail(kind,g,target,keepSearch=false){
  const portrait=kind==="players"&&typeof SharedMedia!=="undefined"?SharedMedia.portrait(g):"";
  const portraitControl=kind==="players"&&typeof AdminMode!=="undefined"&&AdminMode.isActive()&&g.playerIds.size<=1?'<button type="button" class="btn" data-player-portrait-edit>Set player portrait</button>':"";
  const ambiguity=kind==="players"&&g.playerIds.size>1?'<p class="browse-note">Multiple player records share this name and sport. This is a catalog subject group, not a confirmed single-person identity.</p>':"";
- setBrowseMarkup(target,incompleteWarning()+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"&&typeof SetTotals!=="undefined"?SetTotals.markup(g,s,breakdown(g,owned),baseNumbers(g,owned)):kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets")+
- (kind==="sets"?variationProgress(g,owned):ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
- '<div class="browse-toolbar">'+searchControl(f.search||"","Search checklist…")+
+ setBrowseMarkup(target,incompleteWarning()+scopeNotice(kind)+'<button type="button" class="btn browse-back" data-browse-back>← All '+kind+'</button><section class="browse-profile"><div class="browse-profile-head shared-player-head">'+(portrait?'<img class="shared-player-portrait" src="'+esc(portrait)+'" alt="'+esc(g.name)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">':"")+'<div><span class="browse-kicker">'+(kind==="players"?"PLAYER COLLECTION":"SET CHECKLIST")+'</span><h2>'+esc(g.name)+'</h2><p>'+esc(details)+'</p>'+portraitControl+'</div></div>'+(kind==="sets"&&typeof SetTotals!=="undefined"?SetTotals.markup(g,s,breakdown(g,scopeOwned),baseNumbers(g,scopeOwned)):kind==="sets"?setProgress(s,g):progress(s))+coverageStats(s,kind==="sets",browseScope[kind]==="community")+
+ (kind==="sets"?variationProgress(g,scopeOwned):ambiguity+'<button type="button" class="btn" data-player-ranking>Player collector leaderboard →</button>')+'</section>'+
+ '<div class="browse-toolbar">'+scopeControl(kind)+searchControl(f.search||"","Search checklist…")+
  '<label>Ownership<select class="field" data-browse-filter="owned">'+choices([["","All cards"],["owned","Owned"],["missing","Missing"]],f.owned||"")+'</select></label>'+
  select("Type","kind",kinds,f.kind,"All types")+
- (kind==="sets"?select("Variation","variation",breakdown(g,owned).map(r=>r.label),f.variation,"All variations"):"")+
+ (kind==="sets"?select("Variation","variation",breakdown(g,scopeOwned).map(r=>r.label),f.variation,"All variations"):"")+
  (kind==="players"?select("Year","year",years([...g.years]),f.year,"All years")+'<label>Set<select class="field" data-browse-filter="set">'+choices([["","All sets"],...groups.map(x=>[x.key,groupLabel(x)])],f.set||"")+'</select></label>':"")+
  optionsSort("sort",f.sort,[["number","Card number"],["name","Name A–Z"],["year","Newest year"],["value","Highest cached value"]])+
  '</div><div class="browse-result-heading"><strong>'+num(list.length)+' matching cards</strong><div class="browse-view"><button type="button" data-browse-view="list" aria-pressed="'+(f.view==="list")+'">Checklist</button><button type="button" data-browse-view="grid" aria-pressed="'+(f.view==="grid")+'">Grid</button></div></div>'+
  (f.view==="grid"?'<div class="card-grid">'+visible.map(c=>cardTile(c)).join("")+'</div>':'<div class="browse-checklist">'+visible.map((c,i)=>{
- const o=owned.get(id(c)),v=valueOf(c);const desc=[year(c),brand(c),c.set_name||series(c),c.parallel,type(c),positive(c.print_run)?"/"+c.print_run:""].filter(Boolean).join(" · ");
- return '<div class="browse-check-row"><span class="browse-owned '+(o?'yes':'')+'" aria-label="'+(o?'Owned':'Missing')+'">'+(o?'✓':'○')+'</span><span class="browse-number">#'+esc(c.card_number||"—")+'</span><button type="button" class="browse-card-link" data-browse-card="'+i+'"><strong>'+esc(c.name||"Catalog card")+'</strong><span>'+esc(desc)+'</span></button><div class="browse-price"><strong>'+esc(v>0?money(v):"—")+'</strong><span>'+(o?num(o.quantity)+' owned':"Missing")+'</span></div><button class="btn '+(o?'':'btn-primary')+'" type="button" data-browse-add="'+i+'">'+(o?"Edit":"+ Add")+'</button></div>';
+ const o=scopeOwned.get(id(c)),v=valueOf(c);const desc=[year(c),brand(c),c.set_name||series(c),c.parallel,type(c),positive(c.print_run)?"/"+c.print_run:""].filter(Boolean).join(" · ");
+ return '<div class="browse-check-row"><span class="browse-owned '+(o?'yes':'')+'" aria-label="'+(o?'Owned':'Missing')+'">'+(o?'✓':'○')+'</span><span class="browse-number">#'+esc(c.card_number||"—")+'</span><button type="button" class="browse-card-link" data-browse-card="'+i+'"><strong>'+esc(c.name||"Catalog card")+'</strong><span>'+esc(desc)+'</span></button><div class="browse-price"><strong>'+esc(v>0?money(v):"—")+'</strong><span>'+(o?num(o.quantity)+' owned':"Missing")+'</span></div><button class="btn '+(o?'':'btn-primary')+'" type="button" data-browse-add="'+i+'">'+(owned.has(id(c))?"Edit":"+ Add")+'</button></div>';
  }).join("")+'</div>')+
  (!visible.length?'<div class="game-empty">No cards match this checklist filter.</div>':"")+pageControls(list.length,f.page,detailSize),keepSearch);
  target.querySelectorAll("[data-set-variation]").forEach(b=>b.onclick=()=>{f.variation=b.dataset.setVariation;f.kind="";f.owned="";f.search="";f.page=1;draw(kind);active(kind)?.querySelector(".browse-toolbar")?.scrollIntoView({block:"start"});});
@@ -426,7 +473,7 @@ function drawDetail(kind,g,target,keepSearch=false){
  const portraitEdit=target.querySelector("[data-player-portrait-edit]");if(portraitEdit)portraitEdit.onclick=()=>SharedMedia.edit("player",g);
  const rank=target.querySelector("[data-player-ranking]");
  if(rank)rank.onclick=()=>{const sp=allSports.find(x=>norm(x.name)===norm(g.sport));CollectorGame.openPlayerBoard((sp?.id||"unknown")+":"+g.name.trim().toLowerCase(),g.name);};
- wireFilters(kind,target,true);wirePages(kind,target,true);
+ wireScope(kind,target);wireFilters(kind,target,true);wirePages(kind,target,true);
 }
 function catalogSetOptions(){
  return [...index().groups.values()].sort((a,b)=>Number(b.year||0)-Number(a.year||0)||a.name.localeCompare(b.name)).map(g=>[g.key,[g.year,g.brand,g.name,g.series!==g.name?g.series:"",g.sport].filter(Boolean).join(" · ")]);

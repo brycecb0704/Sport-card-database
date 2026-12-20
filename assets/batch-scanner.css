@@ -23,3 +23,8 @@
 .batch-item small{display:block;overflow-wrap:anywhere}
 .batch-camera[hidden]{display:none}
 @media(max-width:540px){.batch-body{padding:12px}.batch-scanner header,.batch-scanner footer{padding:12px}.batch-item{grid-template-columns:62px minmax(0,1fr);padding:8px}.batch-item img{width:62px;max-height:95px}}
+
+.batch-thumbs{display:flex;flex-direction:column;gap:.35rem;align-items:start}
+.batch-thumbs img{width:72px;max-width:100%;height:auto;border-radius:5px}
+.batch-scanner [data-target-label][hidden]{display:none}
+.batch-scanner footer small{display:block}
