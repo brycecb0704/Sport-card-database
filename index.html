@@ -3034,6 +3034,9 @@
                 type="file"
                 accept="image/*">
 
+              <label class="form-label" for="addCardYearHint" style="display:block;margin-top:12px;">Card year (optional)</label>
+              <input id="addCardYearHint" class="field" type="number" min="1880" max="2100" inputmode="numeric" placeholder="e.g. 2025">
+              <small>Enter the known release year to use it when adding this card.</small>
               <label class="form-label" for="addCardSetHint" style="display:block;margin-top:12px;">Set search hint (optional)</label>
               <input id="addCardSetHint" class="field" type="text" maxlength="120" placeholder="e.g. 2025 Topps Chrome Platinum Anniversary">
               <small>Helps the scanner distinguish similar products. The photo must support the set.</small>
@@ -8010,6 +8013,7 @@ function closeOwnershipModal() {
 // ============================================================
 
 function resetAddCardForm() {
+  for(const id of ["addCardYearHint","addCardSetHint","addCardVariantHint"]){const field=document.getElementById(id);if(field)field.value="";}
   const shareScan=document.getElementById("shareScanFront");if(shareScan)shareScan.checked=true;
   catalogRepair = null;
   clearAIIdentificationReview();
@@ -8492,7 +8496,7 @@ function showAutomaticCatalogMatch(data) {
   }
   const createButton = document.getElementById("createIdentifiedCardButton");
   if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || (result.blocking || result.possible).length>0);
-  if(createButton && (!catalogRepair||catalogRepair.allowYearChange) && !result.exact.length && (!result.complete || (result.blocking||result.possible).length)) {
+  if(createButton && (!catalogRepair||catalogRepair.allowYearChange) && result.exact.length!==1 && (!result.complete || result.exact.length>1 || (result.blocking||result.possible).length)) {
     const required=[["name","Name","player_name"],["year_made","Year Made","year"],["card_number","Card Number","number"],["card_brand","Card Brand","brand"],["set_name","Set Name","card_series"],["sport","Sport"]];
     if(required.every(keys=>clean(firstCardValue(data,...keys)))) {
       const pending=document.createElement("button");pending.type="button";pending.id="addPendingIdentifiedCard";pending.className="btn btn-primary";pending.textContent="Add to collection for review";
@@ -8500,6 +8504,10 @@ function showAutomaticCatalogMatch(data) {
       if(catalogRepair?.allowYearChange)pending.textContent="Update existing copy for review";
       section.append(note,pending);pending.onclick=()=>void createIdentifiedCard(true);
     }
+  }
+  if(data.collector_year_hint){
+    const note=document.createElement("p");note.textContent="Using your supplied release year: "+firstCardValue(data,"year_made")+". Review the set and variant before saving.";
+    section.prepend(note);
   }
   if(createButton && catalogRepair?.allowYearChange)createButton.textContent="Update my existing copy";
   if(!catalogRepair) {
@@ -11403,7 +11411,7 @@ async function identifyCardFromImage(
             back_mime_type: backImagePayload?.mimeType || "",
             file_name: file.name,
             back_file_name: backFile?.name || "",
-            set_hint: document.getElementById("addCardSetHint")?.value?.trim().slice(0,120) || "",
+            set_hint: [document.getElementById("addCardYearHint")?.value?.trim(),document.getElementById("addCardSetHint")?.value?.trim()].filter(Boolean).join(" ").slice(0,120),
             variant_hint: document.getElementById("addCardVariantHint")?.value?.trim().slice(0,100) || ""
           }
         }
@@ -11416,9 +11424,8 @@ async function identifyCardFromImage(
       throw result.error;
     }
 
-    const data =
-      result.data?.card ||
-      result.data;
+    const rawData = result.data?.card || result.data;
+    const data = applyScanYearHint(rawData,document.getElementById("addCardYearHint")?.value,document.getElementById("addCardSetHint")?.value);
     if(data&&result.data?.recognition?.fallback)data.recognition_fallback=true;
 
     if (!data) {
@@ -11528,6 +11535,24 @@ async function fileToBase64(file) {
 // ============================================================
 // FILL CARD FORM FROM AI
 // ============================================================
+
+// A collector can supply a release year during Add Card. A single year in
+// the existing set hint also works on rescans.
+function applyScanYearHint(data, explicitYear, setHint) {
+  if(!data||typeof data!=="object")return data;
+  const explicit=String(explicitYear||"").trim();
+  const years=[...new Set(String(setHint||"").match(/\b(?:18|19|20)\d{2}\b/g)||[])];
+  const year=explicit || (years.length===1?years[0]:"");
+  if(!/^\d{4}$/.test(year)||Number(year)<1880||Number(year)>new Date().getFullYear()+2)return data;
+  const previous=String(firstCardValue(data,"year_made","Year Made","yearMade","year","Year","release_year")||"").trim();
+  const updated={...data,year_made:year,collector_year_hint:true};
+  if(previous&&previous!==year){
+    for(const key of ["set_name","card_series","set","series","product_name"]){
+      if(typeof updated[key]==="string")updated[key]=updated[key].replace(new RegExp("^"+previous+"(?=\\s|$)"),year);
+    }
+  }
+  return updated;
+}
 
 function firstCardValue(data, ...keys) {
   for (const key of keys) {
