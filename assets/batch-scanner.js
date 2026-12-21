@@ -163,7 +163,7 @@ async function identify(){
   }
  }finally{if(dialog===current){busy=false;controller=null;render();status("Identification finished. Review matches before adding. Retry any failed photos.");}}
 }
-function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · ");}
+function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel,c.variation?c.variant_type:""].filter(Boolean).join(" · ");}
 function render(){
  if(!dialog)return;
  const list=$("[data-list]");
