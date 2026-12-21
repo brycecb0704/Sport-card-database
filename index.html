@@ -3034,6 +3034,9 @@
                 type="file"
                 accept="image/*">
 
+              <label class="form-label" for="addCardSetHint" style="display:block;margin-top:12px;">Set search hint (optional)</label>
+              <input id="addCardSetHint" class="field" type="text" maxlength="120" placeholder="e.g. 2025 Topps Chrome Platinum Anniversary">
+              <small>Helps the scanner distinguish similar products. The photo must support the set.</small>
               <label class="shared-scan-consent"><input type="checkbox" id="shareScanFront" checked> Automatically use my front scan as the shared card image if none exists. Uncheck if you do not want to share it. The back is never stored by this feature.</label>
               <div id="addCardPhotoStatus" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
 
@@ -8297,7 +8300,7 @@ function renderAIIdentificationReview(data) {
   panel.innerHTML = `
     <div class="ai-review-heading"><div><strong>AI identification results</strong></div><span class="ai-confidence">${escapeHtml(confidence)}</span></div>
     <dl class="ai-review-grid">${fields.map(([label,val]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(val)}</dd></div>`).join("")}</dl>
-    <div class="ai-review-actions"><button type="button" class="btn btn-primary" onclick="searchCatalogFromAI()">Find matches</button><button type="button" class="btn btn-secondary" onclick="clearAIIdentificationReview()">Clear</button><button type="button" id="createIdentifiedCardButton" class="btn btn-secondary hidden" onclick="createIdentifiedCard()">Add to my collection &amp; catalog</button></div>
+    <div class="ai-review-actions"><button type="button" class="btn btn-primary" onclick="searchCatalogFromAI()">Find matches</button><button type="button" class="btn btn-secondary" onclick="showAddCardMode('photo');document.getElementById('addCardSetHint')?.focus()">Rescan with set hint</button><button type="button" class="btn btn-secondary" onclick="clearAIIdentificationReview()">Clear</button><button type="button" id="createIdentifiedCardButton" class="btn btn-secondary hidden" onclick="createIdentifiedCard()">Add to my collection &amp; catalog</button></div>
     `;
   panel.classList.remove("hidden");
   if (search) search.value = value("name","Name","player","Player","player_name","playerName");
@@ -8428,7 +8431,8 @@ function findAIInCatalog(data) {
     const tokens = str => str.split(" ").filter(word => !/^\d{4}$/.test(word) && !["baseball","football","basketball","hockey","soccer",brand].includes(word)).join(" ");
     return Boolean(tokens(set)) && tokens(set) === tokens(actual);
   };
-  const complete = Boolean(brand && set && sport && !uncertain && !/^(low|medium)$/i.test(field("confidence","Confidence")));
+  const confidence=field("confidence","Confidence");
+  const complete = Boolean(brand && set && sport && !uncertain && !/^low$/i.test(confidence) && (!/^medium$/i.test(confidence) || data.set_hint_matched===true));
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     setMatches(getSetName(card) || card.card_series) &&
@@ -8436,8 +8440,8 @@ function findAIInCatalog(data) {
     variant(card.parallel || card.variant_type) === parallel &&
     (!Number(data.print_run) || Number(card.print_run) === Number(data.print_run))
   ) : [];
-  // Similar cards are never treated as confirmed matches. They block
-  // speculative shared-record creation and prompt a closer review.
+  // Only unresolved entries from the same product block creation. Different
+  // sets can reuse the same player, year and card number.
   const possible = base.filter(card => !exact.some(match => match.card_id === card.card_id))
     .slice(0,8);
   const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && setMatches(getSetName(card) || card.card_series) && variant(card.parallel || card.variant_type) === parallel));
@@ -11332,7 +11336,8 @@ async function identifyCardFromImage(
             back_image: backImagePayload?.base64 || "",
             back_mime_type: backImagePayload?.mimeType || "",
             file_name: file.name,
-            back_file_name: backFile?.name || ""
+            back_file_name: backFile?.name || "",
+            set_hint: document.getElementById("addCardSetHint")?.value?.trim().slice(0,120) || ""
           }
         }
       );

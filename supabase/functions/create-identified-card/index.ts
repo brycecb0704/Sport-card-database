@@ -1,3 +1,4 @@
+import { unresolvedSetCandidate } from "./set-identity.ts";
 // Secure, deduplicated shared-card creation from a reviewed AI identification.
 // Unverified AI details are never represented as verified catalog facts.
 // Server-owned master catalog lookup. Never accept a sheet URL, ID column,
@@ -369,7 +370,7 @@ Deno.serve(async request=>{
     const sportId=sports.find((row:Record<string,unknown>)=>norm(row.name)===norm(sport))?.id??null;
     const existing=await get("cards?year_made=eq."+year+"&card_number=eq."+encodeURIComponent(number)+"&select=*&limit=200");
     const matchingSets=await get("card_sets?name=ilike."+encodeURIComponent(set)+"&year=eq."+year+"&select=id,name,year,brand,series,sport_id&limit=100");
-    const matchingSetIds=new Set(matchingSets.filter((row:Record<string,unknown>)=>
+    const matchingSetIds=new Set<string>(matchingSets.filter((row:Record<string,unknown>)=>
       norm(row.name)===norm(set)&&norm(row.brand)===norm(brand)&&
       norm(row.series)===norm(series)&&String(row.sport_id??"")===String(sportId??"")
     ).map((row:Record<string,unknown>)=>String(row.id)));
@@ -392,7 +393,8 @@ Deno.serve(async request=>{
     }
     // Older Sheets bridge rows may not have a set UUID. Never silently
     // create a near-identical AI record when an existing card is plausible.
-    if(candidates.length)return json({error:"A similar card already exists in the catalog. Review its set and parallel before adding a new shared card.",possible_duplicates:candidates.slice(0,5).map((c:Record<string,unknown>)=>({card_id:c.card_id,name:c.name,year_made:c.year_made,card_number:c.card_number}))},409);
+    const unresolved=candidates.filter((c:Record<string,unknown>)=>unresolvedSetCandidate(c.card_set_id,matchingSetIds));
+    if(unresolved.length)return json({error:"A card from this set or an unlinked catalog entry needs review before creating another.",possible_duplicates:unresolved.slice(0,5).map((c:Record<string,unknown>)=>({card_id:c.card_id,name:c.name,year_made:c.year_made,card_number:c.card_number}))},409);
     // Create or reuse shared set. Concurrent requests resolve via unique identity_key.
     const setKey=key(set,year,sport,brand,series);
     let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");

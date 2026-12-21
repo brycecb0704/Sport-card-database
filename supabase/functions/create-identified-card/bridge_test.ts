@@ -7,7 +7,9 @@ Deno.test("collection bridge remains usable when spreadsheet lookup fails",async
  const injected='let mockFetch:typeof fetch; export function setFetch(f:typeof fetch){mockFetch=f;} const envGet=(key:string)=>({SUPABASE_URL:"https://test.invalid",SUPABASE_SERVICE_ROLE_KEY:"mock-service"} as Record<string,string>)[key];\n';
  const path=await Deno.makeTempFile({suffix:".ts"});
  try{
-  await Deno.writeTextFile(path,injected+code);
+  const helper=(await Deno.readTextFile(new URL("./set-identity.ts",import.meta.url))).replace("export function","function");
+  const standalone=code.replace(/import \{ unresolvedSetCandidate \} from "\.\/set-identity\.ts";\s*/,"");
+  await Deno.writeTextFile(path,injected+helper+"\n"+standalone);
   const mod=await import("file://"+path);
   const assert=(v:unknown,msg:string)=>{if(!v)throw Error(msg);};
   const response=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{"Content-Type":"application/json"}});
