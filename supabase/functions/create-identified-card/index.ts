@@ -370,7 +370,7 @@ Deno.serve(async request=>{
     const sportId=sports.find((row:Record<string,unknown>)=>norm(row.name)===norm(sport))?.id??null;
     const existing=await get("cards?year_made=eq."+year+"&card_number=eq."+encodeURIComponent(number)+"&select=*&limit=200");
     const matchingSets=await get("card_sets?name=ilike."+encodeURIComponent(set)+"&year=eq."+year+"&select=id,name,year,brand,series,sport_id&limit=100");
-    const matchingSetIds=new Set(matchingSets.filter((row:Record<string,unknown>)=>
+    const matchingSetIds=new Set<string>(matchingSets.filter((row:Record<string,unknown>)=>
       norm(row.name)===norm(set)&&norm(row.brand)===norm(brand)&&
       norm(row.series)===norm(series)&&String(row.sport_id??"")===String(sportId??"")
     ).map((row:Record<string,unknown>)=>String(row.id)));
