@@ -177,6 +177,7 @@ const key=(...parts:unknown[])=>parts.map(norm).join("|");
 const uuid=()=>crypto.randomUUID();
 const bool=(v:unknown)=>v===true||/^(yes|true|1|y)$/i.test(String(v??"").trim());
 const printRun=(v:unknown)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>0&&n<=2147483647?n:null;};
+const specialVariant=(v:unknown)=>/\breprint\b|\baftermarket autograph\b|\bdesign\s*-/i.test(String(v||""))?norm(v):"";
 const variant=(v:unknown)=>/^(base|base card|regular|standard)$/.test(norm(v))?"":norm(v);
 Deno.serve(async request=>{
   if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
@@ -378,6 +379,7 @@ Deno.serve(async request=>{
     const candidates=existing.filter((c:Record<string,unknown>)=>
       norm(c.name)===norm(name)&&norm(c.card_brand)===norm(brand)&&
       norm(c.card_series)===norm(series)&&variant(c.parallel)===variant(parallel)&&
+      bool(c.autographed)===bool(card.autographed)&&specialVariant(c.variant_type)===specialVariant(card.variant_type)&&
       bool(c.variation)===bool(card.variation)&&(!bool(card.variation)||norm(c.variant_type)===norm(card.variant_type))&&
       (!run||!Number(c.print_run)||Number(c.print_run)===run)&&
       (!sportId||!c.sport_id||String(c.sport_id)===String(sportId)));
@@ -411,7 +413,7 @@ Deno.serve(async request=>{
     }
     if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
     const teamId=await resolveCardTeam(card.team??card.team_name,sportId);
-    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"")+(bool(card.variation)?"|image-"+norm(card.variant_type):"");
+    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"")+(bool(card.variation)?"|image-"+norm(card.variant_type):specialVariant(card.variant_type)?"|edition-"+specialVariant(card.variant_type):"")+(bool(card.autographed)?"|auto":"|nonauto");
     const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
     const record={card_id:slug,name,team_id:teamId,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
       print_run:run,numbered:bool(card.numbered)||run!==null,rookie:bool(card.rookie),autographed:bool(card.autographed),

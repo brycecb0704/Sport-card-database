@@ -17,7 +17,7 @@ export function resolveParallel(name: string, evidenceType: string, evidence: st
   }
   if (kind==="distinctive_pattern" &&
       /distinct from base|different from base|compared (?:with|to) base/i.test(detail) &&
-      /border|pattern|diffraction|wave|vibration|geometric|speckle|foil|color|colour/i.test(detail)) {
+      /border|pattern|diffraction|wave|vibration|geometric|speckle|foil|color|colour|etch|texture|stock|paper|sapphire|holo|metal|finish|negative|mojo|atomic|design/i.test(detail)) {
     if (/refractor/i.test(parallel) && !/diffraction/i.test(detail)) return "Unknown";
     return parallel;
   }
