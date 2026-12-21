@@ -75,7 +75,7 @@ function attachBack(item,blob){
  resetIdentification(item);
 }
 function resetIdentification(item){
- item.state="pending";item.approved=false;item.match=null;item.data=null;item.candidates=[];item.newCard=false;item.provisional=false;item.error="";
+ item.state="pending";item.approved=false;item.match=null;item.data=null;item.candidates=[];item.newCard=false;item.error="";
 }
 function addBlob(blob,name){
  if(items.length>=MAX){status("Batch limit reached. Review and add these cards first.");return;}
@@ -157,14 +157,13 @@ async function identify(){
     item.candidates=[...result.exact,...result.possible].filter((c,i,a)=>a.findIndex(x=>x.card_id===c.card_id)===i).slice(0,8);
     item.canCreate=result.complete&&!result.exact.length&&!(result.blocking||result.possible).length&&item.data.confidence==="high"&&
      ["name","year_made","card_number","card_brand","set_name","sport"].every(k=>String(item.data[k]||"").trim());
-    item.canProvisional=!result.exact.length&&["name","year_made","card_number","card_brand","set_name","sport"].every(k=>String(item.data[k]||"").trim());
-    item.newCard=false;item.provisional=false;item.state="review";
+    item.newCard=false;item.state="review";
    }catch(e){item.state="error";item.error=String(e.message||e);}
    render();
   }
  }finally{if(dialog===current){busy=false;controller=null;render();status("Identification finished. Review matches before adding. Retry any failed photos.");}}
 }
-function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel,c.variation?c.variant_type:""].filter(Boolean).join(" · ");}
+function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · ");}
 function render(){
  if(!dialog)return;
  const list=$("[data-list]");
@@ -182,8 +181,7 @@ function render(){
    (item.data?'<p>'+esc([d.name,d.year_made,d.card_brand,d.set_name,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p><small>Confidence '+esc(d.confidence||"low")+' · '+esc(d.notes||"")+'</small>':"")+
    (item.state==="review"&&!item.saved?
     '<label>Catalog match<select data-match><option value="">Choose a match</option>'+choices.map((c,k)=>'<option value="'+k+'" '+(item.match?.card_id===c.card_id&&!item.newCard?"selected":"")+'>'+esc(label(c))+'</option>').join("")+
-    (item.canCreate?'<option value="new" '+(item.newCard&&!item.provisional?"selected":"")+'>Create identified card</option>':"")+
-    (item.canProvisional?'<option value="pending" '+(item.provisional?"selected":"")+'>Add with unknown variant for review</option>':"")+'</select></label>'+
+    (item.canCreate?'<option value="new" '+(item.newCard?"selected":"")+'>Create identified card</option>':"")+'</select></label>'+
     '<label>Search catalog<input data-search type="search" placeholder="Player, year, set or number"></label><div data-results></div>'+
     '<label>Copies <input data-qty type="number" min="1" max="100" value="'+item.quantity+'"></label>'+
     '<label><input data-approved type="checkbox" '+(item.approved?"checked":"")+' '+(!item.match&&!item.newCard?"disabled":"")+'> Approve this card</label>':"")+
@@ -204,7 +202,7 @@ function render(){
   row.querySelector("[data-remove-back]")?.addEventListener("click",()=>{if(busy)return;item.backBlob=null;if(item.backUrl){URL.revokeObjectURL(item.backUrl);urls.delete(item.backUrl);}item.backUrl=null;resetIdentification(item);render();});
   row.querySelector("[data-remove]")?.addEventListener("click",()=>{if(busy)return;URL.revokeObjectURL(item.url);urls.delete(item.url);if(item.backUrl){URL.revokeObjectURL(item.backUrl);urls.delete(item.backUrl);}items.splice(items.indexOf(item),1);render();});
   const match=row.querySelector("[data-match]");if(match)match.onchange=()=>{
-   item.provisional=match.value==="pending";item.match=["new","pending",""].includes(match.value)?null:item.candidates[Number(match.value)];item.newCard=match.value==="new"||item.provisional;item.approved=false;render();
+   item.match=match.value==="new"?null:match.value===""?null:item.candidates[Number(match.value)];item.newCard=match.value==="new";item.approved=false;render();
   };
   const qty=row.querySelector("[data-qty]");if(qty)qty.onchange=()=>{item.quantity=Math.max(1,Math.min(100,Math.floor(Number(qty.value)||1)));qty.value=item.quantity;};
   const approved=row.querySelector("[data-approved]");if(approved)approved.onchange=()=>item.approved=approved.checked;
@@ -214,7 +212,7 @@ function render(){
     if(terms.join("").length<2){results.replaceChildren();return;}
     const found=getAddCardLibraryCards().filter(c=>terms.every(t=>[c.name,c.year_made,c.card_number,c.card_brand,c.card_series,c.set_name,c.parallel].join(" ").toLowerCase().includes(t))).slice(0,8);
     results.innerHTML=found.map((c,k)=>'<button type="button" data-pick="'+k+'">'+esc(label(c))+'</button>').join("")||"<small>No matching catalog cards.</small>";
-    results.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{const c=found[Number(b.dataset.pick)];item.candidates=[c,...(item.candidates||[]).filter(x=>x.card_id!==c.card_id)];item.match=c;item.newCard=false;item.provisional=false;item.approved=false;render();});
+    results.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{const c=found[Number(b.dataset.pick)];item.candidates=[c,...(item.candidates||[]).filter(x=>x.card_id!==c.card_id)];item.match=c;item.newCard=false;item.approved=false;render();});
    },250);};
   }
  }
@@ -227,9 +225,9 @@ function render(){
 async function resolveNew(item){
  const d=item.data;
  const check=findAIInCatalog(d);
- if(!item.provisional&&check.exact.length===1)return ensureSupabaseCard(check.exact[0]);
- if(!item.provisional&&(!check.complete||check.exact.length||(check.blocking||check.possible).length))throw Error("Catalog changed or a possible match exists. Select the exact card before retrying.");
- const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{...(item.provisional?{provisional_id:item.id}:{}),card:{
+ if(check.exact.length===1)return ensureSupabaseCard(check.exact[0]);
+ if(!check.complete||check.exact.length||(check.blocking||check.possible).length)throw Error("Catalog changed or a possible match exists. Select the exact card before retrying.");
+ const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{card:{
   name:d.name,sport:d.sport,team:d.team,year_made:d.year_made,card_number:d.card_number,card_brand:d.card_brand,
   set_name:d.set_name,card_series:d.card_series||d.set_name,parallel:d.parallel,variant_type:d.variant_type,
   print_run:d.print_run,numbered:d.numbered,rookie:d.rookie,autographed:d.autographed,relic:d.relic,patch:d.patch,
