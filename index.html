@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=3"></script>
+  <script src="assets/batch-scanner.js?v=4"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -3037,6 +3037,9 @@
               <label class="form-label" for="addCardSetHint" style="display:block;margin-top:12px;">Set search hint (optional)</label>
               <input id="addCardSetHint" class="field" type="text" maxlength="120" placeholder="e.g. 2025 Topps Chrome Platinum Anniversary">
               <small>Helps the scanner distinguish similar products. The photo must support the set.</small>
+              <label class="form-label" for="addCardVariantHint" style="display:block;margin-top:12px;">Variant search hint (optional)</label>
+              <input id="addCardVariantHint" class="field" type="text" maxlength="100" placeholder="e.g. blue wave, image variation">
+              <small>Describe the visible pattern or color to help identification. The scanner must still confirm it.</small>
               <label class="shared-scan-consent"><input type="checkbox" id="shareScanFront" checked> Automatically use my front scan as the shared card image if none exists. Uncheck if you do not want to share it. The back is never stored by this feature.</label>
               <div id="addCardPhotoStatus" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
 
@@ -8292,6 +8295,7 @@ function renderAIIdentificationReview(data) {
     ["Card number", value("card_number","Card Number","cardNumber","number","card_no")],
     ["Team", value("team","Team","team_name")],
     ["Parallel / Variant", value("parallel","Parallel","variant_type","variant","Variant")],
+    ["Variant evidence", value("parallel_evidence","Parallel Evidence")],
     ["Serial numbering", value("serial_numbering","Serial Numbering","serialNumbering","print_run","printRun")],
     ["AI notes", value("notes","Notes","description","Description")]
   ].filter(row => row[1]);
@@ -8415,7 +8419,7 @@ function findAIInCatalog(data) {
   const set = norm(field("set_name","Set Name","setName","product_name","set","card_series","series"));
   const variant = value => {const n=norm(value);return ["base","base card","regular","standard"].includes(n) ? "" : n;};
   const parallel = variant(field("parallel","Parallel","variant_type","variant","Variant"));
-  const uncertain = /\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(parallel) || field("variant_uncertain") === "true";
+  const uncertain = /\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(parallel) || field("variant_uncertain") === "true" || (data.variation===true && !field("variant_type","variant"));
   const cardNumber = value => norm(String(value ?? "").replace(/^\s*#\s*/, ""));
   const sport = norm(field("sport","Sport","sport_name"));
   if (!name || !year || !number) return {exact:[],possible:[],complete:false};
@@ -8433,10 +8437,12 @@ function findAIInCatalog(data) {
   };
   const confidence=field("confidence","Confidence");
   const complete = Boolean(brand && set && sport && !uncertain && !/^low$/i.test(confidence) && (!/^medium$/i.test(confidence) || data.set_hint_matched===true));
+  const sameImageVariant = card => typeof data.variation!=="boolean" || (!!card.variation===data.variation && (!data.variation || norm(card.variant_type)===norm(data.variant_type)));
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     setMatches(getSetName(card) || card.card_series) &&
     (typeof data.autographed!=="boolean" || !!card.autographed===data.autographed) &&
+    sameImageVariant(card) &&
     variant(card.parallel || card.variant_type) === parallel &&
     (!Number(data.print_run) || Number(card.print_run) === Number(data.print_run))
   ) : [];
@@ -8444,7 +8450,7 @@ function findAIInCatalog(data) {
   // sets can reuse the same player, year and card number.
   const possible = base.filter(card => !exact.some(match => match.card_id === card.card_id))
     .slice(0,8);
-  const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && setMatches(getSetName(card) || card.card_series) && variant(card.parallel || card.variant_type) === parallel));
+  const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && setMatches(getSetName(card) || card.card_series) && sameImageVariant(card) && variant(card.parallel || card.variant_type) === parallel));
   return {exact,possible,complete,blocking};
 }
 
@@ -8456,7 +8462,7 @@ function showAutomaticCatalogMatch(data) {
   const section = document.createElement("section");
   section.id = "automaticCatalogMatch";
   section.className = "automatic-catalog-match";
-  const info = card => [card.year_made,getSetName(card),card.card_number ? "#"+card.card_number : "",card.parallel].filter(Boolean).join(" · ");
+  const info = card => [card.year_made,getSetName(card),card.card_number ? "#"+card.card_number : "",card.parallel,card.variation?card.variant_type:""].filter(Boolean).join(" · ");
   if (result.exact.length === 1) {
     const card = result.exact[0];
     section.innerHTML = '<strong>✓ Exact catalog match found automatically</strong><p>'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</p><button type="button" class="btn btn-primary" id="aiAddMatchedCard">'+(catalogRepair?'Use this exact card for my existing collection entry':'Add this card to my collection')+'</button>';
@@ -11337,7 +11343,8 @@ async function identifyCardFromImage(
             back_mime_type: backImagePayload?.mimeType || "",
             file_name: file.name,
             back_file_name: backFile?.name || "",
-            set_hint: document.getElementById("addCardSetHint")?.value?.trim().slice(0,120) || ""
+            set_hint: document.getElementById("addCardSetHint")?.value?.trim().slice(0,120) || "",
+            variant_hint: document.getElementById("addCardVariantHint")?.value?.trim().slice(0,100) || ""
           }
         }
       );

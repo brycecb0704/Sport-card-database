@@ -363,6 +363,7 @@ Deno.serve(async request=>{
     const parallel=clean(card.parallel??card.variant_type,80);
     const run=printRun(card.print_run);
     if (/\b(unknown|uncertain|unconfirmed|ambiguous)\b/i.test(parallel)) return json({error:"Exact variant must be identified before creating a shared card."},422);
+    if(bool(card.variation)&&!clean(card.variant_type,80))return json({error:"The image variation needs a specific designation before creating a card."},422);
     const sport=clean(card.sport,50);
     if(!name||!Number.isInteger(year)||year<1880||year>new Date().getUTCFullYear()+2||!number||!brand||!set||!sport)
       return json({error:"Identification needs player, sport, year, brand, set and card number before a shared card can be created."},422);
@@ -377,6 +378,7 @@ Deno.serve(async request=>{
     const candidates=existing.filter((c:Record<string,unknown>)=>
       norm(c.name)===norm(name)&&norm(c.card_brand)===norm(brand)&&
       norm(c.card_series)===norm(series)&&variant(c.parallel)===variant(parallel)&&
+      bool(c.variation)===bool(card.variation)&&(!bool(card.variation)||norm(c.variant_type)===norm(card.variant_type))&&
       (!run||!Number(c.print_run)||Number(c.print_run)===run)&&
       (!sportId||!c.sport_id||String(c.sport_id)===String(sportId)));
     const exact=candidates.find((c:Record<string,unknown>)=>
@@ -409,7 +411,7 @@ Deno.serve(async request=>{
     }
     if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
     const teamId=await resolveCardTeam(card.team??card.team_name,sportId);
-    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"");
+    const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"")+(bool(card.variation)?"|image-"+norm(card.variant_type):"");
     const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
     const record={card_id:slug,name,team_id:teamId,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
       print_run:run,numbered:bool(card.numbered)||run!==null,rookie:bool(card.rookie),autographed:bool(card.autographed),
