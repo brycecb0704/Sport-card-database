@@ -60,11 +60,17 @@ function open(){
  $("[data-calibrate]").onclick=()=>{gate.reset();status("Keep the guide empty while the new baseline is captured.");};
  $("[data-files]").onchange=async e=>{
   const current=dialog,files=[...e.target.files];e.target.value="";
-  for(const file of files){if(items.length>=MAX)break;try{const blob=await normalize(file);if(dialog!==current)return;addBlob(blob,file.name);}catch(err){status("Could not open "+file.name+". Try a JPG, PNG or WebP photo.");}}
-  render();
+  busy=true;render();
+  try{
+   for(const file of files){if(items.length>=MAX)break;
+    status("Preparing photo "+(files.indexOf(file)+1)+" of "+files.length+"…");
+    try{const blob=await normalize(file);if(dialog!==current)return;addBlob(blob,file.name);render();}
+    catch(err){status("Could not open "+file.name+". Try a JPG, PNG or WebP photo.");}
+   }
+  }finally{if(dialog===current){busy=false;render();}}
  };
  $("[data-identify]").onclick=()=>void identify();
- $("[data-approve]").onclick=()=>{if(busy)return;for(const item of items)if(item.match&&!item.saved)item.approved=true;render();};
+ $("[data-approve]").onclick=()=>{if(busy)return;for(const item of items)if((item.match||item.newCard)&&!item.saved)item.approved=true;render();};
  $("[data-save]").onclick=()=>void save();
  render();
 }
@@ -136,12 +142,13 @@ async function capture(sample=null){
  render();status(side==="back"?"Rear photo attached for identification only. Camera stopped.":"Captured "+items.length+" card(s). Remove the card before the next one.");}
  catch(e){status(String(e.message||e));}
 }
-async function identify(){
+async function identify(ids=null){
  if(busy||!sameUser())return;
  const current=dialog;stopCamera();busy=true;controller=new AbortController();const signal=controller.signal;render();
  try{
   for(const item of items){
    if(signal.aborted||!sameUser())break;
+   if(ids&&!ids.includes(item.id))continue;
    if(!["pending","error"].includes(item.state))continue;
    item.state="reading";status("Identifying photo "+(items.indexOf(item)+1)+" of "+items.length+"…");render();
    try{
@@ -155,9 +162,9 @@ async function identify(){
     const result=findAIInCatalog(item.data);
     item.match=result.exact.length===1?result.exact[0]:null;
     item.candidates=[...result.exact,...result.possible].filter((c,i,a)=>a.findIndex(x=>x.card_id===c.card_id)===i).slice(0,8);
-    item.canCreate=result.complete&&!result.exact.length&&!(result.blocking||result.possible).length&&item.data.confidence==="high"&&
+    item.canCreate=result.complete&&!result.exact.length&&!(result.blocking||result.possible).length&&
      ["name","year_made","card_number","card_brand","set_name","sport"].every(k=>String(item.data[k]||"").trim());
-    item.newCard=false;item.state="review";
+    item.newCard=!!item.canCreate;item.approved=!!(item.match||item.newCard);item.state="review";
    }catch(e){item.state="error";item.error=String(e.message||e);}
    render();
   }
@@ -173,22 +180,31 @@ function render(){
  target.value=eligible.some(x=>x.id===previous)?previous:eligible[0]?.id||"";
  $("[data-target-label]").hidden=side.value!=="back";
  list.innerHTML=items.map((item,i)=>{
-  const d=item.data||{},choices=item.candidates||[];
-  return '<article class="batch-item" data-i="'+i+'"><div class="batch-thumbs"><img src="'+esc(item.url)+'" alt="Card front '+(i+1)+'">'+(item.backUrl?'<img src="'+esc(item.backUrl)+'" alt="Card back '+(i+1)+'">':"") +'</div><div><strong>Card '+(i+1)+' · '+esc(item.saved?"Added":item.state)+'</strong>'+
-   (!item.saved?'<label class="batch-upload"> '+(item.backUrl?'Replace rear photo (optional)':'Add rear photo (optional)')+'<input type="file" data-back-file accept="image/*"></label>'+(item.backUrl?'<button type="button" data-remove-back>Remove rear photo</button>':'<button type="button" data-capture-back>Capture rear photo</button>'):"")+
-   (item.imageNote?'<p>'+esc(item.imageNote)+'</p>':"")+
-   (item.error?'<p>'+esc(item.error)+'</p>':"")+
-   (item.data?'<p>'+esc([d.name,d.year_made,d.card_brand,d.set_name,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p><small>Confidence '+esc(d.confidence||"low")+' · '+esc(d.notes||"")+'</small>':"")+
-   (item.state==="review"&&!item.saved?
-    '<label>Catalog match<select data-match><option value="">Choose a match</option>'+choices.map((c,k)=>'<option value="'+k+'" '+(item.match?.card_id===c.card_id&&!item.newCard?"selected":"")+'>'+esc(label(c))+'</option>').join("")+
-    (item.canCreate?'<option value="new" '+(item.newCard?"selected":"")+'>Create identified card</option>':"")+'</select></label>'+
-    '<label>Search catalog<input data-search type="search" placeholder="Player, year, set or number"></label><div data-results></div>'+
-    '<label>Copies <input data-qty type="number" min="1" max="100" value="'+item.quantity+'"></label>'+
-    '<label><input data-approved type="checkbox" '+(item.approved?"checked":"")+' '+(!item.match&&!item.newCard?"disabled":"")+'> Approve this card</label>':"")+
-   (!item.saved?'<button type="button" data-remove>Remove</button>':"")+'</div></article>';
- }).join("")||"<p>No photos yet.</p>";
+  const d=item.data||{},choices=item.candidates||[],ready=item.state==="review",canSave=!!(item.match||item.newCard);
+  const state=item.saved?"Added":item.state==="reading"?"Scanning…":ready?"Review":item.state==="error"?"Needs attention":"Ready to scan";
+  return '<article class="batch-item" data-i="'+i+'"><div class="batch-thumbs"><img src="'+esc(item.url)+'" alt="Card front '+(i+1)+'">'+(item.backUrl?'<img src="'+esc(item.backUrl)+'" alt="Card back '+(i+1)+'">':"")+'</div>'+
+  '<div class="batch-card-content"><div class="batch-card-heading"><strong>'+esc(d.name||"Card "+(i+1))+'</strong><span class="batch-badge">'+esc(state)+'</span></div>'+
+  (item.state==="reading"?'<progress aria-label="Scanning card"></progress><small>Reading the front'+(item.backUrl?" and back":"")+'…</small>':"")+
+  (ready?'<p class="batch-description">'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p><small>Confidence: '+esc(d.confidence||"low")+'</small><details><summary>Scanner notes</summary><p>'+esc(d.notes||"No additional notes.")+'</p></details>':"")+
+  (item.error?'<p class="batch-error" role="alert">'+esc(item.error)+'</p>':"")+
+  (item.imageNote?'<small>'+esc(item.imageNote)+'</small>':"")+
+  (ready&&!canSave?'<p class="batch-error">Choose the exact catalog card below, or scan again if the details are incomplete.</p>':"")+
+  (ready&&!item.saved?
+   '<label>Card to add<select data-match><option value="">Choose a catalog match</option>'+choices.map((c,k)=>'<option value="'+k+'" '+(item.match?.card_id===c.card_id&&!item.newCard?"selected":"")+'>'+esc(label(c))+'</option>').join("")+
+   (item.canCreate?'<option value="new" '+(item.newCard?"selected":"")+'>Create identified card</option>':"")+'</select></label>'+
+   '<details '+(!canSave?"open":"")+'><summary>Find another catalog match</summary><label>Search<input data-search type="search" placeholder="Player, year, set or number"></label><div data-results></div></details>'+
+   '<div class="batch-card-actions"><label>Copies <input data-qty type="number" min="1" max="100" value="'+item.quantity+'"></label>'+
+   '<button type="button" class="batch-primary" data-save-one '+(!canSave?"disabled":"")+'>Add to collection</button></div>'+
+   '<label class="batch-approve"><input data-approved type="checkbox" '+(item.approved?"checked":"")+' '+(!canSave?"disabled":"")+'> Include in bulk add</label>':"")+
+  (!item.saved?'<div class="batch-card-tools"><label class="batch-upload">'+(item.backUrl?"Replace back":"Add back photo")+'<input type="file" data-back-file accept="image/*"></label>'+
+   (item.backUrl?'<button type="button" data-remove-back>Remove back</button>':'<button type="button" data-capture-back>Camera back</button>')+
+   (["pending","error","review"].includes(item.state)?'<button type="button" data-retry>Scan again</button>':"")+
+   '<button type="button" data-remove>Remove</button></div>':"")+'</div></article>';
+ }).join("")||'<p class="batch-empty">Your captured photos will appear here.</p>';
  for(const row of list.querySelectorAll("[data-i]")){
   const item=items[Number(row.dataset.i)];
+  const one=row.querySelector("[data-save-one]");if(one)one.onclick=()=>{if(busy)return;item.approved=true;void save([item.id]);};
+  const retry=row.querySelector("[data-retry]");if(retry)retry.onclick=()=>{if(busy)return;resetIdentification(item);render();void identify([item.id]);};
   const captureBack=row.querySelector("[data-capture-back]");if(captureBack)captureBack.onclick=async()=>{
    if(busy)return;
    $("[data-side]").value="back";render();$("[data-target]").value=item.id;gate.reset();
@@ -205,7 +221,7 @@ function render(){
    item.match=match.value==="new"?null:match.value===""?null:item.candidates[Number(match.value)];item.newCard=match.value==="new";item.approved=false;render();
   };
   const qty=row.querySelector("[data-qty]");if(qty)qty.onchange=()=>{item.quantity=Math.max(1,Math.min(100,Math.floor(Number(qty.value)||1)));qty.value=item.quantity;};
-  const approved=row.querySelector("[data-approved]");if(approved)approved.onchange=()=>item.approved=approved.checked;
+  const approved=row.querySelector("[data-approved]");if(approved)approved.onchange=()=>{item.approved=approved.checked;$("[data-save]").disabled=busy||!items.some(x=>x.approved&&!x.saved&&(x.match||x.newCard));};
   const search=row.querySelector("[data-search]");if(search){
    let timeout;search.oninput=()=>{clearTimeout(timeout);timeout=setTimeout(()=>{
     const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean),results=row.querySelector("[data-results]");
@@ -219,7 +235,7 @@ function render(){
  for(const el of dialog.querySelectorAll("[data-camera],[data-files],[data-capture],[data-calibrate],[data-back-file],[data-remove-back],[data-capture-back],[data-side],[data-target],[data-share]"))el.disabled=busy;
  if(busy)for(const el of dialog.querySelectorAll("select,[data-search],[data-qty],[data-approved],[data-remove]"))el.disabled=true;
  $("[data-identify]").disabled=busy||!items.some(x=>["pending","error"].includes(x.state));
- $("[data-approve]").disabled=busy||!items.some(x=>x.match&&!x.saved);
+ $("[data-approve]").disabled=busy||!items.some(x=>(x.match||x.newCard)&&!x.saved);
  $("[data-save]").disabled=busy||!items.some(x=>x.approved&&!x.saved);
 }
 async function resolveNew(item){
@@ -233,7 +249,8 @@ async function resolveNew(item){
   print_run:d.print_run,numbered:d.numbered,rookie:d.rookie,autographed:d.autographed,relic:d.relic,patch:d.patch,
   insert_card:d.insert_card,short_print:d.short_print,variation:d.variation
  }}});
- if(error||!data?.card?.id)throw Error(error?.message||"Could not create the shared card.");
+ if(error){let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not create the shared card.");}
+ if(!data?.card?.id)throw Error("Could not create the shared card.");
  const c=data.card;
  supabaseCardById.set(String(c.id),c);supabaseCardByCatalogId.set(String(c.card_id),c);
  if(!allSupabaseCards.some(x=>x.id===c.id))allSupabaseCards.push(c);
@@ -243,10 +260,24 @@ async function resolveNew(item){
  }
  return c;
 }
-async function save(){
+// Prefer the transactional receipt RPC. Older deployments can still insert a
+// first ownership row safely without changing any existing collection entry.
+async function saveBatchOwnership(cardId,item){
+ const result=await supabaseClient.rpc("add_scanned_card_copy",{p_card_id:cardId,p_request_id:item.id,p_quantity:item.quantity});
+ if(!result.error){if(!result.data?.saved)throw Error("Save was not confirmed.");return;}
+ if(!["PGRST202","42883"].includes(result.error.code))throw Error(result.error.message||"Import failed.");
+ if(!sameUser())throw Error("Session changed.");
+ const inserted=await supabaseClient.from("card_ownership").upsert(
+   {user_id:session,card_id:cardId,quantity:item.quantity,possession:"Collection"},
+   {onConflict:"user_id,card_id",ignoreDuplicates:true}
+ ).select("*").maybeSingle();
+ if(inserted.error)throw Error(inserted.error.message||"Could not add this card.");
+ if(!inserted.data)throw Error("This card already exists or its save was not confirmed. Check My Collection before retrying. Bulk duplicate imports require migration 026.");
+}
+async function save(ids=null){
  if(busy||!sameUser())return;
  const share=$("[data-share]").checked;
- const approved=items.filter(x=>x.approved&&!x.saved&&(x.match||x.newCard));
+ const approved=items.filter(x=>x.approved&&!x.saved&&(x.match||x.newCard)&&(!ids||ids.includes(x.id)));
  if(!approved.length||!confirm("Add "+approved.length+" approved photo(s) to your collection? Each photo adds its selected number of copies."))return;
  busy=saving=true;render();stopCamera();
  try{
@@ -256,8 +287,7 @@ async function save(){
    try{
     const card=item.match?await ensureSupabaseCard(item.match):await resolveNew(item);
     if(!sameUser())throw Error("Session changed.");
-    const {data,error}=await supabaseClient.rpc("add_scanned_card_copy",{p_card_id:card.id,p_request_id:item.id,p_quantity:item.quantity});
-    if(error)throw Error(error.code==="PGRST202"?"Run Supabase migration 026_batch_scan_import.sql before importing.":error.message||"Import failed.");if(!data?.saved)throw Error("Save was not confirmed.");
+    await saveBatchOwnership(card.id,item);
     item.saved=true;item.approved=false;item.error="";
     if(share&&typeof SharedMedia!=="undefined"){
      const front=new File([item.blob],"front.jpg",{type:"image/jpeg"});
