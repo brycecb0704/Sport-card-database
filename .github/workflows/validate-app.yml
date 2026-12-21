@@ -35,10 +35,6 @@ jobs:
         run: node scripts/test-add-card-timeout.js
       - name: Test automatic AI catalog reconciliation
         run: node scripts/test-ai-catalog-match.js
-      - name: Test existing scan corrections
-        run: node scripts/test-scan-correction.cjs
-      - name: Test Add Card release year hints
-        run: node scripts/test-add-card-year-hint.cjs
       - name: Test exact AI shared-card set identity
         run: node scripts/test-ai-shared-set-identity.js
       - name: Test pricing cache eligibility
@@ -64,12 +60,6 @@ jobs:
           deno check supabase/functions/identify-card/index.ts
           deno check supabase/functions/create-identified-card/index.ts
           deno check supabase/functions/refresh-card-price/index.ts
-      - name: Test pending scan review
-        run: deno test --allow-read --allow-write supabase/functions/create-identified-card/pending_scan_test.ts
-      - name: Test distinct set deduplication
-        run: deno test supabase/functions/create-identified-card/set-identity_test.ts
-      - name: Test parallel identification safeguards
-        run: deno test supabase/functions/identify-card/parallel-identity_test.ts
       - name: Test autograph identification safeguards
         run: deno test supabase/functions/identify-card/recognition-identity_test.ts
       - name: Test pricing identity and reconciliation

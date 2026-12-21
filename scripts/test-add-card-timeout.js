@@ -12,9 +12,9 @@ assert(scan.includes("65000"),"Browser deadline leaves room for the bounded back
  const nodes={addCardPhotoStatus:{textContent:""}};
  let requestOptions,timerDelay,cleared=false;
  const card={name:"Test player",card_number:"001",confidence:"high"};
- const identify=new Function("supabaseClient","fileToBase64","document","currentUser","showToast","fillCardFormFromAI","IDENTIFY_FUNCTION_NAME","applyScanYearHint","setTimeout","clearTimeout","console",scan+";return identifyCardFromImage;")(
+ const identify=new Function("supabaseClient","fileToBase64","document","currentUser","showToast","fillCardFormFromAI","IDENTIFY_FUNCTION_NAME","setTimeout","clearTimeout","console",scan+";return identifyCardFromImage;")(
  {functions:{invoke:async(name,options)=>{requestOptions=options;assert.equal(name,"identify-card");return {data:{card}};}}},async()=>({base64:"abc",mimeType:"image/jpeg"}),
- {getElementById:id=>nodes[id]}, {id:"user"},(...a)=>toasts.push(a),c=>filled.push(c),"identify-card",data=>data,
+ {getElementById:id=>nodes[id]}, {id:"user"},(...a)=>toasts.push(a),c=>filled.push(c),"identify-card",
  (fn,ms)=>{timerDelay=ms;return 7;},id=>{assert.equal(id,7);cleared=true;},console);
  assert.deepEqual(await identify({name:"front.jpg"},{name:"back.jpg"}),card);
  assert.equal(timerDelay,65000);assert.equal(requestOptions.timeout,65000);assert.ok(requestOptions.signal instanceof AbortSignal);
