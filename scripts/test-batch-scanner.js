@@ -11,3 +11,24 @@ assert.deepEqual([30,30,30,30].map(n=>gate.sample(frame(n))),[false,false,false,
 assert.deepEqual([65,65,65,65].map(n=>gate.sample(frame(n))),[false,false,false,true]);
 gate.reset();assert.equal(gate.sample(frame(65)),false);
 console.log("Batch scanner capture gate passed.");
+
+const fs=require("node:fs"),vm=require("node:vm");
+const source=fs.readFileSync("assets/batch-scanner.js","utf8");
+const fn=source.slice(source.indexOf("async function saveBatchOwnership("),source.indexOf("async function save(ids="));
+async function testSave(){
+ let calls=0;
+ const context=vm.createContext({session:"user",sameUser:()=>true,supabaseClient:{
+  rpc:async()=>({data:{saved:true}}),
+  from:()=>({upsert:(row,options)=>{calls++;assert.equal(row.user_id,"user");assert.equal(options.ignoreDuplicates,true);return {select:()=>({maybeSingle:async()=>({data:{id:"owned"}})})}}})
+ }});
+ vm.runInContext(fn,context);
+ await context.saveBatchOwnership("card",{id:"request",quantity:2});assert.equal(calls,0);
+ context.supabaseClient.rpc=async()=>({error:{code:"PGRST202"}});
+ await context.saveBatchOwnership("card",{id:"request",quantity:2});assert.equal(calls,1);
+ context.supabaseClient.from=()=>({upsert:()=>({select:()=>({maybeSingle:async()=>({data:null})})})});
+ await assert.rejects(context.saveBatchOwnership("card",{id:"request",quantity:2}),/already exists/);
+ context.supabaseClient.rpc=async()=>({error:{code:"42501",message:"Denied"}});
+ await assert.rejects(context.saveBatchOwnership("card",{id:"request",quantity:2}),/Denied/);
+ console.log("Batch ownership save checks passed.");
+}
+testSave().catch(e=>{console.error(e);process.exitCode=1;});
