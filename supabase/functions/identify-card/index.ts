@@ -1,3 +1,4 @@
+import { resolveParallel } from "./parallel-identity.ts";
 import { confirmedAutograph } from "./recognition-identity.ts";
 // Sports Card Database — secure card-photo identification (front/back support)
 // Deploy this file as the Supabase Edge Function named "identify-card".
@@ -29,7 +30,9 @@ const cardSchema = {
     card_series: { type: "STRING", description: "Series or subset name, if identifiable." },
     card_brand: { type: "STRING", description: "Manufacturer or brand, such as Topps, Bowman, Panini, or Upper Deck." },
     year_made: { type: "STRING", description: "Printed card year or release year only when reasonably identifiable." },
-    parallel: { type: "STRING", description: "Parallel or variation name only when supported by visible evidence." },
+    parallel: { type: "STRING", description: "Base, a supported named parallel, or Unknown." },
+    parallel_evidence_type: { type: "STRING", description: "base_design, printed_name, distinctive_pattern, or uncertain." },
+    parallel_evidence: { type: "STRING", description: "Specific visible evidence for the parallel; ordinary Chrome shine is not evidence." },
     set_name: { type: "STRING", description: "Full set name when identifiable; otherwise empty." },
     barcode: { type: "STRING", description: "Barcode text only if clearly readable; otherwise empty." },
     numbered: { type: "BOOLEAN", description: "True only when serial numbering is visibly printed on the card." },
@@ -109,7 +112,7 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: "The photo set is too large to identify. Try smaller photos or screenshots." }, 413);
   }
 
-  const prompt = `You are reading a sports/trading card from photo(s). Return ONLY a JSON object, no other text, no markdown fences. Identify the exact card using both photos when available. Read the printed facts; never guess. Determine the parallel or variant yourself from the border, foil pattern, image, serial stamp and set markings. Use Base only when the ordinary base version is identifiable. If the variant cannot be determined, return Unknown for Parallel and explain why in Notes. Do not infer a named parallel from glare alone. Distinguish the full product name from the brand and finish. For example, Topps Chrome Platinum Anniversary is a different set from Topps Chrome and Topps Chrome Update. Preserve Platinum, Anniversary, Update, and other product qualifiers when supported by the card. If the full product is unclear, lower confidence and request a back photo in Notes. Base cards often carry a printed facsimile signature. Do not mark Auto unless explicit manufacturer certification is visible, preferably on the back.
+  const prompt = `You are reading a sports/trading card from photo(s). Return ONLY a JSON object, no other text, no markdown fences. Identify the exact card using both photos when available. Read the printed facts; never guess. Determine the parallel or variant yourself from the border, foil pattern, image, serial stamp and set markings. Use Base only when the ordinary base version is identifiable. If the variant cannot be determined, return Unknown for Parallel and explain why in Notes. Do not infer a named parallel from glare alone. Topps Chrome is a product and finish, and ordinary base Chrome cards can reflect light. Never label a card Refractor just because it is shiny, metallic, rainbow-tinted by lighting, or from a Chrome set. Identify a Refractor only when the printed designation or a distinctive, consistent refractor pattern is visible and supported by the specific product checklist. Report base Chrome as Base when the base design is identifiable. If the photo cannot distinguish base from refractor, use Unknown and ask for an angled photo or the back in Notes. Return Parallel Evidence Type as base_design, printed_name, distinctive_pattern, or uncertain, and Parallel Evidence as the specific visible evidence. Do not invent evidence. Distinguish the full product name from the brand and finish. For example, Topps Chrome Platinum Anniversary is a different set from Topps Chrome and Topps Chrome Update. Preserve Platinum, Anniversary, Update, and other product qualifiers when supported by the card. If the full product is unclear, lower confidence and request a back photo in Notes. Base cards often carry a printed facsimile signature. Do not mark Auto unless explicit manufacturer certification is visible, preferably on the back.
 
 Fields to return (use "" for anything you cannot determine, never guess):
 {
@@ -122,7 +125,9 @@ Fields to return (use "" for anything you cannot determine, never guess):
   "Card Brand": "Topps, Panini, Upper Deck, etc.",
   "Set Name": "the full product/set name, combining brand, year, and product line when identifiable (e.g. 2025 Topps Series 1, 2024 Panini Prizm Football)",
   "Year Made": "the product release year for this card/set, not the player birth year or current year; use visible set branding and the back of card when possible; blank if genuinely uncertain",
-  "Parallel": "e.g. Refractor, Aqua Refractor, Silver, Gold, Base, or Unknown when uncertain",
+  "Parallel": "Base, a supported named parallel, or Unknown. Chrome alone does not imply Refractor",
+  "Parallel Evidence Type": "base_design, printed_name, distinctive_pattern, or uncertain",
+  "Parallel Evidence": "Specific visible proof, or blank if uncertain",
   "Numbered": "Yes/No/Unknown, only Yes when serial numbering is printed",
   "Serial Numbering": "exact stamped numbering such as 12/99 or 1/1, blank if none visible",
   "Print Run": "numeric total print run only if explicitly known from visible numbering",
@@ -239,10 +244,10 @@ Fields to return (use "" for anything you cannot determine, never guess):
       card_series: textValue(card["Card Series"], card.card_series, card.series),
       card_brand: textValue(card["Card Brand"], card.card_brand, card.brand),
       year_made: textValue(card["Year Made"], card.year_made, card.year),
-      parallel: textValue(card["Parallel"], card.parallel) || "Unknown",
+      parallel: resolveParallel(textValue(card["Parallel"],card.parallel),textValue(card["Parallel Evidence Type"],card.parallel_evidence_type),textValue(card["Parallel Evidence"],card.parallel_evidence)),
       set_name: textValue(card["Set Name"], card.set_name, card.setName),
       barcode: textValue(card["Barcode"], card.barcode, card.barcode_text),
-      variant_type: textValue(card["Variant Type"], card.variant_type, card.variant),
+      variant_type: /refractor/i.test(textValue(card["Variant Type"],card.variant_type,card.variant)) && !/refractor/i.test(resolveParallel(textValue(card["Parallel"],card.parallel),textValue(card["Parallel Evidence Type"],card.parallel_evidence_type),textValue(card["Parallel Evidence"],card.parallel_evidence))) ? "" : textValue(card["Variant Type"],card.variant_type,card.variant),
       serial_numbering: numberedText,
       print_run: Number(textValue(card["Print Run"], card.print_run, card.printRun) || numberedText.match(/\/(\d+)$/)?.[1]) || null,
       numbered: yes(card["Numbered"], card.numbered) || !!numberedText,
