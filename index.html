@@ -6562,7 +6562,7 @@ function getCurrentUserOwnershipSummary() {
             <button type="button" class="btn btn-primary" onclick="${selectedOwnership?"openEditOwnership":"openAddOwnership"}(${escapeHtml(JSON.stringify(String(card.card_id)))})">${selectedOwnership?"Edit my card":"Add to collection"}</button>
             <button type="button" class="btn" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button>
             ${AdminMode.isActive()?'<button type="button" class="btn" id="adminEditSharedPrice">Edit shared price</button><button type="button" class="btn" id="adminEditCardTeam">Edit team</button>':""}
-            ${selectedOwnership&&!clean(card.card_number)?'<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(card.card_id)))+')">Re-identify card</button>':""}
+            ${selectedOwnership&&(!clean(card.card_number)||isCorrectableScanCard(card))?'<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(card.card_id)))+')">Re-identify card</button>':""}
           </div>
           <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Exact-card estimates, not a guaranteed sale price.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
 
@@ -8340,7 +8340,7 @@ async function createIdentifiedCard(provisional=false) {
     return;
   }
   const candidates = findAIInCatalog(data);
-  if (provisional && catalogRepair) { showToast("Resolve the existing collection link before replacing it.","error"); return; }
+  if (provisional && catalogRepair && !catalogRepair.allowYearChange) { showToast("Resolve the existing collection link before replacing it.","error"); return; }
   if (provisional && !confirm("Add this card with its variant marked Unknown and send it to admin review?")) return;
   if (!provisional && (!candidates.complete || candidates.exact.length || (candidates.blocking || candidates.possible).length)) {
     showAutomaticCatalogMatch(data);
@@ -8383,6 +8383,7 @@ async function createIdentifiedCard(provisional=false) {
     if(!card){card={...created,card_id:String(created.card_id),sport:resolveCardSport(created,created)||sport,team:value("team","Team","team_name","Team Name"),player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
     if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
     if(button)button.textContent="Saving your copy…";
+    const correcting=!!catalogRepair?.allowYearChange;
     const ownership=await saveIdentifiedOwnership(created,ownerId);
     void saveScanPhotos(ownership,created.card_id,ownerId,scanPhotos);
     updateUserInterface();renderAllScreens();
@@ -8390,7 +8391,7 @@ async function createIdentifiedCard(provisional=false) {
     clearAIIdentificationReview();
     closeModal("addCardModal");
     openOwnershipEditor(card.card_id);
-    showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Sent to admin for routine review.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
+    showToast(correcting?"Existing copy updated. Your collection details were preserved.":(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Sent to admin for routine review.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity."),"success");
     if (!provisional && needsCardPriceRefresh(card,true)) {
       void refreshCardPrice(card.card_id, false, true);
     }
@@ -8491,13 +8492,30 @@ function showAutomaticCatalogMatch(data) {
   }
   const createButton = document.getElementById("createIdentifiedCardButton");
   if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || (result.blocking || result.possible).length>0);
-  if(createButton && !catalogRepair && !result.exact.length && (!result.complete || (result.blocking||result.possible).length)) {
+  if(createButton && (!catalogRepair||catalogRepair.allowYearChange) && !result.exact.length && (!result.complete || (result.blocking||result.possible).length)) {
     const required=[["name","Name","player_name"],["year_made","Year Made","year"],["card_number","Card Number","number"],["card_brand","Card Brand","brand"],["set_name","Set Name","card_series"],["sport","Sport"]];
     if(required.every(keys=>clean(firstCardValue(data,...keys)))) {
       const pending=document.createElement("button");pending.type="button";pending.id="addPendingIdentifiedCard";pending.className="btn btn-primary";pending.textContent="Add to collection for review";
-      const note=document.createElement("p");note.textContent="Save your copy now with the variant marked Unknown. An admin can correct the shared card later.";
+      const note=document.createElement("p");note.textContent=catalogRepair?.allowYearChange?"Keep this copy and mark its variant Unknown for review.":"Save your copy now with the variant marked Unknown. An admin can correct the shared card later.";
+      if(catalogRepair?.allowYearChange)pending.textContent="Update existing copy for review";
       section.append(note,pending);pending.onclick=()=>void createIdentifiedCard(true);
     }
+  }
+  if(createButton && catalogRepair?.allowYearChange)createButton.textContent="Update my existing copy";
+  if(!catalogRepair) {
+    for(const match of pendingOwnedMatches(data)){
+      if(result.exact.length===1 && String(result.exact[0].id)===String(match.owned.card_id))continue;
+      const button=document.createElement("button");button.type="button";button.className="btn btn-secondary";
+      button.textContent="Correct existing copy · "+match.card.year_made+" · #"+match.card.card_number;
+      button.onclick=()=>{
+        catalogRepair={oldUuid:String(match.owned.card_id),oldCatalogId:String(match.card.card_id),userId:String(currentUser.id),allowYearChange:true};
+        showAutomaticCatalogMatch(data);
+      };
+      section.append(button);
+    }
+  } else if(catalogRepair.allowYearChange) {
+    const note=document.createElement("p");note.textContent="Updating the existing copy preserves its quantity, grade, status and notes.";
+    section.append(note);
   }
   return result;
 }
@@ -8593,7 +8611,7 @@ async function priceIdentifiedCatalogMatch(data) {
 
 async function identifyNewCardPhoto() {
   const input = document.getElementById("addCardPhoto");
-  const file = input?.files?.[0];
+  const file = input?.files?.[0] || catalogRepair?.frontFile;
   const backFile = document.getElementById("addCardBackPhoto")?.files?.[0] || null;
 
   if (!file) {
@@ -8611,14 +8629,14 @@ async function identifyNewCardPhoto() {
 
   try {
     const data = await identifyCardFromImage(file, backFile);
-    if (data && String(currentUser?.id||"")===scanUser && !document.getElementById("addCardModal")?.classList.contains("hidden") && document.getElementById("addCardPhoto")?.files?.[0]===file) {
+    if (data && String(currentUser?.id||"")===scanUser && !document.getElementById("addCardModal")?.classList.contains("hidden") && (document.getElementById("addCardPhoto")?.files?.[0]===file || catalogRepair?.frontFile===file)) {
       showAddCardMode("manual");
       renderAIIdentificationReview(data);
       identifiedFrontFile=file;
       const catalogResult = showAutomaticCatalogMatch(data);
       // High-confidence, unambiguous matches proceed straight to the
       // ownership editor; the user never has to search the catalog.
-      if (!catalogRepair && !data.recognition_fallback && catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
+      if (!catalogRepair && !pendingOwnedMatches(data).length && !data.recognition_fallback && catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
         const matchedCard = catalogResult.exact[0];
         await chooseCardFromLibrary(matchedCard.card_id);
         // Shared cached pricing runs independently of the ownership editor.
@@ -9712,7 +9730,10 @@ async function saveIdentifiedOwnership(card,userId){
   if(!card.card_number)throw Error("Select a card with a known card number.");
   const old=getCard(repair.oldCatalogId);
   const normRepair=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,"");
-  if(!old||normRepair(old.name)!==normRepair(card.name)||Number(old.year_made)!==Number(card.year_made)||normRepair(old.card_brand)!==normRepair(card.card_brand))throw Error("The replacement must match the original player, year and brand. No ownership was moved.");
+  const pendingCorrection=repair.allowYearChange===true&&isCorrectableScanCard(old);
+  if(!old||normRepair(old.name)!==normRepair(card.name)||normRepair(old.card_brand)!==normRepair(card.card_brand)||
+     (pendingCorrection ? normRepair(old.card_number)!==normRepair(card.card_number) : Number(old.year_made)!==Number(card.year_made)))
+    throw Error("The replacement must match the original player and brand, and its card number or year. No ownership was moved.");
   if(String(repair.oldUuid)===String(card.id))throw Error("Select a different, complete catalog entry.");
   const existing=await supabaseClient.from("card_ownership").select("*").eq("user_id",userId).eq("card_id",card.id).maybeSingle();
   if(existing.error)throw existing.error;
@@ -9729,19 +9750,32 @@ async function saveIdentifiedOwnership(card,userId){
   return result.data;
 }
 function selectedScanPhotos(){
-  const file=document.getElementById("addCardPhoto")?.files?.[0]||null;
+  const file=document.getElementById("addCardPhoto")?.files?.[0]||catalogRepair?.frontFile||null;
   return {front:file===identifiedFrontFile?file:null,share:document.getElementById("shareScanFront")?.checked===true};
 }
 async function saveScanPhotos(owned,cardId,userId,photos){
   // Optional shared front only; never blocks collection saving or pricing.
   if(typeof SharedMedia!=="undefined")await SharedMedia.contribute(owned,cardId,userId,photos);
 }
+function isCorrectableScanCard(card){
+  const db=getSupabaseCard(card?.card_id)||getSupabaseCard(card?.id);
+  return !!db&&!db.verified&&!db.game_catalog_trusted&&(String(db.identity_key||"").toLowerCase().startsWith("pending scan|")||db.source==="AI identified (unverified)");
+}
+function pendingOwnedMatches(data){
+  const user=String(currentUser?.id||"");if(!user||!data)return [];
+  const norm=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,"");
+  const field=(...keys)=>norm(firstCardValue(data,...keys));
+  const name=field("name","Name","player_name"),brand=field("card_brand","Card Brand","brand"),number=field("card_number","Card Number","number");
+  if(!name||!brand||!number)return [];
+  return allOwnership.filter(o=>String(o.user_id)===user&&Number(o.quantity)>0).map(owned=>({owned,card:getCard(owned.card_id)}))
+    .filter(({card})=>card&&isCorrectableScanCard(card)&&norm(card.name)===name&&norm(card.card_brand)===brand&&norm(card.card_number)===number).slice(0,8);
+}
 function beginCatalogRepair(cardId){
   const card=getCard(cardId),userId=String(currentUser?.id||""),owned=getOwnership(cardId,userId);
   if(!card||!owned||!userId)return showToast("Open your owned card first.","error");
   closeModal("priceBatchReport");closeModal("cardDetailModal");
   openAddCard();
-  catalogRepair={oldUuid:String(owned.card_id),oldCatalogId:String(card.card_id),userId};
+  catalogRepair={oldUuid:String(owned.card_id),oldCatalogId:String(card.card_id),userId,allowYearChange:isCorrectableScanCard(card)};
   showAddCardMode("photo");
   setTextIfExists("Re-identify "+card.name,"addCardModalTitle","addCardTitle","modalAddCardTitle");
   const status=document.getElementById("addCardPhotoStatus");
@@ -9759,6 +9793,16 @@ function beginCatalogRepair(cardId){
     }catch(e){console.warn("Existing photo could not be loaded",e);}
   };
   void load("front","addCardPhoto");void load("back","addCardBackPhoto");
+  if(catalogRepair.allowYearChange){
+    const repair=catalogRepair,src=getCardImage(card,"front");
+    if(src)void (async()=>{try{
+      const response=await fetch(src,{signal:AbortSignal.timeout(12000)});if(!response.ok)return;
+      const blob=await response.blob();if(catalogRepair!==repair||!blob.type.startsWith("image/"))return;
+      repair.frontFile=new File([blob],"card-front.jpg",{type:blob.type});
+      const input=document.getElementById("addCardPhoto");
+      if(input&&!input.files?.length){previewAddCardPhoto({target:{files:[repair.frontFile]}});if(status)status.textContent="Existing front photo ready. Enter the corrected set hint and identify again.";}
+    }catch(e){console.warn("Existing front could not be loaded",e);}})();
+  }
 }
 
 async function ensureFirstOwnership(card,userId){
