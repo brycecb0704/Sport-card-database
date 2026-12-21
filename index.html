@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=4"></script>
+  <script src="assets/batch-scanner.js?v=5"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -8275,6 +8275,7 @@ function copyPhotoToOwnedBackField(file) {
 }
 
 let latestAIIdentification = null;
+const pendingScanIds=new WeakMap();
 let identifiedFrontFile = null;
 let catalogRepair = null;
 
@@ -8324,7 +8325,7 @@ function searchCatalogFromAI() {
 }
 
 // The Add button is the confirmation; moderation never delays ownership.
-async function createIdentifiedCard() {
+async function createIdentifiedCard(provisional=false) {
   const data = latestAIIdentification;
   if (!data || !currentUser) { showToast("Identify a card and sign in first.", "error"); return; }
   const value = (...keys) => clean(firstCardValue(data, ...keys));
@@ -8339,13 +8340,16 @@ async function createIdentifiedCard() {
     return;
   }
   const candidates = findAIInCatalog(data);
-  if (!candidates.complete || candidates.exact.length || (candidates.blocking || candidates.possible).length) {
+  if (provisional && catalogRepair) { showToast("Resolve the existing collection link before replacing it.","error"); return; }
+  if (provisional && !confirm("Add this card with its variant marked Unknown and send it to admin review?")) return;
+  if (!provisional && (!candidates.complete || candidates.exact.length || (candidates.blocking || candidates.possible).length)) {
     showAutomaticCatalogMatch(data);
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
   }
-  const button = document.getElementById("createIdentifiedCardButton");
+  const button = document.getElementById(provisional?"addPendingIdentifiedCard":"createIdentifiedCardButton");
   if(button?.disabled)return;
+  if(provisional&&!pendingScanIds.has(data))pendingScanIds.set(data,crypto.randomUUID());
   const ownerId=String(currentUser.id);
   let createdRecord=null;
   const scanPhotos=selectedScanPhotos();
@@ -8353,10 +8357,10 @@ async function createIdentifiedCard() {
   if (button) { button.disabled = true; button.textContent = "Adding card…"; }
   try {
     const result = await supabaseClient.functions.invoke("create-identified-card", {
-      body: {card: {
+      body: { ...(provisional?{provisional_id:pendingScanIds.get(data)}:{}), card: {
         name, sport, team:value("team","Team","team_name","Team Name"), year_made:year, card_number:number, card_brand:brand,
         set_name:set, card_series:value("card_series","series") || set,
-        parallel:value("parallel","Parallel","variant_type","variant","Variant"),
+        parallel:provisional?"Unknown":value("parallel","Parallel","variant_type","variant","Variant"),
         variant_type:data.variant_type,print_run:data.print_run,numbered:data.numbered,rookie:data.rookie,
         autographed:data.autographed,relic:data.relic,patch:data.patch,insert_card:data.insert_card,
         short_print:data.short_print,variation:data.variation
@@ -8387,7 +8391,7 @@ async function createIdentifiedCard() {
     closeModal("addCardModal");
     openOwnershipEditor(card.card_id);
     showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Sent to admin for routine review.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
-    if (needsCardPriceRefresh(card,true)) {
+    if (!provisional && needsCardPriceRefresh(card,true)) {
       void refreshCardPrice(card.card_id, false, true);
     }
   } catch (error) {
@@ -8397,7 +8401,7 @@ async function createIdentifiedCard() {
       showToast("Catalog entry saved, but ownership was not confirmed. Press Save in your collection editor to finish adding it. "+String(error?.message||error),"error");
     }else showToast(error.message || "Unable to create shared card.", "error");
   } finally {
-    if (button) { button.disabled = false; button.textContent = "Add to my collection & catalog"; }
+    if (button) { button.disabled = false; button.textContent = provisional?"Add to collection for review":"Add to my collection & catalog"; }
   }
 }
 
@@ -8487,6 +8491,14 @@ function showAutomaticCatalogMatch(data) {
   }
   const createButton = document.getElementById("createIdentifiedCardButton");
   if (createButton) createButton.classList.toggle("hidden",!result.complete || result.exact.length>0 || (result.blocking || result.possible).length>0);
+  if(createButton && !catalogRepair && !result.exact.length && (!result.complete || (result.blocking||result.possible).length)) {
+    const required=[["name","Name","player_name"],["year_made","Year Made","year"],["card_number","Card Number","number"],["card_brand","Card Brand","brand"],["set_name","Set Name","card_series"],["sport","Sport"]];
+    if(required.every(keys=>clean(firstCardValue(data,...keys)))) {
+      const pending=document.createElement("button");pending.type="button";pending.id="addPendingIdentifiedCard";pending.className="btn btn-primary";pending.textContent="Add to collection for review";
+      const note=document.createElement("p");note.textContent="Save your copy now with the variant marked Unknown. An admin can correct the shared card later.";
+      section.append(note,pending);pending.onclick=()=>void createIdentifiedCard(true);
+    }
+  }
   return result;
 }
 

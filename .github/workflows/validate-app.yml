@@ -60,6 +60,8 @@ jobs:
           deno check supabase/functions/identify-card/index.ts
           deno check supabase/functions/create-identified-card/index.ts
           deno check supabase/functions/refresh-card-price/index.ts
+      - name: Test pending scan review
+        run: deno test --allow-read --allow-write supabase/functions/create-identified-card/pending_scan_test.ts
       - name: Test distinct set deduplication
         run: deno test supabase/functions/create-identified-card/set-identity_test.ts
       - name: Test parallel identification safeguards
