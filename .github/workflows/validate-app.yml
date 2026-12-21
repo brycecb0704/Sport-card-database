@@ -35,6 +35,8 @@ jobs:
         run: node scripts/test-add-card-timeout.js
       - name: Test automatic AI catalog reconciliation
         run: node scripts/test-ai-catalog-match.js
+      - name: Test existing scan corrections
+        run: node scripts/test-scan-correction.cjs
       - name: Test exact AI shared-card set identity
         run: node scripts/test-ai-shared-set-identity.js
       - name: Test pricing cache eligibility
