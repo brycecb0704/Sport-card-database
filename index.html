@@ -8296,6 +8296,9 @@ function renderAIIdentificationReview(data) {
     ["Team", value("team","Team","team_name")],
     ["Parallel / Variant", value("parallel","Parallel","variant_type","variant","Variant")],
     ["Variant evidence", value("parallel_evidence","Parallel Evidence")],
+    ["Edition / signature", value("variant_type","Variant Type")],
+    ["Design evidence", value("design_evidence","Design Evidence")],
+    ["Autograph certification", value("autograph_evidence","Autograph Evidence")],
     ["Serial numbering", value("serial_numbering","Serial Numbering","serialNumbering","print_run","printRun")],
     ["AI notes", value("notes","Notes","description","Description")]
   ].filter(row => row[1]);
@@ -8437,7 +8440,8 @@ function findAIInCatalog(data) {
   };
   const confidence=field("confidence","Confidence");
   const complete = Boolean(brand && set && sport && !uncertain && !/^low$/i.test(confidence) && (!/^medium$/i.test(confidence) || data.set_hint_matched===true));
-  const sameImageVariant = card => typeof data.variation!=="boolean" || (!!card.variation===data.variation && (!data.variation || norm(card.variant_type)===norm(data.variant_type)));
+  const specialVariant = value => /\breprint\b|\baftermarket autograph\b|\bdesign\s*-/i.test(String(value||"")) ? norm(value) : "";
+  const sameImageVariant = card => (typeof data.variation!=="boolean" || (!!card.variation===data.variation && (!data.variation || norm(card.variant_type)===norm(data.variant_type)))) && specialVariant(card.variant_type)===specialVariant(data.variant_type);
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     setMatches(getSetName(card) || card.card_series) &&
@@ -8462,7 +8466,7 @@ function showAutomaticCatalogMatch(data) {
   const section = document.createElement("section");
   section.id = "automaticCatalogMatch";
   section.className = "automatic-catalog-match";
-  const info = card => [card.year_made,getSetName(card),card.card_number ? "#"+card.card_number : "",card.parallel,card.variation?card.variant_type:""].filter(Boolean).join(" · ");
+  const info = card => [card.year_made,getSetName(card),card.card_number ? "#"+card.card_number : "",card.parallel,card.variant_type||""].filter(Boolean).join(" · ");
   if (result.exact.length === 1) {
     const card = result.exact[0];
     section.innerHTML = '<strong>✓ Exact catalog match found automatically</strong><p>'+escapeHtml(card.name || "")+' — '+escapeHtml(info(card))+'</p><button type="button" class="btn btn-primary" id="aiAddMatchedCard">'+(catalogRepair?'Use this exact card for my existing collection entry':'Add this card to my collection')+'</button>';
