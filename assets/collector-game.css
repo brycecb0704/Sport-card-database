@@ -23,3 +23,17 @@
 .game-stars{color:#90610c;background:#fff1cf;border:1px solid #e6c77f;border-radius:20px;padding:7px 12px;font-weight:800;white-space:nowrap}.game-prize-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.game-prize-grid>div{display:grid;gap:5px;padding:13px;border:1px solid var(--border);border-radius:12px;background:#fff7e4}.game-prize-grid span,.game-help{font-size:13px;color:var(--muted)}.game-contest-label{display:flex;align-items:center;gap:10px;margin:14px 0;font-weight:700}.game-complete{background:#e8f4ec;border-color:#8cc2a2}.game-award-history{margin-top:12px}.game-award-history summary{cursor:pointer;font-weight:700}.game-mission progress{width:100%}@media(max-width:480px){.game-prize-grid{grid-template-columns:1fr}.game-prize-grid>div{display:flex;justify-content:space-between;align-items:center}.game-contest-label .field{min-width:0;flex:1}}
 
 .game-achievement-group{border:1px solid var(--border);border-radius:12px;margin:10px 0;padding:10px 12px}.game-achievement-group summary{cursor:pointer;font-weight:700;padding:5px 0}.game-achievement-group[open] summary{margin-bottom:8px}
+
+/* XP period goals and award ceremonies */
+.xp-period-totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin:1rem 0}
+.xp-period-totals>div{padding:.8rem;border:1px solid var(--line,#d5ddec);border-radius:12px;min-width:0}
+.xp-period-totals strong,.xp-period-totals span{display:block;overflow-wrap:anywhere}
+.xp-period-totals strong{font-size:1.35rem;color:inherit}.xp-period-totals span{font-size:.85rem;opacity:.8}
+.xp-period-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}
+.xp-ceremony-dialog{border:1px solid #c8d4ea;border-radius:22px;padding:0;width:min(92vw,460px);max-height:85dvh;color:#172748;background:#fff;box-shadow:0 20px 75px #101c3c55}
+.xp-ceremony-dialog::backdrop{background:#101a35a8}.xp-ceremony-inner{padding:1.5rem;text-align:center}
+.xp-medal{display:grid;place-items:center;margin:0 auto 1rem;width:64px;height:64px;border-radius:50%;background:#fff0bc;color:#885500;font-size:2rem;border:3px solid #e8b84c}
+.xp-ceremony-list{display:grid;gap:.5rem;text-align:left;margin:1rem 0;max-height:40dvh;overflow:auto}
+.xp-ceremony-list>div{padding:.7rem;border:1px solid #d6dfef;border-radius:10px}.xp-ceremony-list span{display:block;font-size:.9rem}
+.xp-ceremony-error{color:#a32929}.xp-ceremony-open{margin-top:1rem}
+@media(max-width:600px){.xp-period-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -146,7 +146,7 @@ function profileStats(p){
  return '<section class="community-stats"><h3>Collector statistics</h3><div class="community-metrics">'+
   metric(money(value),"Estimated collection value")+metric(players.size,"Players")+metric(sets.size,"Sets")+metric(graded,"Graded copies")+'</div>'+
   '<p class="muted">'+priced+' of '+p.rows.length+' unique cards have a catalog estimate.'+(highest?' Highest individual estimate: '+esc(highest.name)+' · '+esc(money(highest.value))+'.':"")+'</p>'+
-  '<h4>Game progress</h4>'+game+(typeof CollectorActivity!=="undefined"?CollectorActivity.panel("profile",p.id):"")+'<div class="community-breakdowns">'+breakdown(sports,"Sports · copies")+breakdown(teams,"Teams · copies")+breakdown(rarities,"Rarity · copies")+breakdown(years,"Years · copies")+breakdown(grades,"Grades · copies")+breakdown(players,"Players · copies")+breakdown(sets,"Sets · copies")+'</div></section>';
+  '<h4>Game progress</h4>'+game+(typeof CollectorActivity!=="undefined"?CollectorActivity.panel("profile",p.id):"")+(typeof CollectorXpGoals!=="undefined"?CollectorXpGoals.publicPanel(p.id):"")+'<div class="community-breakdowns">'+breakdown(sports,"Sports · copies")+breakdown(teams,"Teams · copies")+breakdown(rarities,"Rarity · copies")+breakdown(years,"Years · copies")+breakdown(grades,"Grades · copies")+breakdown(players,"Players · copies")+breakdown(sets,"Sets · copies")+'</div></section>';
 }
 function loadProgress(id){
  if(progressCache.has(id))return;
