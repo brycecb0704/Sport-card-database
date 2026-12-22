@@ -126,7 +126,7 @@ function profileStats(p){
  if(progress?.error)game='<p class="muted">Game statistics unavailable. Check the public statistics database migration.</p>';
  else if(progress?.data){
   const d=progress.data,level=CollectorGame.levelInfo(num(d.xp));
-  game='<div class="community-metrics">'+metric(num(d.xp).toLocaleString(),"Lifetime XP")+metric(level.level,"Level · "+level.title)+metric(num(d.rare_count).toLocaleString(),"Rare rewards")+metric(num(d.weekly_count).toLocaleString(),"Unique rewards this week")+'</div>'+
+  game='<div class="community-metrics">'+metric(num(d.xp).toLocaleString(),"Lifetime XP")+metric(level.level,"Level · "+level.title)+metric(num(d.stars).toLocaleString(),"Collector stars")+metric(num(d.rare_count).toLocaleString(),"Rare rewards")+metric(num(d.weekly_count).toLocaleString(),"Unique rewards this week")+'</div>'+
    '<p class="muted">Rewarded unique cards: '+num(d.rewarded_unique).toLocaleString()+' · Rewarded extra copies: '+num(d.rewarded_extra_copies).toLocaleString()+' · Rare rewards this week: '+num(d.weekly_rare_count).toLocaleString()+'</p>'+
    '<progress class="game-xp-bar" max="100" value="'+level.percent+'" aria-label="Level progress"></progress><p class="muted">'+num(level.remaining).toLocaleString()+' XP to next level · Copy XP: '+num(d.copy_xp).toLocaleString()+' · Milestone XP: '+num(d.milestone_xp).toLocaleString()+' · Weekly bonus XP: '+num(d.weekly_bonus).toLocaleString()+'</p>';
  }
