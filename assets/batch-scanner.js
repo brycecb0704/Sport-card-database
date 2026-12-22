@@ -173,25 +173,14 @@ function matchItem(item){
  const plan=getAddCardScanPlan(item.data);
  item.match=plan.match;item.canCreate=plan.create;item.newCard=plan.create;
 }
-function reviewInAddCard(item){
- if(saving||!item.data)return;
- dialog.close();
- const resume=()=>{if(!dialog)return;if(!sameUser()){close();return;}dialog.showModal();fillReview();};
- const opened=openBatchCardReview(item.data,item.url,selection=>{
-  if(selection?.cardId){item.match=getCard(selection.cardId);item.newCard=false;}
-  else if(selection?.newCard){item.match=null;item.newCard=true;item.canCreate=true;}
-  resume();
- },resume);
- if(!opened)resume();
-}
 function refresh(){
  if(!dialog)return;
  if(screen==="capture")updateCapture();else renderReview();
 }
-function ready(item){return !item.saved&&(!!item.match||item.newCard);}
+function ready(item){return !item.saved&&["review","error"].includes(item.state)&&!!item.blob;}
 function renderReview(){
  screen="review";stopCamera();
- dialog.innerHTML='<header><div><h2>Review scanned cards</h2><p>Matches are selected automatically when identified.</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
+ dialog.innerHTML='<header><div><h2>Scanned cards</h2><p>Existing matches and new cards are handled automatically.</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
  '<div class="batch-review"><div data-message role="status" aria-live="polite"></div><div class="batch-grid" data-list></div></div>'+
  '<footer class="batch-review-controls"><button type="button" data-more>Add more photos</button><button type="button" class="batch-primary" data-save> </button></footer>';
  $("[data-close]").onclick=close;
@@ -204,27 +193,26 @@ function fillReview(){
  const pending=items.filter(x=>x.state==="pending"||x.state==="reading").length;
  const readyCount=items.filter(ready).length;
  const saved=items.filter(x=>x.saved).length;
- message(pending?"Identifying "+pending+" card(s)…":saved+" added · "+readyCount+" ready · "+items.filter(x=>!x.saved&&!ready(x)).length+" need attention");
- const button=$("[data-save]");button.textContent=saving?"Adding cards…":"Add "+readyCount+" card"+(readyCount===1?"":"s")+" to collection";
+ message(pending?"Identifying "+pending+" card(s)…":saved+" added · "+readyCount+" ready to add");
+ const button=$("[data-save]");button.textContent=saving?"Adding cards…":"Add all "+readyCount+" card"+(readyCount===1?"":"s")+" to collection";
  button.disabled=saving||!!pending||!readyCount;
  $("[data-more]").disabled=saving;
  list.innerHTML=items.map((item,i)=>{
   const d=item.data||{},title=d.name||"Card "+(i+1);
-  const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):ready(item)?"Ready":"Needs match";
+  const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):item.match?"Exact match":item.newCard?"New card":"Will add for review";
   return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
   '<div class="batch-tile-body"><strong>'+esc(title)+'</strong>'+
   (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
-  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':"")+
+  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':!item.saved&&ready(item)?'<small>No exact match · will be added for admin review</small>':"")+
   (item.error?'<p class="batch-error">'+esc(item.error)+'</p>':"")+
   (item.imageNote?'<small>'+esc(item.imageNote)+'</small>':"")+
-  (!item.saved&&item.state==="review"&&!ready(item)?'<button type="button" data-review-add>Review in Add Card</button>':"")+
+
   (!item.saved&&ready(item)?'<label class="batch-quantity">Copies <input type="number" min="1" max="100" data-qty value="'+item.quantity+'"></label>':"")+
   (!item.saved?'<div class="batch-tile-tools"><label class="batch-upload">Back photo<input type="file" data-back accept="image/*"></label>'+
    '<button type="button" data-retry>Scan again</button><button type="button" data-remove>Remove</button></div>':"")+'</div></article>';
  }).join("");
  for(const row of list.querySelectorAll("[data-i]")){
   const item=items[Number(row.dataset.i)];
-  const review=row.querySelector("[data-review-add]");if(review)review.onclick=()=>reviewInAddCard(item);
   const qty=row.querySelector("[data-qty]");if(qty)qty.onchange=()=>{item.quantity=Math.max(1,Math.min(100,Math.floor(Number(qty.value)||1)));qty.value=item.quantity;};
   const remove=row.querySelector("[data-remove]");if(remove)remove.onclick=()=>{if(saving||item.state==="reading")return;release(item.url);items.splice(items.indexOf(item),1);fillReview();};
   const retry=row.querySelector("[data-retry]");if(retry)retry.onclick=()=>{if(saving||item.state==="reading")return;item.state="pending";item.match=null;item.newCard=false;item.error="";fillReview();void pump();};
@@ -246,7 +234,7 @@ async function saveAll(){
    if(!sameUser())break;
    message("Adding "+(selected.indexOf(item)+1)+" of "+selected.length+"…");
    try{
-    const card=item.match?await ensureSupabaseCard(item.match):await resolveNew(item);
+    const card=await resolveBatchCard(item);
     if(!sameUser())throw Error("Session changed.");
     await saveBatchOwnership(card.id,item);item.saved=true;item.error="";
     if(typeof SharedMedia!=="undefined"){
@@ -265,20 +253,36 @@ async function resolveNew(item){
  const d=item.data;
  const check=findAIInCatalog(d);
  if(check.exact.length===1)return ensureSupabaseCard(check.exact[0]);
- if(!check.complete||check.exact.length||(check.blocking||check.possible).length)throw Error("Catalog changed or a possible match exists. Select the exact card before retrying.");
+ if(!check.complete||check.exact.length||(check.blocking||check.possible).length)return resolvePending(item);
  const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{card:{
   name:d.name,sport:d.sport,team:d.team,year_made:d.year_made,card_number:d.card_number,card_brand:d.card_brand,
   set_name:d.set_name,card_series:d.card_series||d.set_name,parallel:d.parallel,variant_type:d.variant_type,
   print_run:d.print_run,numbered:d.numbered,rookie:d.rookie,autographed:d.autographed,relic:d.relic,patch:d.patch,
   insert_card:d.insert_card,short_print:d.short_print,variation:d.variation
  }}});
- if(error){let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not create the shared card.");}
+ if(error){if([409,422].includes(error.context?.status))return resolvePending(item);let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not create the shared card.");}
  if(!data?.card?.id)throw Error("Could not create the shared card.");
- const c=data.card;
+ return cacheBatchCard(data.card,d);
+}
+async function resolvePending(item){
+ const d=item.data||{};
+ const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{
+  body:{mode:"batch-pending",request_id:item.id,card:d}
+ });
+ if(error){let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not save the scan for review.");}
+ if(!data?.card?.id)throw Error("The scan could not be saved for review.");
+ return cacheBatchCard(data.card,d);
+}
+async function resolveBatchCard(item){
+ if(item.match)return ensureSupabaseCard(item.match);
+ if(item.newCard)return resolveNew(item);
+ return resolvePending(item);
+}
+function cacheBatchCard(c,d){
  supabaseCardById.set(String(c.id),c);supabaseCardByCatalogId.set(String(c.card_id),c);
  if(!allSupabaseCards.some(x=>x.id===c.id))allSupabaseCards.push(c);
  if(!getCard(c.card_id)){
-  const local={...c,card_id:String(c.card_id),name:c.name,player_name:c.name,sport:d.sport,team:d.team||"",set_name:d.set_name};
+  const local={...c,card_id:String(c.card_id),name:c.name,player_name:c.name,sport:d.sport||"",team:d.team||"",set_name:d.set_name||""};
   allCards.push(local);cardById.set(local.card_id,local);CatalogExplorer.invalidate();
  }
  return c;

@@ -40,7 +40,7 @@ assert(!source.includes("Include in bulk add"),"All resolved cards are included 
 
 
 
-const matchSource=source.slice(source.indexOf("function matchItem("),source.indexOf("function reviewInAddCard("));
+const matchSource=source.slice(source.indexOf("function matchItem("),source.indexOf("function refresh("));
 let decision;
 const matchContext=vm.createContext({getAddCardScanPlan:()=>decision});
 vm.runInContext(matchSource,matchContext);
@@ -68,3 +68,16 @@ const exact={...empty,exact:[card]};
 assert.equal(shared.getAddCardScanPlan(scan,exact).match,card);
 assert.equal(shared.getAddCardScanPlan({...scan,confidence:"low"},exact).match,null);
 console.log("Shared Add Card automatic creation decisions passed.");
+
+async function testBulkResolution(){
+ const snippet=source.slice(source.indexOf("async function resolveBatchCard("),source.indexOf("function cacheBatchCard("));
+ const ctx=vm.createContext({ensureSupabaseCard:async c=>({path:"existing",c}),resolveNew:async()=>({path:"new"}),resolvePending:async()=>({path:"pending"})});
+ vm.runInContext(snippet,ctx);
+ assert.equal((await ctx.resolveBatchCard({match:{}})).path,"existing");
+ assert.equal((await ctx.resolveBatchCard({newCard:true})).path,"new");
+ assert.equal((await ctx.resolveBatchCard({state:"error"})).path,"pending");
+ assert.equal((await ctx.resolveBatchCard({data:{name:"Player"}})).path,"pending");
+ assert(!source.includes("Review in Add Card"),"Bulk import must not require individual review.");
+ console.log("All captured cards have an automatic import path.");
+}
+testBulkResolution().catch(e=>{console.error(e);process.exitCode=1;});
