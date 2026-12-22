@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const html=fs.readFileSync("index.html","utf8");
-const scan=html.slice(html.indexOf("async function identifyCardFromImage("),html.indexOf("async function fileToBase64("));
+const scan=html.slice(html.indexOf("async function invokeCardIdentifier("),html.indexOf("async function fileToBase64("));
 const save=html.slice(html.indexOf("function cacheSavedOwnership("),html.indexOf("// SAVE CARD",html.indexOf("async function saveOwnershipRecord(")));
 const modal=html.slice(html.indexOf("async function saveOwnershipFromModal("),html.indexOf("// DELETE OWNERSHIP",html.indexOf("async function saveOwnershipFromModal(")));
 assert(!modal.includes("await loadDatabase()"),"Save must not reload the master catalog");
