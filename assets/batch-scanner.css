@@ -92,3 +92,9 @@
  .batch-scanner .batch-view[data-orientation-view="landscape"]{width:min(100%,48dvh)}
  .batch-header p{display:none}
 }
+
+/* Keep dismissal on the opposite side from the guide rotation control. */
+.batch-scanner .batch-header{justify-content:flex-start;gap:12px}
+.batch-header [data-close]{flex:none;display:grid;place-items:center;line-height:1}
+.batch-header>div{min-width:0}
+.batch-header [data-close]:focus-visible,.batch-step-bar [data-orientation]:focus-visible{outline:3px solid #6484ff;outline-offset:2px}
