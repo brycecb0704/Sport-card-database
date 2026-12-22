@@ -1,7 +1,7 @@
-/* Visible, recently interacted-with time. The server measures elapsed time. */
+/* Visible time counts for five minutes after the last interaction. */
 (function(root){
  "use strict";
- const INTERVAL=30000,IDLE=90000;
+ const INTERVAL=30000,IDLE=300000;
  let lastInput=Date.now(),owner="",running=false,inFlight=false,resume=true,failedAt=0;
  const cache=new Map(),requests=new Map();
  const user=()=>String(typeof currentUser!=="undefined"?currentUser?.id||"":"");
@@ -57,19 +57,24 @@
   const key=keyFor(kind,id),entry=owner===user()?cache.get(key):null;
   queueMicrotask(()=>void load(kind,id));
   const title=kind==="community"?"Community active time":kind==="profile"?"Collector active time":"Your active time";
-  return '<section class="game-panel" data-collector-activity="'+key+'"><div class="game-section-title"><h3>'+title+'</h3></div><div data-activity-content>'+content(kind,entry?.data,entry?.error)+'</div><p class="muted">Visible, recently active use · UTC periods</p></section>';
+  return '<section class="game-panel" data-collector-activity="'+key+'"><div class="game-section-title"><h3>'+title+'</h3></div><div data-activity-content>'+content(kind,entry?.data,entry?.error)+'</div><p class="muted">Visible use · pauses after 5 minutes without interaction · UTC periods</p></section>';
  }
  async function tick(forceResume=false){
-  const u=syncOwner();
-  if(!u||document.visibilityState!=="visible"||Date.now()-lastInput>IDLE){running=false;resume=true;return;}
+  const u=syncOwner(),age=Date.now()-lastInput;
+  if(!u||document.visibilityState!=="visible"){running=false;resume=true;return;}
+  const idle=age>=IDLE;
+  if(idle&&(!running||resume))return;
   if(failedAt&&Date.now()-failedAt<300000)return;
   if(forceResume)resume=true;
   if(inFlight)return;
   const starting=resume||!running;inFlight=true;resume=false;running=true;
   try{
-   const {data,error}=await supabaseClient.rpc("collector_activity_tick",{p_resume:starting});
+   const {data,error}=await supabaseClient.rpc("collector_activity_track",{
+    p_resume:starting,p_idle_seconds:Math.max(0,Math.floor(age/1000))
+   });
    if(error)throw error;
    if(user()!==u)return;
+   if(idle&&Date.now()-lastInput>=IDLE){running=false;resume=true;}
    if(Number(data?.xp)>0){
     showToast("Active time reward · +"+Number(data.xp)+" XP","success");
     if(typeof CollectorGame!=="undefined")void CollectorGame.refresh({force:true});
@@ -81,8 +86,10 @@
   finally{inFlight=false;}
  }
  function interact(){
-  const now=Date.now(),wasIdle=now-lastInput>IDLE;lastInput=now;
-  if(wasIdle&&document.visibilityState==="visible")void tick(true);
+  const now=Date.now(),wasIdle=now-lastInput>=IDLE;lastInput=now;
+  if(wasIdle&&document.visibilityState==="visible"){
+   running=false;resume=true;void tick(true);
+  }
  }
  ["pointerdown","pointermove","keydown","touchstart","scroll"].forEach(e=>window.addEventListener(e,interact,{passive:true}));
  document.addEventListener("visibilitychange",()=>{
