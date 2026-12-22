@@ -68,6 +68,16 @@
     const target=Math.max(1,Number(c.target)||1),progress=Number(c.progress)||0;
     return `<div class="game-mission ${c.completed?"game-complete":""}"><div><strong>${html(c.label)}</strong><span>Earn ${num(target)} ${html(metricLabels[c.metric]||c.metric)}</span></div><strong>+${num(c.xp)} XP</strong><progress class="game-xp-bar" max="${target}" value="${Math.min(target,progress)}" aria-label="${html(c.label)} progress"></progress><span>${c.completed?"Completed":num(progress)+" / "+num(target)}</span></div>`;
   }
+  function communityAchievementPanel(){
+    if(!Array.isArray(state?.community_achievements))return "";
+    const items=state.community_achievements,earned=items.filter(a=>a.completed).length;
+    return `<section class="game-panel" id="collectorCommunityAchievements"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY</span><h3>Community achievements</h3></div><span>${earned} / ${items.length} unlocked</span></div>
+      <p class="game-help">Earn XP once for exploring collectors, sharing interests and reaching community milestones.</p>
+      <div class="game-missions">${items.map(a=>{
+        const target=Math.max(1,Number(a.target)||1),progress=Number(a.progress)||0;
+        return `<div class="game-mission ${a.completed?"game-complete":""}"><div><strong>${html(a.label)}</strong><span>${html(a.description)}</span></div><strong>+${num(a.xp)} XP</strong><progress class="game-xp-bar" max="${target}" value="${a.completed?target:Math.min(target,progress)}" aria-label="${html(a.label)} progress"></progress><span>${a.completed?"Unlocked":num(progress)+" / "+num(target)}</span></div>`;
+      }).join("")}</div></section>`;
+  }
   function newGamePanels(){
     if(!Array.isArray(state?.daily_challenges))return "";
     const reset=new Date(state.daily_reset_at);
@@ -122,6 +132,7 @@
     const resetLabel=resetDate&&!Number.isNaN(resetDate.getTime())?resetDate.toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Monday, 00:00 UTC";
     const recent=(Array.isArray(state.recent)?state.recent:[]).map(r=>`<div class="game-reward-row"><div><strong>${html(r.name)}</strong><span>${html([r.year_made,r.card_number?"#"+r.card_number:"",r.parallel].filter(Boolean).join(" · "))}</span></div><span class="game-rarity">${html(rarityLabel(Number(r.xp)))}</span><strong>+${num(r.xp)} XP</strong></div>`).join("");
     return `<div class="game-progress-grid"><section class="game-progress-card">${progressMarkup(true)}</section><section class="game-summary-card"><span class="game-kicker">COLLECTOR RECORD</span><div><strong>${num(state.rare_count)}</strong><span>Rare or better rewards</span></div><div><strong>${num(state.milestone_xp)}</strong><span>Milestone bonus XP</span></div><div><strong>${num(state.copy_xp)}</strong><span>XP from additional copies</span></div><div><strong>${num(state.active_count)}</strong><span>Currently owned unique cards</span></div></section></div>
+      ${communityAchievementPanel()}
       ${newGamePanels()}
       <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">WEEKLY MISSIONS</span><h3>This week’s challenges</h3></div><span>Resets ${html(resetLabel)} · ${num(state.weekly_current_bonus)} bonus XP</span></div><div class="game-missions">${missionCards}</div></section>
       <section class="game-panel"><div class="game-section-title"><h3>Collection milestones</h3><span>Earn bonus XP by collecting unique cards</span></div><div class="game-achievements">${badges}</div></section>
@@ -263,6 +274,11 @@
       button.textContent="Retry sync";
     }finally{syncRunning=false;button.disabled=false;}
   }
+  async function openCommunityAchievements(){
+    view="progress";showScreen("leaderboard");
+    await refresh();
+    requestAnimationFrame(()=>document.getElementById("collectorCommunityAchievements")?.scrollIntoView({block:"start",behavior:"smooth"}));
+  }
   function takeRewardNotice(){const notice=rewardNotice;rewardNotice="";return notice;}
-  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,openPlayerBoard,syncMaster,takeRewardNotice};
+  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,openPlayerBoard,syncMaster,takeRewardNotice,openCommunityAchievements};
 })(globalThis);
