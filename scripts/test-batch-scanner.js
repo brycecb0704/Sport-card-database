@@ -88,7 +88,7 @@ const priceSource=source.slice(source.indexOf("function queueBatchPricing("),sou
  const calls=[];
  const ctx=vm.createContext({priceQueue:new Map(),pricingWorker:null,dialog:null,currentUser:{id:"u"},setTimeout,
   getPrice:id=>id==="cached"?{estimated_value:15,source:"admin_manual"}:null,showToast:()=>{},
-  resolveCatalogCardId:id=>id,priceAttemptResults:new Map(),
+  resolveCatalogCardId:id=>id,priceAttemptResults:new Map(),updateUserInterface:()=>{},renderAllScreens:()=>{},
   refreshCardPrice:async(id,force,silent)=>{calls.push([id,force,silent]);return true;},console});
  vm.runInContext(priceSource,ctx);
  const a={priceUuid:"a"},b={priceUuid:"a"},c={priceUuid:"cached"};
@@ -137,3 +137,7 @@ assert.deepEqual(visibleCardCrop(1000,1000,{left:0,top:0,width:500,height:500},{
 assert.deepEqual(visibleCardCrop(1600,900,{left:10,top:20,width:450,height:900},{left:10,top:20,width:450,height:900}),{x:575,y:0,width:450,height:900});
 assert.equal(visibleCardCrop(0,0,{},{}),null);
 assert(source.includes('classList.add("batch-fullscreen")')&&source.includes('classList.remove("batch-fullscreen")'),"Only capture uses full screen.");
+
+assert(source.includes("if(items.every(item=>item.saved))")&&source.includes("returnToOrigin();"),"Return to the original page after all cards save.");
+assert(source.includes("window.scrollTo(0,previousScroll)"),"Restore the original scroll position.");
+assert(source.includes("retry<3")&&source.includes("429,500,502,503,504"),"Retry temporary pricing failures.");

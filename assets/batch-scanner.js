@@ -44,6 +44,7 @@ function createGate(){
 if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop,visibleCardCrop};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let originScreen=null,originScroll=0;
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false,landscape=false;
 const priceQueue=new Map();let pricingWorker=null;
 const $=s=>dialog?.querySelector(s);
@@ -60,6 +61,7 @@ function close(){
 function open(){
  if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
  if(dialog)return;
+ originScreen=typeof activeScreen!=="undefined"?activeScreen:null;originScroll=window.scrollY||0;
  session=String(currentUser.id);items=[];screen="capture";saving=false;worker=null;lastCapture=null;pendingFront=null;captureBusy=false;landscape=false;controller=new AbortController();
  dialog=document.createElement("dialog");dialog.className="batch-scanner";
  document.body.appendChild(dialog);dialog.showModal();
@@ -350,6 +352,12 @@ function fillReview(){
  }
  if(saving)list.querySelectorAll("button,input").forEach(el=>el.disabled=true);
 }
+function returnToOrigin(){
+ const previousScreen=originScreen,previousScroll=originScroll;
+ close();
+ if(previousScreen&&typeof activeScreen!=="undefined"&&activeScreen!==previousScreen)showScreen(previousScreen);
+ requestAnimationFrame(()=>window.scrollTo(0,previousScroll));
+}
 async function saveAll(){
  if(saving||worker||!sameUser())return;
  const selected=items.filter(ready);if(!selected.length)return;
@@ -377,7 +385,13 @@ async function saveAll(){
   if(sameUser()){
    updateUserInterface();renderAllScreens();
    const saved=selected.filter(item=>item.saved&&item.priceUuid);
-   if(saved.length){void syncBatchOwnership(saved,session);void CollectorGame.refresh({force:true,notify:true});}
+   if(saved.length){
+    void syncBatchOwnership(saved,session);void CollectorGame.refresh({force:true,notify:true});
+    if(items.every(item=>item.saved)){
+     showToast(saved.length+" card"+(saved.length===1?"":"s")+" added. Pricing continues in the background.","success");
+     returnToOrigin();
+    }
+   }
   }
  }
 }
@@ -422,19 +436,33 @@ async function drainBatchPricing(){
   if(String(currentUser?.id||"")!==entry.owner){priceQueue.delete(key);continue;}
   for(const item of entry.items)item.priceStatus="Pricing…";
   if(dialog&&screen==="review")fillReview();
-  let ok=false;
-  try{ok=await refreshCardPrice(entry.uuid,false,true);}catch(error){console.warn("Batch pricing failed",error);}
-  const attempt=priceAttemptResults.get(String(resolveCatalogCardId(entry.uuid)||entry.uuid));
+  let ok=false,attempt=null;
+  const attemptKey=String(resolveCatalogCardId(entry.uuid)||entry.uuid);
+  // Retry transient gateway/rate-limit failures without blocking collection saves.
+  for(let retry=0;retry<3;retry++){
+   if(String(currentUser?.id||"")!==entry.owner)break;
+   priceAttemptResults.delete(attemptKey);
+   try{ok=await refreshCardPrice(entry.uuid,false,true);}
+   catch(error){console.warn("Batch pricing failed",error);recordPriceAttempt(entry.uuid,"error",String(error.message||error),null,0);}
+   attempt=priceAttemptResults.get(attemptKey);
+   const transient=attempt?.status==="error"&&([0,429,500,502,503,504].includes(attempt.httpStatus)||
+    /rate.limit|temporar|timeout|timed out|fetch|network|gateway|unavailable|failed to send/i.test(attempt.message||""));
+   if(ok||!transient||retry===2)break;
+   for(const item of entry.items)item.priceStatus="Pricing retry "+(retry+1)+" of 2";
+   await new Promise(resolve=>setTimeout(resolve,[3000,8000][retry]));
+  }
   const status=ok?"Price updated":attempt?.status==="error"?"Pricing failed · retry from card details":
     attempt?.status==="review"?"Card details need correction":"No reliable price found";
   if(ok)priced++;else if(attempt?.status==="error")failed++;else noMatch++;
   for(const item of entry.items)item.priceStatus=status;
   priceQueue.delete(key);
   if(dialog&&screen==="review")fillReview();
-  if(priceQueue.size)await new Promise(resolve=>setTimeout(resolve,1200));
+  if(priceQueue.size)await new Promise(resolve=>setTimeout(resolve,1500));
  }
- if(String(currentUser?.id||"")===owner&&(priced||noMatch||failed))
+ if(String(currentUser?.id||"")===owner&&(priced||noMatch||failed)){
+  updateUserInterface();renderAllScreens();
   showToast("Batch pricing: "+priced+" priced · "+noMatch+" without a reliable value · "+failed+" failed.",priced?"success":"info");
+ }
 }
 async function resolveNew(item){
  const d=item.data;
