@@ -242,11 +242,10 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("[data-save]:enabled").waitFor();
    await page.locator("[data-save]").click();
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="add_scanned_card_copy"));
-   await page.locator(".batch-tile-image span").filter({hasText:"Added"}).waitFor();
+   await page.locator(".batch-scanner").waitFor({state:"detached"});
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="refresh-card-price"));
-   await page.locator(".batch-tile-body small").filter({hasText:"Price updated"}).waitFor();
+   await page.waitForFunction(()=>allPrices.some(p=>p.card_id==="00000000-0000-4000-8000-000000009999"&&p.estimated_value===12));
    assert.equal(await page.evaluate(()=>window.batchCalls.filter(x=>x[0]==="create-identified-card"&&x[1]==="batch").length),1);
-   await page.locator(".batch-scanner [data-close]").click();
    await page.evaluate(()=>window.restoreBatchFixture());
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);

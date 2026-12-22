@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=3">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=18"></script>
+  <script src="assets/batch-scanner.js?v=19"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -11128,8 +11128,8 @@ function needsCardPriceRefresh(cardOrId, explicitSave=false) {
 const priceAttemptResults=new Map();
 const pendingPriceRefreshes=new Map();
 let priceBatchRunning=false;
-function recordPriceAttempt(cardId,status,message,price=null){
-  priceAttemptResults.set(String(resolveCatalogCardId(cardId)||cardId),{status,message:String(message||""),price});
+function recordPriceAttempt(cardId,status,message,price=null,httpStatus=null){
+  priceAttemptResults.set(String(resolveCatalogCardId(cardId)||cardId),{status,message:String(message||""),price,httpStatus});
 }
 function showPriceBatchReport(rows,remaining,busy){
   let modal=document.getElementById("priceBatchReport");
@@ -11245,18 +11245,15 @@ async function performCardPriceRefresh(
         }
       }catch(e){console.warn("Optional card number repair failed; continuing price lookup.",e);}
     }
-    const result =
-      await supabaseClient
-        .functions
-        .invoke(
-          PRICE_FUNCTION_NAME,
-          {
-            body: {
-              card_id: resolvedPriceCardId,
-              force_refresh: forceRefresh === true
-            }
-          }
-        );
+    const priceController = silent ? new AbortController() : null;
+    const priceTimer = priceController ? setTimeout(()=>priceController.abort(),60000) : null;
+    let result;
+    try {
+      result = await supabaseClient.functions.invoke(PRICE_FUNCTION_NAME, {
+        body: {card_id:resolvedPriceCardId,force_refresh:forceRefresh===true},
+        ...(priceController?{signal:priceController.signal}:{})
+      });
+    } finally { if(priceTimer)clearTimeout(priceTimer); }
 
     if (result.error) {
       throw result.error;
@@ -11288,17 +11285,17 @@ async function performCardPriceRefresh(
       });
     }
 
-    updateUserInterface();
+    if (!silent) updateUserInterface();
 
     if (
-      typeof renderAllScreens ===
+      !silent && typeof renderAllScreens ===
       "function"
     ) {
       renderAllScreens();
     }
 
     if (
-      selectedCard &&
+      !silent && selectedCard &&
       !document.getElementById("cardDetailModal")?.classList.contains("hidden") &&
       (
         String(selectedCard.card_id) === String(cardId) ||
@@ -11355,7 +11352,7 @@ async function performCardPriceRefresh(
       }
     }
 
-    recordPriceAttempt(cardId,"error",priceErrorMessage);
+    recordPriceAttempt(cardId,"error",priceErrorMessage,null,Number(error?.context?.status)||0);
     if (silent) automaticPricingFailures.set(String(cardId), Date.now());
     if (!silent) showToast(priceErrorMessage, "error");
     return false;
