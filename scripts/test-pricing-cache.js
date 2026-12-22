@@ -42,3 +42,16 @@ console.log("Automatic pricing trigger regression tests passed");
 
 browser.getPrice=()=>({source:"admin_manual",estimated_value:55});
 assert.equal(browser.needsCardPriceRefresh("slug"),false,"Manual overrides suppress automatic refresh");
+
+const missingSource=html.slice(html.indexOf("function getUnpricedCollectionCardIds("),html.indexOf("async function priceMissingCollectionCards("));
+const missingCtx={
+  getCard:id=>({card_id:id==="uuid-a"?"a":id}),
+  getDisplayValue:card=>({a:12,b:0,c:0}[card.card_id]||0)
+};
+vm.createContext(missingCtx);vm.runInContext(missingSource,missingCtx);
+assert.deepEqual(Array.from(missingCtx.getUnpricedCollectionCardIds([{card_id:"uuid-a"},{card_id:"b"},{card_id:"b"},{card_id:"c"}])),["b","c"],"Only unique unpriced cards should be selected");
+assert.equal(missingCtx.getUnpricedCollectionCardIds([{card_id:"a"}]).length,0);
+assert.equal(missingCtx.getUnpricedCollectionCardIds([]).length,0);
+assert(html.includes('id="studioPriceMissing" class="btn hidden" hidden'),"Missing price action starts hidden");
+assert(html.includes('missingButton.classList.toggle("hidden",!missingPriceIds.length)'),"Missing price action follows coverage");
+console.log("Missing-price selection checks passed");
