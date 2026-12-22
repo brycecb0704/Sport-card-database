@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=7"></script>
+  <script src="assets/batch-scanner.js?v=8"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -8473,7 +8473,11 @@ function findAIInCatalog(data) {
     const tokens = str => str.split(" ").filter(word => !/^\d{4}$/.test(word) && !["baseball","football","basketball","hockey","soccer",brand].includes(word)).join(" ");
     return Boolean(tokens(set)) && tokens(set) === tokens(actual);
   };
-  const complete = Boolean(brand && set && sport && !uncertain && !/^(low|medium)$/i.test(field("confidence","Confidence")));
+  const confidence=field("confidence","Confidence").toLowerCase();
+  // Medium confidence is usable only with an explicit parallel and full
+  // identity. Low confidence and unknown variants still require review.
+  const complete = Boolean(brand && set && sport && !uncertain && confidence!=="low" &&
+    (confidence!=="medium" || !!field("parallel","Parallel","variant_type","variant","Variant")));
   const exact = complete ? base.filter(card =>
     norm(card.card_brand) === brand &&
     setMatches(getSetName(card) || card.card_series) &&
@@ -8491,7 +8495,20 @@ function findAIInCatalog(data) {
 
 function getAutomaticAddCardMatch(data,result=findAIInCatalog(data)){
   return !data.recognition_fallback && result.exact.length===1 &&
-    String(data.confidence).toLowerCase()==="high" ? result.exact[0] : null;
+    !!clean(firstCardValue(data,"parallel","Parallel","variant_type","variant")) &&
+    ["high","medium"].includes(String(data.confidence).toLowerCase()) ? result.exact[0] : null;
+}
+
+function getAddCardScanPlan(data,result=findAIInCatalog(data)){
+  const value=(...keys)=>clean(firstCardValue(data,...keys));
+  const identified=Boolean(value("name","Name","player","player_name") &&
+    value("year_made","year","Year Made") && value("card_number","number","Card Number") &&
+    value("card_brand","brand","Card Brand") && value("set_name","Set Name","card_series","series") &&
+    value("sport","Sport") && value("parallel","Parallel","variant_type","variant"));
+  const confidence=value("confidence","Confidence").toLowerCase();
+  return {result,match:getAutomaticAddCardMatch(data,result),
+    create:!data.recognition_fallback && ["high","medium"].includes(confidence) &&
+      identified && result.complete && !result.exact.length && !(result.blocking||result.possible).length};
 }
 
 function showAutomaticCatalogMatch(data) {

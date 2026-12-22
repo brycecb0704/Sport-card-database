@@ -138,10 +138,30 @@ async function pump(){
     const payload=await fileToBase64(new File([item.blob],"scan.jpg",{type:"image/jpeg"}));
     const back=item.backBlob?await fileToBase64(new File([item.backBlob],"back.jpg",{type:"image/jpeg"})):null;
     if(signal.aborted||!sameUser())break;
-    const {data,error}=await supabaseClient.functions.invoke("identify-card",{signal,timeout:65000,body:{image:payload.base64,mime_type:payload.mimeType,file_name:"scan.jpg",...(back?{back_image:back.base64,back_mime_type:back.mimeType,back_file_name:"back.jpg"}:{})}});
-    if(error){let msg=error.message;try{msg=(await error.context?.clone().json())?.error||msg;}catch{}throw Error(msg||"Scan failed.");}
-    if(!data?.card)throw Error("No card details returned.");
-    item.data=data.card;if(data.recognition?.fallback)item.data.recognition_fallback=true;matchItem(item);item.state="review";item.error="";
+    const body={image:payload.base64,mime_type:payload.mimeType,file_name:"scan.jpg",...(back?{back_image:back.base64,back_mime_type:back.mimeType,back_file_name:"back.jpg"}:{})};
+    const read=async(extra={})=>{
+     const {data,error}=await supabaseClient.functions.invoke("identify-card",{signal,timeout:65000,body:{...body,...extra}});
+     if(error){let msg=error.message;try{msg=(await error.context?.clone().json())?.error||msg;}catch{}throw Error(msg||"Scan failed.");}
+     if(!data?.card)throw Error("No card details returned.");
+     return {...data.card,...(data.recognition?.fallback?{recognition_fallback:true}:{})};
+    };
+    item.data=await read();matchItem(item);
+    // One automatic reread for incomplete identification. Keep the first
+    // result unless the second resolves it or supplies more identity fields.
+    const fields=d=>["name","year_made","card_number","card_brand","set_name","sport","parallel"].filter(k=>String(d?.[k]||"").trim()).length;
+    const plan=getAddCardScanPlan(item.data);
+    if(!item.match&&!item.newCard&&(!plan.result.complete||item.data.recognition_fallback)&&!signal.aborted&&sameUser()){
+     item.verifying=true;refresh();
+     try{
+      const refined=await read();
+      const refinedPlan=getAddCardScanPlan(refined);
+      if(refinedPlan.match||refinedPlan.create||fields(refined)>fields(item.data)){
+       item.data=refined;matchItem(item);
+      }
+     }catch(e){if(signal.aborted)throw e;}
+     finally{item.verifying=false;}
+    }
+    item.state="review";item.error="";
    }catch(e){item.state="error";item.error=String(e.message||e);}
    refresh();
   }
@@ -150,11 +170,8 @@ async function pump(){
 }
 // Use the same catalog reconciliation and creation rules as Add Card.
 function matchItem(item){
- const result=findAIInCatalog(item.data);
- item.match=getAutomaticAddCardMatch(item.data,result);
- item.canCreate=!!(result.complete&&!result.exact.length&&!(result.blocking||result.possible).length&&
-  ["name","year_made","card_number","card_brand","set_name","sport"].every(k=>String(item.data[k]||"").trim()));
- item.newCard=item.canCreate;
+ const plan=getAddCardScanPlan(item.data);
+ item.match=plan.match;item.canCreate=plan.create;item.newCard=plan.create;
 }
 function reviewInAddCard(item){
  if(saving||!item.data)return;
@@ -193,14 +210,14 @@ function fillReview(){
  $("[data-more]").disabled=saving;
  list.innerHTML=items.map((item,i)=>{
   const d=item.data||{},title=d.name||"Card "+(i+1);
-  const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?"Scanning…":ready(item)?"Ready":"Needs match";
+  const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):ready(item)?"Ready":"Needs match";
   return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
   '<div class="batch-tile-body"><strong>'+esc(title)+'</strong>'+
   (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
-  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New catalog card</small>':"")+
+  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':"")+
   (item.error?'<p class="batch-error">'+esc(item.error)+'</p>':"")+
   (item.imageNote?'<small>'+esc(item.imageNote)+'</small>':"")+
-  (!item.saved&&item.state==="review"?'<button type="button" data-review-add>'+(ready(item)?"Change in Add Card":"Review in Add Card")+'</button>':"")+
+  (!item.saved&&item.state==="review"&&!ready(item)?'<button type="button" data-review-add>Review in Add Card</button>':"")+
   (!item.saved&&ready(item)?'<label class="batch-quantity">Copies <input type="number" min="1" max="100" data-qty value="'+item.quantity+'"></label>':"")+
   (!item.saved?'<div class="batch-tile-tools"><label class="batch-upload">Back photo<input type="file" data-back accept="image/*"></label>'+
    '<button type="button" data-retry>Scan again</button><button type="button" data-remove>Remove</button></div>':"")+'</div></article>';
