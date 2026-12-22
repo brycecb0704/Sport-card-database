@@ -14,7 +14,10 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 
   <style>
-    .studio-price-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    .studio-price-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;align-items:stretch}
+    .studio-price-actions .btn{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;width:100%;padding:10px 8px;white-space:normal;text-align:center;line-height:1.25}
+    .studio-price-actions .studio-icon{flex-shrink:0}
+    @media(max-width:420px){.studio-price-actions{gap:8px}.studio-price-actions .btn{font-size:clamp(12px,3.5vw,15px);padding:9px 5px}}
     .studio-price-actions [hidden]{display:none!important}
     * {
       box-sizing: border-box;
