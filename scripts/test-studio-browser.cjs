@@ -229,7 +229,7 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("[data-files]").setInputFiles({name:"scan.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
    await page.locator("[data-skip-back]:visible").waitFor();
    await page.locator("[data-files]").setInputFiles({name:"back.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
-   await page.locator("[data-pair-actions]:hidden").waitFor();
+   await page.locator("[data-pair-actions]").waitFor({state:"hidden"});
    await page.locator("[data-done]").click();
    await page.waitForFunction(()=>window.batchBacks.length>0);
    assert.equal(await page.evaluate(()=>window.batchBacks[0]),true);
