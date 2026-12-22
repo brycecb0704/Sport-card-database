@@ -14,6 +14,8 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 
   <style>
+    .studio-price-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    .studio-price-actions [hidden]{display:none!important}
     * {
       box-sizing: border-box;
     }
@@ -2322,7 +2324,10 @@
             <div class="studio-portfolio">
               <div><span class="studio-portfolio-label">Collection value · priced cards</span><strong id="statCollectionValue" class="studio-portfolio-value">$0.00</strong><p class="studio-portfolio-note">Estimated subtotal from the available pricing evidence. Unpriced cards are not counted.</p></div>
               <div><div class="studio-coverage-row"><span>Pricing coverage</span><strong id="studioPriceCoverage">0 / 0 cards priced</strong></div><progress class="studio-coverage" id="studioCoverageBar" max="1" value="0" aria-label="Percentage of owned cards with prices"></progress></div>
+              <div class="studio-price-actions">
               <button class="btn" onclick="refreshCollectionPrices()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a7 7 0 0 1 12-3l3 6M4 12l3 6a7 7 0 0 0 12-3"/></svg>Refresh prices</button>
+                <button type="button" id="studioPriceMissing" class="btn hidden" hidden onclick="priceMissingCollectionCards()">Price missing cards</button>
+              </div>
             </div>
             <section id="collectorHomeProgress" aria-label="Collector level and progress" aria-live="polite"><div class="game-empty">Loading collector progress…</div></section>
           </div>
@@ -5805,7 +5810,14 @@ function getCurrentUserOwnershipSummary() {
     const put=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
     put("studioWelcome",currentProfile?.display_name?"Welcome back, "+currentProfile.display_name+". Here is your collection at a glance.":"Track, organize and discover your cards.");
     put("statCatalogCards",allCards.length.toLocaleString());put("statMyCards",owned.length.toLocaleString());put("statMyQuantity",summary.quantity.toLocaleString());put("statCollectionValue",money(summary.collectionValue));
-    const priced=entries.filter(({c})=>getDisplayValue(c)>0).length;
+    const missingPriceIds=getUnpricedCollectionCardIds(owned);
+    const priced=owned.length-missingPriceIds.length;
+    const missingButton=document.getElementById("studioPriceMissing");
+    if(missingButton){
+      missingButton.classList.toggle("hidden",!missingPriceIds.length);
+      missingButton.hidden=!missingPriceIds.length;
+      missingButton.textContent="Price missing cards ("+missingPriceIds.length.toLocaleString()+")";
+    }
     put("studioPriceCoverage",priced.toLocaleString()+" / "+owned.length.toLocaleString()+" cards priced");
     const bar=document.getElementById("studioCoverageBar");if(bar){bar.max=Math.max(1,owned.length);bar.value=priced;}
     const recent=document.getElementById("studioRecentCards");
@@ -11142,7 +11154,7 @@ function showPriceBatchReport(rows,remaining,busy){
   document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:busy?"Searching…":"Not searched"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p>'+(!clean(getCard(r.id)?.card_number)&&getOwnership(r.id,currentUser?.id)?'<button type="button" class="btn btn-primary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(r.id)))+')">Re-identify this card</button>':'')+'</article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another refresh for the remaining cards.</p>':"");
   if(!busy)showToast(summary+" of "+rows.length+" cards priced. See the detailed results.",summary?"success":"info");
 }
-async function runPriceBatch(ids,remaining=0,paceRequests=false){
+async function runPriceBatch(ids,remaining=0,paceRequests=false,missingOnly=false){
   if(priceBatchRunning)return showToast("A price refresh is already running.","info");
   priceBatchRunning=true;const owner=String(currentUser?.id||"");
   const rows=ids.map(id=>{const c=getCard(id)||{};return {id,name:c.name||id,identity:[c.year_made,c.card_brand,getSetName(c),c.card_number?"#"+c.card_number:"Number unavailable",c.parallel].filter(Boolean).join(" · "),status:"pending",message:"Not searched yet"};});
@@ -11151,6 +11163,9 @@ async function runPriceBatch(ids,remaining=0,paceRequests=false){
     let consecutiveErrors=0;
     for(const row of rows){
       if(String(currentUser?.id||"")!==owner)return;
+      if(missingOnly&&getDisplayValue({card_id:row.id})>0){
+        row.status="priced";row.message="Price already available; skipped.";continue;
+      }
       row.message="Requesting pricing evidence";showPriceBatchReport(rows,remaining,true);
       const ok=await refreshCardPrice(row.id,true,true);
       const result=priceAttemptResults.get(String(resolveCatalogCardId(row.id)||row.id));
@@ -11163,7 +11178,24 @@ async function runPriceBatch(ids,remaining=0,paceRequests=false){
       if(paceRequests&&row!==rows[rows.length-1])await new Promise(resolve=>setTimeout(resolve,1200));
     }
     showPriceBatchReport(rows,remaining,false);
-  }finally{priceBatchRunning=false;}
+  }finally{
+    priceBatchRunning=false;
+    if(String(currentUser?.id||"")===owner){updateUserInterface();renderAllScreens();}
+  }
+}
+function getUnpricedCollectionCardIds(owned){
+  const ids=new Set();
+  for(const row of owned||[]){
+    const id=String(getCard(row.card_id)?.card_id||row.card_id||"");
+    if(id&&getDisplayValue({card_id:id})<=0)ids.add(id);
+  }
+  return [...ids];
+}
+async function priceMissingCollectionCards(){
+  if(!currentUser)return showToast("Please log in first.","error");
+  const ids=getUnpricedCollectionCardIds(getCurrentUserOwnershipSummary().activeOwnership);
+  if(!ids.length){renderHome();return showToast("All your cards have prices.","info");}
+  await runPriceBatch(ids,0,true,true);
 }
 async function refreshCollectionPrices() {
   if(!currentUser)return showToast("Please log in first.","error");
