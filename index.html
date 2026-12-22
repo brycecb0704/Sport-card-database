@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=13"></script>
+  <script src="assets/batch-scanner.js?v=14"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -8380,7 +8380,6 @@ async function createIdentifiedCard() {
     catalogRepair=null;
     clearAIIdentificationReview();
     closeModal("addCardModal");
-    openOwnershipEditor(card.card_id);
     showToast(["Collection","For Sale"].includes(ownership.possession)&&Number(ownership.quantity)>0?(result.data.created?"Added to your collection and catalog. Sent to admin for routine review.":"Your collection copy is saved."):"Catalog card already has an ownership record. Review its status and quantity.","success");
     if (needsCardPriceRefresh(card,true)) {
       void refreshCardPrice(card.card_id, false, true);
@@ -8877,7 +8876,6 @@ async function chooseCardFromLibrary(cardId) {
     updateUserInterface();
     renderAllScreens();
     closeModal("addCardModal");
-    openOwnershipEditor(card.card_id);
     showToast(["Collection","For Sale"].includes(owned.possession)&&Number(owned.quantity)>0
       ? "Card saved in your collection."
       : "Existing ownership found. Update its status or quantity if needed.","success");
@@ -9734,7 +9732,7 @@ async function ensureSupabaseCard(catalogCard) {
 // ============================================================
 
 // Update the local view only after the database confirms ownership.
-function cacheSavedOwnership(localRow,cardId){
+function cacheSavedOwnership(localRow,cardId,refreshRewards=true){
   const user=String(localRow.user_id),uuid=String(localRow.card_id);
   const existingIndex=allOwnership.findIndex(o=>String(o.user_id)===user&&String(o.card_id)===uuid);
   if(existingIndex>=0)allOwnership[existingIndex]=localRow;else allOwnership.push(localRow);
@@ -9744,7 +9742,7 @@ function cacheSavedOwnership(localRow,cardId){
     ownershipsByCard.set(id,[...rows,localRow]);
   }
   CatalogExplorer.invalidateOwnership();
-  void CollectorGame.refresh({force:true,notify:true});
+  if(refreshRewards)void CollectorGame.refresh({force:true,notify:true});
 }
 
 // Idempotent first-copy save: never reset an existing ownership record.
