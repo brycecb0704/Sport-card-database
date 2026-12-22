@@ -111,14 +111,14 @@ console.log("Post-save navigation and pricing checks passed.");
 
 const pairSource=source.slice(source.indexOf("function discardFront("),source.indexOf("function updateCapture("));
 const paired=[];
-const pairContext=vm.createContext({pendingFront:null,release:()=>{},urlFor:()=> "blob:front",updateCapture:()=>{},add:(...args)=>paired.push(args),items:[],MAX:50,message:()=>{}});
+const pairContext=vm.createContext({crypto:{randomUUID:()=>"draft-id"},persistDraft:async()=>{},pendingFront:null,release:()=>{},urlFor:()=> "blob:front",updateCapture:()=>{},add:(...args)=>paired.push(args),items:[],MAX:50,message:()=>{}});
 vm.runInContext(pairSource,pairContext);
 pairContext.stageFront("front","front.jpg");
 pairContext.finishPair("back");
-assert.deepEqual(paired,[["front","front.jpg","back"]]);
+assert.deepEqual(paired,[["front","front.jpg","back","draft-id"]]);
 assert.equal(pairContext.pendingFront,null);
 pairContext.stageFront("front2","front2.jpg");pairContext.finishPair();
-assert.deepEqual(paired[1],["front2","front2.jpg",null]);
+assert.deepEqual(paired[1],["front2","front2.jpg",null,"draft-id"]);
 console.log("Front/back pairing checks passed.");
 for(const [w,h] of [[1920,1080],[1080,1920],[1000,1000]])for(const landscape of [false,true]){
  const r=cardCrop(w,h,landscape),ratio=landscape?7/5:5/7;
