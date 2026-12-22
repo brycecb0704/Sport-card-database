@@ -14,7 +14,7 @@ console.log("Batch scanner capture gate passed.");
 
 const fs=require("node:fs"),vm=require("node:vm");
 const source=fs.readFileSync("assets/batch-scanner.js","utf8");
-const fn=source.slice(source.indexOf("async function saveBatchOwnership("),source.indexOf("async function save(ids="));
+const fn=source.slice(source.indexOf("async function saveBatchOwnership("),source.indexOf("root.BatchScanner"));
 async function testSave(){
  let calls=0;
  const context=vm.createContext({session:"user",sameUser:()=>true,supabaseClient:{
@@ -32,3 +32,8 @@ async function testSave(){
  console.log("Batch ownership save checks passed.");
 }
 testSave().catch(e=>{console.error(e);process.exitCode=1;});
+
+assert(!source.includes("setInterval("),"Camera must only capture on shutter press.");
+assert(source.includes('data-shutter')&&source.includes('data-done'));
+assert(source.includes("void pump()"),"Scans should start automatically after capture.");
+assert(!source.includes("Include in bulk add"),"All resolved cards are included automatically.");
