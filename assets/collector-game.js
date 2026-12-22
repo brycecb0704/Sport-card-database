@@ -71,12 +71,18 @@
   function communityAchievementPanel(){
     if(!Array.isArray(state?.community_achievements))return "";
     const items=state.community_achievements,earned=items.filter(a=>a.completed).length;
+    const groups=[["shared","Shared cards"],["shared_collectors","Collectors in common"],["community_cards","Community cards"],["community_copies","Community copies"],["community_sets","Community sets"],["community_sports","Community sports"],["collectors","Active collectors"],["visits","Profile visits"],["profile","Your profile"]];
+    const card=a=>{
+      const target=Math.max(1,Number(a.target)||1),progress=Number(a.progress)||0;
+      return `<div class="game-mission ${a.completed?"game-complete":""}"><div><strong>${html(a.label)}</strong><span>${html(a.description)}</span></div><strong>+${num(a.xp)} XP</strong><progress class="game-xp-bar" max="${target}" value="${a.completed?target:Math.min(target,progress)}" aria-label="${html(a.label)} progress"></progress><span>${a.completed?"Unlocked":num(progress)+" / "+num(target)}</span></div>`;
+    };
+    const sections=groups.map(([metric,label],i)=>{
+      const rows=items.filter(a=>a.metric===metric).sort((a,b)=>Number(a.target)-Number(b.target));
+      if(!rows.length)return "";
+      return `<details class="game-achievement-group" ${i===0?"open":""}><summary>${html(label)} · ${rows.filter(a=>a.completed).length}/${rows.length} unlocked</summary><div class="game-missions">${rows.map(card).join("")}</div></details>`;
+    }).join("");
     return `<section class="game-panel" id="collectorCommunityAchievements"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY</span><h3>Community achievements</h3></div><span>${earned} / ${items.length} unlocked</span></div>
-      <p class="game-help">Earn XP once for exploring collectors, sharing interests and reaching community milestones.</p>
-      <div class="game-missions">${items.map(a=>{
-        const target=Math.max(1,Number(a.target)||1),progress=Number(a.progress)||0;
-        return `<div class="game-mission ${a.completed?"game-complete":""}"><div><strong>${html(a.label)}</strong><span>${html(a.description)}</span></div><strong>+${num(a.xp)} XP</strong><progress class="game-xp-bar" max="${target}" value="${a.completed?target:Math.min(target,progress)}" aria-label="${html(a.label)} progress"></progress><span>${a.completed?"Unlocked":num(progress)+" / "+num(target)}</span></div>`;
-      }).join("")}</div></section>`;
+      <p class="game-help">Earn XP once per achievement. Community-wide milestones require at least one card in your collection or for sale.</p>${sections}</section>`;
   }
   function newGamePanels(){
     if(!Array.isArray(state?.daily_challenges))return "";
