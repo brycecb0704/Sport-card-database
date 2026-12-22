@@ -6,6 +6,11 @@ function difference(a,b){
  let sum=0;for(let i=0;i<a.length;i+=4)sum+=(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]))/3;
  return sum/(a.length/4);
 }
+function cardCrop(w,h,landscape=false){
+ const ratio=landscape?7/5:5/7;
+ const width=Math.min(w,h*ratio)*.88,height=width/ratio;
+ return {x:(w-width)/2,y:(h-height)/2,width,height};
+}
 function createGate(){
  let baseline=null,previous=null,last=null,stable=0,armed=true;
  return {
@@ -25,10 +30,10 @@ function createGate(){
 /* Rank a scanned card against loaded catalog records even when a number or
    confidence field is missing. Keep conflicting years/products out of
    automatic selection. */
-if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate};return;}
+if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false;
+let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false,landscape=false;
 const priceQueue=new Map();let pricingWorker=null;
 const $=s=>dialog?.querySelector(s);
 const sameUser=()=>session&&String(currentUser?.id||"")===session;
@@ -44,7 +49,7 @@ function close(){
 function open(){
  if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
  if(dialog)return;
- session=String(currentUser.id);items=[];screen="capture";saving=false;worker=null;lastCapture=null;pendingFront=null;captureBusy=false;controller=new AbortController();
+ session=String(currentUser.id);items=[];screen="capture";saving=false;worker=null;lastCapture=null;pendingFront=null;captureBusy=false;landscape=false;controller=new AbortController();
  dialog=document.createElement("dialog");dialog.className="batch-scanner";
  document.body.appendChild(dialog);dialog.showModal();
  dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -52,10 +57,13 @@ function open(){
 }
 function renderCapture(){
  screen="capture";
- dialog.innerHTML='<header><div><h2>Batch scanner</h2><p>Capture the front, flip the card, then capture the back.</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
- '<div class="batch-capture"><div class="batch-view"><video autoplay playsinline muted></video><div class="batch-guide" aria-hidden="true"></div><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div></div>'+
- '<div class="batch-capture-strip"><div data-last></div><div><strong data-count></strong><p data-message role="status" aria-live="polite"></p></div></div></div>'+
- '<footer class="batch-capture-controls"><div class="batch-pair-actions" data-pair-actions hidden><button type="button" data-retake-front>Retake front</button><button type="button" data-skip-back>Use front only</button></div><label class="batch-upload"><span data-upload-label>Photos</span><input type="file" data-files accept="image/*" multiple></label><button type="button" class="batch-shutter" data-shutter disabled aria-label="Capture front"><span></span></button><button type="button" class="batch-primary" data-done disabled>Done</button></footer>';
+ dialog.innerHTML='<header class="batch-header"><div><h2>Batch scanner</h2><p>Scan one card at a time</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
+ '<div class="batch-capture"><div class="batch-step-bar"><strong data-step>Front · 1 of 2</strong><button type="button" data-orientation aria-pressed="false">Rotate guide</button></div>'+
+ '<div class="batch-view" data-orientation-view="portrait"><video autoplay playsinline muted></video><div class="batch-guide" aria-hidden="true"></div><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div></div>'+
+ '<div class="batch-capture-strip"><div data-last></div><div class="batch-capture-info"><strong data-count></strong><p data-message role="status" aria-live="polite"></p></div></div>'+
+ '<div class="batch-pair-actions" data-pair-actions hidden><button type="button" data-retake-front>Retake front</button><button type="button" data-skip-back>Use front only</button></div></div>'+
+ '<footer class="batch-capture-controls"><label class="batch-upload"><span data-upload-label>Photos</span><input type="file" data-files accept="image/*" multiple></label><div class="batch-shutter-group"><button type="button" class="batch-shutter" data-shutter disabled aria-label="Capture front"><span></span></button><small data-shutter-label>Capture front</small></div><button type="button" class="batch-primary" data-done disabled>Done</button></footer>';
+ $("[data-orientation]").onclick=()=>{if(captureBusy)return;landscape=!landscape;positionGuide();};
  $("[data-close]").onclick=close;
  $("[data-done]").onclick=()=>{if(captureBusy)return;if(pendingFront)finishPair();stopCamera();renderReview();void pump();};
  $("[data-shutter]").onclick=()=>void capture();
@@ -82,7 +90,7 @@ function renderCapture(){
   }catch{if(dialog===current)message("Could not open the photo. Try a JPG or PNG.");}
   finally{if(dialog===current){captureBusy=false;updateCapture();}}
  };
- updateCapture();
+ positionGuide();updateCapture();
 }
 function discardFront(){
  if(pendingFront)release(pendingFront.url);
@@ -102,14 +110,16 @@ function updateCapture(){
  $("[data-count]").textContent=paired?"Front captured · flip card":items.length+" card"+(items.length===1?"":"s")+" captured";
  $("[data-done]").disabled=captureBusy||(!items.length&&!paired);
  $("[data-shutter]").setAttribute("aria-label",paired?"Capture back":"Capture front");
+ $("[data-step]").textContent=paired?"Back · 2 of 2":"Front · 1 of 2";
+ $("[data-shutter-label]").textContent=paired?"Capture back":"Capture front";
  $("[data-upload-label]").textContent=paired?"Back photo":"Photos";
  $("[data-files]").multiple=!paired;
  $("[data-pair-actions]").hidden=!paired;
  const last=$("[data-last]"),preview=pendingFront||lastCapture;
  last.innerHTML=preview?'<img src="'+esc(preview.url)+'" alt="'+(paired?"Captured front":"Last captured card")+'">':"";
  const pending=items.filter(x=>x.state==="pending"||x.state==="reading").length;
- if(paired)message("Flip the same card and tap the shutter for its back.");
- else message(pending?"Identifying "+pending+" card(s)…":"Frame the front of the next card.");
+ if(paired)message("Flip the card and capture its back.");
+ else message(pending?"Identifying "+pending+" card(s)…":"Align the card inside the guide.");
 }
 async function startCamera(){
  if(starting)return;const current=dialog;
@@ -126,10 +136,7 @@ async function startCamera(){
  finally{starting=false;}
 }
 function cameraHelp(text){const el=$("[data-camera-help]");if(el){el.textContent=text;el.hidden=!text;}}
-function cropRect(v){
- const w=v.videoWidth,h=v.videoHeight,width=Math.min(w*.72,h*.88*5/7),height=width*7/5;
- return {x:(w-width)/2,y:(h-height)/2,width,height};
-}
+function cropRect(v){return cardCrop(v.videoWidth,v.videoHeight,landscape);}
 async function capture(){
  const v=$("video");if(captureBusy||!v?.videoWidth||items.length>=MAX)return;
  const current=dialog,r=cropRect(v),canvas=document.createElement("canvas"),scale=Math.min(1,1440/Math.max(r.width,r.height));
@@ -143,7 +150,7 @@ async function capture(){
   if(dialog!==current||screen!=="capture")return;
   if(pendingFront)finishPair(blob);else stageFront(blob,"Camera capture");
  }catch{message("Capture failed. Try again.");}
- finally{captureBusy=false;if(dialog===current)updateCapture();}
+ finally{if(dialog===current){captureBusy=false;updateCapture();}}
 }
 function add(blob,name,backBlob=null){
  if(items.length>=MAX){message("Maximum of 50 cards per batch.");return;}
@@ -165,10 +172,11 @@ function blobFrom(canvas){return new Promise((resolve,reject)=>canvas.toBlob(b=>
 
 function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · ");}
 function positionGuide(){
- const v=$("video"),g=$(".batch-guide");if(!v?.videoWidth||!g)return;
- const view=$(".batch-view");if(view)view.style.maxWidth="calc(60dvh * "+(v.videoWidth/v.videoHeight)+")";
- const r=cropRect(v);Object.assign(g.style,{left:100*r.x/v.videoWidth+"%",top:100*r.y/v.videoHeight+"%",width:100*r.width/v.videoWidth+"%",height:100*r.height/v.videoHeight+"%"});
+ const view=$("[data-orientation-view]"),toggle=$("[data-orientation]");
+ if(view)view.dataset.orientationView=landscape?"landscape":"portrait";
+ if(toggle){toggle.setAttribute("aria-pressed",String(landscape));toggle.textContent=landscape?"Use portrait":"Rotate guide";}
 }
+
 async function pump(){
  if(worker||!dialog)return worker;
  const current=dialog,signal=controller.signal;
