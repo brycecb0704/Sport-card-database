@@ -2087,6 +2087,7 @@
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
 <link rel="stylesheet" href="assets/admin-workspace.css?v=2">
 <link rel="stylesheet" href="assets/batch-scanner.css?v=8">
+<style>#collectionShowUnpriced[hidden]{display:none!important}</style>
 </head>
 
 <body>
@@ -2462,9 +2463,10 @@
               <button
                 class="btn btn-secondary"
                 onclick="refreshCollectionPrices()"
-                title="Refresh up to five cards whose prices are missing or older than 24 hours.">
+                title="Refresh missing or stale collection prices.">
                 Refresh Pricing
               </button>
+              <button id="collectionShowUnpriced" class="btn btn-secondary" type="button" hidden onclick="showUnpricedCollection()">Show unpriced</button>
               <button
                 class="btn btn-primary"
                 onclick="openAddCardModal()">
@@ -2523,6 +2525,7 @@
 
             </select>
 
+            <select id="collectionPriceFilter" class="field" onchange="renderCollection()" aria-label="Filter collection by pricing"><option value="">All pricing</option><option value="unpriced">Unpriced only</option><option value="priced">Priced only</option></select>
             <select id="collectionSort" class="field" onchange="renderCollection()" aria-label="Sort collection"><option value="recent">Recently added</option><option value="name">Name A–Z</option><option value="value">Highest value</option><option value="year">Newest year</option></select>
             <select
               id="collectionGrade"
@@ -5945,6 +5948,22 @@ function getCurrentUserOwnershipSummary() {
   // COLLECTION
   // ============================================================
 
+  function isCollectionCardUnpriced(card) {
+    return !!card && getDisplayValue(card) <= 0;
+  }
+
+  function showUnpricedCollection() {
+    for (const id of ["collectionSearch","collectionSport","collectionPossession","collectionGrade"]) {
+      const field = document.getElementById(id);
+      if (field) field.value = "";
+    }
+    const filter = document.getElementById("collectionPriceFilter");
+    if (filter) filter.value = "unpriced";
+    const panel = document.getElementById("collectionFilterPanel");
+    if (panel) panel.open = true;
+    renderCollection();
+  }
+
   function getCollectionFilteredCards() {
 
     const search =
@@ -5966,6 +5985,8 @@ function getCurrentUserOwnershipSummary() {
       clean(
         document.getElementById("collectionGrade")?.value
       );
+
+    const priceFilter = document.getElementById("collectionPriceFilter")?.value || "";
 
     // Build one visible ownership record per catalog card.
     // This also protects the UI if legacy duplicate ownership rows
@@ -6038,6 +6059,8 @@ function getCurrentUserOwnershipSummary() {
       }
 
       if (numberValue(ownership.quantity) <= 0) return;
+      if (priceFilter === "unpriced" && !isCollectionCardUnpriced(card)) return;
+      if (priceFilter === "priced" && isCollectionCardUnpriced(card)) return;
 
       cards.push(card);
     });
@@ -6062,7 +6085,15 @@ function getCurrentUserOwnershipSummary() {
     const cards =
       getCollectionFilteredCards();
 
-    const filterCount=document.getElementById("collectionFilterCount");if(filterCount){const n=["collectionSearch","collectionSport","collectionPossession","collectionGrade"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
+    const unpricedButton = document.getElementById("collectionShowUnpriced");
+    if (unpricedButton) {
+      const unpricedCount = getCurrentUserOwnershipSummary().allOwnership.filter(o =>
+        numberValue(o.quantity) > 0 && isCollectionCardUnpriced(getCard(o.card_id))
+      ).length;
+      unpricedButton.hidden = !currentUser || unpricedCount === 0;
+      unpricedButton.textContent = "Show unpriced (" + unpricedCount.toLocaleString() + ")";
+    }
+    const filterCount=document.getElementById("collectionFilterCount");if(filterCount){const n=["collectionSearch","collectionSport","collectionPossession","collectionGrade","collectionPriceFilter"].filter(id=>document.getElementById(id)?.value).length;filterCount.textContent=n?n+" active":"";}
     const summary = document.getElementById("collectionSummary");
     const toolbar = document.getElementById("collectionBulkToolbar");
     const visibleIds = new Set(cards.map(card => String(card.card_id)));
@@ -6122,10 +6153,8 @@ function getCurrentUserOwnershipSummary() {
         : `
             <div class="empty-state">
               <div class="empty-icon">📦</div>
-              <h3>Your collection is empty</h3>
-              <p>
-                Add cards to start building your collection.
-              </p>
+              <h3>${document.getElementById("collectionPriceFilter")?.value === "unpriced" ? "No unpriced cards found" : "No matching cards"}</h3>
+              <p>Adjust your filters or add cards to your collection.</p>
             </div>
           `;
 
