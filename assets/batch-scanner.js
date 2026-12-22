@@ -150,7 +150,7 @@ async function pump(){
     item.data={...data.card,...(data.recognition?.fallback?{recognition_fallback:true}:{})};
     matchItem(item);
     item.state=item.match||item.newCard?"review":"unresolved";item.error="";
-    if(item.state==="unresolved")item.error="The scan did not establish an exact card identity. Add a back photo or scan again.";
+    if(item.state==="unresolved")item.error=explainUnresolved(item.data,getAddCardScanPlan(item.data).result);
    }catch(e){
     if(signal.aborted)break;
     item.state="error";item.error=String(e.message||e);
@@ -166,6 +166,14 @@ async function pump(){
  try{await worker;}finally{if(dialog===current){worker=null;refresh();}}
 }
 // Use the same catalog reconciliation and creation rules as Add Card.
+function explainUnresolved(data,result){
+ const missing=[["player",data.name],["year",data.year_made],["card number",data.card_number],
+   ["brand",data.card_brand],["set",data.set_name||data.card_series],["sport",data.sport],
+   ["parallel",data.parallel]].filter(([,v])=>!String(v??"").trim()||/^(unknown|uncertain|unconfirmed|ambiguous)$/i.test(String(v).trim())).map(([name])=>name);
+ if(missing.length)return "Could not read "+missing.join(", ")+". Add a back photo or scan again.";
+ if(result.exact.length>1||(result.blocking||result.possible||[]).length)return "Similar catalog cards need a closer match. Add a back photo or scan again.";
+ return "Recognition confidence was too low to add this card. Add a back photo or scan again.";
+}
 function matchItem(item){
  const plan=getAddCardScanPlan(item.data);
  item.match=plan.match;item.canCreate=plan.create;item.newCard=plan.create;

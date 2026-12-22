@@ -62,10 +62,11 @@ const scan={name:"Player",year_made:2018,card_number:"12",card_brand:"Topps",set
 const empty={exact:[],possible:[],blocking:[],complete:true};
 assert.equal(shared.getAddCardScanPlan(scan,empty).create,true);
 assert.equal(shared.getAddCardScanPlan({...scan,card_number:""},empty).create,false);
-assert.equal(shared.getAddCardScanPlan({...scan,recognition_fallback:true},empty).create,false);
+assert.equal(shared.getAddCardScanPlan({...scan,recognition_fallback:true},empty).create,true);
 assert.equal(shared.getAddCardScanPlan(scan,{...empty,blocking:[{}]}).create,false);
 const exact={...empty,exact:[card]};
 assert.equal(shared.getAddCardScanPlan(scan,exact).match,card);
+assert.equal(shared.getAddCardScanPlan({...scan,recognition_fallback:true},exact).match,card);
 assert.equal(shared.getAddCardScanPlan({...scan,confidence:"low"},exact).match,null);
 console.log("Shared Add Card automatic creation decisions passed.");
 

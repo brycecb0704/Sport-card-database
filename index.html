@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=10"></script>
+  <script src="assets/batch-scanner.js?v=11"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -8494,7 +8494,8 @@ function findAIInCatalog(data) {
 }
 
 function getAutomaticAddCardMatch(data,result=findAIInCatalog(data)){
-  return !data.recognition_fallback && result.exact.length===1 &&
+  // A successful backup model response is usable when its identity is complete.
+  return result.exact.length===1 &&
     !!clean(firstCardValue(data,"parallel","Parallel","variant_type","variant")) &&
     ["high","medium"].includes(String(data.confidence).toLowerCase()) ? result.exact[0] : null;
 }
@@ -8507,7 +8508,7 @@ function getAddCardScanPlan(data,result=findAIInCatalog(data)){
     value("sport","Sport") && value("parallel","Parallel","variant_type","variant"));
   const confidence=value("confidence","Confidence").toLowerCase();
   return {result,match:getAutomaticAddCardMatch(data,result),
-    create:!data.recognition_fallback && ["high","medium"].includes(confidence) &&
+    create:["high","medium"].includes(confidence) &&
       identified && result.complete && !result.exact.length && !(result.blocking||result.possible).length};
 }
 
