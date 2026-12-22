@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=6"></script>
+  <script src="assets/batch-scanner.js?v=7"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -3538,6 +3538,7 @@
 
     modal.classList.remove("modal-open");
     modal.classList.add("hidden");
+    if(id==="addCardModal")cancelBatchCardReview();
 
     if (!document.querySelector(".modal-backdrop:not(.hidden)")) {
       document.body.classList.remove("modal-active");
@@ -3545,6 +3546,7 @@
   }
 
   function closeAllModals() {
+    if(batchReviewBridge){batchReviewBridge=null;BatchScanner.close();}
     if(typeof SharedMedia!=="undefined")SharedMedia.close();
     document
       .querySelectorAll(".modal-backdrop")
@@ -7962,6 +7964,7 @@ function closeModalById(id) {
   modal.classList.remove("open");
   modal.classList.remove("show");
   modal.classList.add("hidden");
+  if(id==="addCardModal")cancelBatchCardReview();
 
   if (
     modal.style.display === "flex" ||
@@ -8268,6 +8271,7 @@ function copyPhotoToOwnedBackField(file) {
   }
 }
 
+let batchReviewBridge = null;
 let latestAIIdentification = null;
 let identifiedFrontFile = null;
 let catalogRepair = null;
@@ -8334,6 +8338,7 @@ async function createIdentifiedCard() {
     showToast("A matching or similar catalog entry already exists. Review it before creating another card.", "error");
     return;
   }
+  if(batchReviewBridge){finishBatchCardReview({newCard:true});return;}
   const button = document.getElementById("createIdentifiedCardButton");
   if(button?.disabled)return;
   const ownerId=String(currentUser.id);
@@ -8391,6 +8396,46 @@ async function createIdentifiedCard() {
   }
 }
 
+// Reuse the normal Add Card review without saving ownership until the batch
+// is submitted. Closing the modal returns to the original batch.
+function cancelBatchCardReview(){
+  if(!batchReviewBridge)return;
+  const bridge=batchReviewBridge;batchReviewBridge=null;
+  queueMicrotask(()=>bridge.cancel());
+}
+function finishBatchCardReview(selection){
+  const bridge=batchReviewBridge;if(!bridge)return;
+  batchReviewBridge=null;
+  closeModal("addCardModal");
+  bridge.select(selection);
+}
+function openBatchCardReview(data,photoUrl,select,cancel){
+  if(batchReviewBridge||!currentUser||!data)return false;
+  openAddCard();
+  const modal=document.getElementById("addCardModal");
+  if(!modal||modal.classList.contains("hidden"))return false;
+  batchReviewBridge={select,cancel};
+  showAddCardMode("manual");
+  renderAIIdentificationReview(data);
+  showAutomaticCatalogMatch(data);
+  const panel=document.getElementById("addCardAIReview");
+  if(panel){
+    const banner=document.createElement("div");
+    banner.className="batch-review-banner";
+    const text=document.createElement("p");
+    text.textContent="Review this scan using Add Card. Your selection returns to the batch.";
+    banner.appendChild(text);
+    if(photoUrl){const img=document.createElement("img");img.src=photoUrl;img.alt="Scanned card";img.style.cssText="max-height:140px;max-width:100%;object-fit:contain";banner.appendChild(img);}
+    const back=document.createElement("button");back.type="button";back.className="btn btn-secondary";back.textContent="Back to batch";back.onclick=()=>closeModal("addCardModal");
+    banner.appendChild(back);panel.prepend(banner);
+    const create=document.getElementById("createIdentifiedCardButton");
+    if(create)create.textContent="Use this new card in batch";
+    const exact=document.getElementById("aiAddMatchedCard");
+    if(exact)exact.textContent="Use this card in batch";
+  }
+  return true;
+}
+
 function clearAIIdentificationReview() {
   latestAIIdentification = null;
   identifiedFrontFile = null;
@@ -8442,6 +8487,11 @@ function findAIInCatalog(data) {
     .slice(0,8);
   const blocking = possible.filter(card => !complete || !norm(card.card_brand) || !getSetName(card) && !card.card_series || (norm(card.card_brand) === brand && setMatches(getSetName(card) || card.card_series) && variant(card.parallel || card.variant_type) === parallel));
   return {exact,possible,complete,blocking};
+}
+
+function getAutomaticAddCardMatch(data,result=findAIInCatalog(data)){
+  return !data.recognition_fallback && result.exact.length===1 &&
+    String(data.confidence).toLowerCase()==="high" ? result.exact[0] : null;
 }
 
 function showAutomaticCatalogMatch(data) {
@@ -8592,8 +8642,8 @@ async function identifyNewCardPhoto() {
       const catalogResult = showAutomaticCatalogMatch(data);
       // High-confidence, unambiguous matches proceed straight to the
       // ownership editor; the user never has to search the catalog.
-      if (!catalogRepair && !data.recognition_fallback && catalogResult?.exact.length === 1 && String(data.confidence).toLowerCase() === "high") {
-        const matchedCard = catalogResult.exact[0];
+      const matchedCard=catalogResult&&getAutomaticAddCardMatch(data,catalogResult);
+      if (!catalogRepair && matchedCard) {
         await chooseCardFromLibrary(matchedCard.card_id);
         // Shared cached pricing runs independently of the ownership editor.
         if (needsCardPriceRefresh(matchedCard)) {
@@ -8780,6 +8830,8 @@ async function chooseCardFromLibrary(cardId) {
     showToast("Please log in first.", "error");
     return;
   }
+
+  if(batchReviewBridge){finishBatchCardReview({cardId:card.card_id});return;}
 
   // A catalog selection is an add action. Save the first copy immediately,
   // without changing any existing grade, quantity or ownership status.

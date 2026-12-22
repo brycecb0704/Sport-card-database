@@ -192,6 +192,20 @@ const stub=`window.supabase={createClient:()=>{
    assert.equal(await page.locator("[data-auto]").count(),0);
    await page.locator(".batch-scanner [data-close]").click();
    assert.equal(await page.locator(".batch-scanner").count(),0);
+   // Batch review uses the ordinary Add Card UI and stages a selection
+   // without writing an ownership row.
+   const bridge=await page.evaluate(async()=>{
+    const card=allCards[0],before=allOwnership.length;let selected=null,cancelled=false;
+    const opened=openBatchCardReview({name:card.name,year_made:card.year_made,card_number:card.card_number,
+      card_brand:card.card_brand,set_name:getSetName(card),sport:card.sport,parallel:card.parallel||"Base",confidence:"high"},
+      "",s=>selected=s,()=>cancelled=true);
+    await chooseCardFromLibrary(card.card_id);
+    return {opened,selected:selected?.cardId===card.card_id,cancelled,unchanged:before===allOwnership.length};
+   });
+   assert(bridge.opened&&bridge.selected&&!bridge.cancelled&&bridge.unchanged);
+   assert.equal(await page.locator("#addCardModal").isVisible(),false);
+   const cancelled=await page.evaluate(async()=>{let called=false;openBatchCardReview({name:"Test"},"",()=>{},()=>called=true);closeModal("addCardModal");await Promise.resolve();return called;});
+   assert(cancelled);
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
    await page.screenshot({path:"artifacts/detail-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("cardDetailModal"));
