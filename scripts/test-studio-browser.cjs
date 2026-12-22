@@ -213,7 +213,7 @@ const stub=`window.supabase={createClient:()=>{
     supabaseClient.functions={invoke:async(name,options)=>{
      window.batchCalls.push([name,options.body.origin||"identify"]);
      if(name==="identify-card"){
-      if(++scanAttempts===1)return {error:{message:"Unavailable",context:new Response(JSON.stringify({error:"Gemini is temporarily overloaded or unavailable."}),{status:503})}};
+      if(++scanAttempts<=2)return {error:{message:"Unavailable",context:new Response(JSON.stringify({error:"Gemini is temporarily overloaded or unavailable."}),{status:503})}};
       return {data:{card:{name:"Batch Fixture",year_made:2025,card_number:"999",card_brand:"Topps",set_name:"2025 Topps Test",sport:"Baseball",parallel:"Base",confidence:"high"}},error:null};
      }
      if(name==="create-identified-card"&&options.body.origin==="batch")return {data:{card:{id:"00000000-0000-4000-8000-000000009999",card_id:"batch-pending-fixture",name:"Batch Fixture"}},error:null};

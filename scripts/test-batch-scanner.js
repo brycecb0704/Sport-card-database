@@ -82,3 +82,18 @@ async function testBulkResolution(){
  console.log("Only identified cards are imported.");
 }
 testBulkResolution().catch(e=>{console.error(e);process.exitCode=1;});
+
+const recoverSource=source.slice(source.indexOf("function recoverCatalogNumber("),source.indexOf("function explainUnresolved("));
+const fixture={card_id:"a",name:"Harrison Bader",year_made:2018,card_brand:"Topps",set_name:"2018 Topps Finest",sport:"Baseball",parallel:"Base",card_number:"42"};
+let catalog=[fixture];
+const recovery=vm.createContext({getAddCardLibraryCards:()=>catalog,getSetName:c=>c.set_name,getAddCardScanPlan:d=>({match:catalog.find(c=>c.card_number===d.card_number)})});
+vm.runInContext(recoverSource,recovery);
+const incomplete={...fixture,card_number:"",confidence:"high"};
+assert.equal(recovery.recoverCatalogNumber(incomplete).card_number,"42");
+catalog=[fixture,{...fixture,card_id:"b",card_number:"43"}];
+assert.equal(recovery.recoverCatalogNumber(incomplete),null);
+catalog=[fixture];
+assert.equal(recovery.recoverCatalogNumber({...incomplete,parallel:"Unknown"}),null);
+assert.equal(recovery.recoverCatalogNumber({...incomplete,year_made:2019}),null);
+assert.equal(recovery.recoverCatalogNumber({...incomplete,confidence:"low"}),null);
+console.log("Unique catalog number recovery checks passed.");

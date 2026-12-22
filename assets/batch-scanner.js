@@ -138,16 +138,36 @@ async function pump(){
     const payload=await fileToBase64(new File([item.blob],"scan.jpg",{type:"image/jpeg"}));
     const back=item.backBlob?await fileToBase64(new File([item.backBlob],"back.jpg",{type:"image/jpeg"})):null;
     if(signal.aborted||!sameUser())break;
-    const {data,error}=await invokeCardIdentifier({signal,timeout:65000,body:{
+    const requestBody={
       image:payload.base64,mime_type:payload.mimeType,file_name:"scan.jpg",
       back_image:back?.base64||"",back_mime_type:back?.mimeType||"",back_file_name:back?"back.jpg":""
-    }});
+    };
+    let response;
+    for(let attempt=0;attempt<2;attempt++){
+     response=await invokeCardIdentifier({signal,timeout:65000,body:requestBody});
+     if(!response.error)break;
+     const status=response.error.context?.status;
+     // Retry a transient gateway failure once. Quota and configuration errors
+     // need a later retry or a configuration change.
+     if(attempt===0&&[502,503,504].includes(status)&&!signal.aborted){
+      await new Promise(resolve=>{
+       const finish=()=>{clearTimeout(timer);signal.removeEventListener("abort",finish);resolve();};
+       const timer=setTimeout(finish,2000);signal.addEventListener("abort",finish,{once:true});
+      });
+      if(signal.aborted)break;
+     }else break;
+    }
+    if(signal.aborted)break;
+    const {data,error}=response;
     if(error){
      let msg=error.message;try{msg=(await error.context?.clone().json())?.error||msg;}catch{}
      const failure=Error(msg||"Scan failed.");failure.status=error.context?.status;throw failure;
     }
     if(!data?.card)throw Error("No card details returned.");
+    item.imageNote="";
     item.data={...data.card,...(data.recognition?.fallback?{recognition_fallback:true}:{})};
+    const recovered=recoverCatalogNumber(item.data);
+    if(recovered){item.data=recovered;item.imageNote="Card number matched from the catalog.";}
     matchItem(item);
     item.state=item.match||item.newCard?"review":"unresolved";item.error="";
     if(item.state==="unresolved")item.error=explainUnresolved(item.data,getAddCardScanPlan(item.data).result);
@@ -155,7 +175,7 @@ async function pump(){
     if(signal.aborted)break;
     item.state="error";item.error=String(e.message||e);
     if([429,502,503,504].includes(e.status)||/overload|unavailable|time limit|fetch|timeout/i.test(item.error)){
-     item.error="Recognition is temporarily unavailable. Retry remaining scans when ready.";
+     item.error="Recognition is unavailable after retry. Your captured photos are still here. Retry scans when ready.";
      for(const queued of items)if(queued.state==="pending")queued.state="waiting";
      break;
     }
@@ -166,6 +186,30 @@ async function pump(){
  try{await worker;}finally{if(dialog===current){worker=null;refresh();}}
 }
 // Use the same catalog reconciliation and creation rules as Add Card.
+// A missing printed number can be recovered only from a unique, otherwise
+// matching catalog identity. Never infer a number from the player alone.
+function recoverCatalogNumber(data){
+ const printed=String(data.card_number??"").trim();
+ if((printed&&!/^(unknown|uncertain|unconfirmed|ambiguous)$/i.test(printed))||!["high","medium"].includes(String(data.confidence).toLowerCase()))return null;
+ const norm=v=>String(v??"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+ const variant=v=>{const n=norm(v);return ["base","base card","regular","standard"].includes(n)?"base":n;};
+ const name=norm(data.name),year=norm(data.year_made),brand=norm(data.card_brand),
+   set=norm(data.set_name||data.card_series),sport=norm(data.sport),parallel=variant(data.parallel);
+ if(!name||!/^\d{4}$/.test(year)||!brand||!set||!sport||!parallel||/\b(unknown|uncertain|unconfirmed|ambiguous)\b/.test(parallel)||data.variant_uncertain)return null;
+ const setKey=v=>norm(v).split(" ").filter(w=>!/^\d{4}$/.test(w)&&w!==brand&&w!==sport).join(" ");
+ if(!setKey(set))return null;
+ const matches=getAddCardLibraryCards().filter(c=>
+   [c.name,c.player_name].some(n=>norm(n)===name)&&norm(c.year_made)===year&&
+   norm(c.card_brand)===brand&&setKey(getSetName(c)||c.card_series)===setKey(set)&&norm(c.sport)===sport&&
+   variant(c.parallel||c.variant_type)===parallel&&String(c.card_number??"").trim()&&
+   (typeof data.autographed!=="boolean"||!!c.autographed===data.autographed)&&
+   (!Number(data.print_run)||Number(c.print_run)===Number(data.print_run))
+ );
+ if(matches.length!==1)return null;
+ const enriched={...data,card_number:String(matches[0].card_number)};
+ const plan=getAddCardScanPlan(enriched);
+ return plan.match&&String(plan.match.card_id)===String(matches[0].card_id)?enriched:null;
+}
 function explainUnresolved(data,result){
  const missing=[["player",data.name],["year",data.year_made],["card number",data.card_number],
    ["brand",data.card_brand],["set",data.set_name||data.card_series],["sport",data.sport],
