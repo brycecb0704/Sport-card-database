@@ -1,3 +1,4 @@
+import { pendingBatchFacts, validBatchRequestId } from "./pending-batch.ts";
 // Secure, deduplicated shared-card creation from a reviewed AI identification.
 // Unverified AI details are never represented as verified catalog facts.
 // Server-owned master catalog lookup. Never accept a sheet URL, ID column,
@@ -292,6 +293,47 @@ Deno.serve(async request=>{
     }
     const card=payload?.card;
     if(!card||typeof card!=="object")return json({error:"Card details required"},400);
+    // Store incomplete batch scans immediately as unverified cards. The
+    // request ID makes retries idempotent and missing facts stay null.
+    if(payload?.mode==="batch-pending"){
+      const requestId=payload.request_id;
+      if(!validBatchRequestId(requestId))return json({error:"Invalid batch request ID"},422);
+      const identity=key("batch-pending",user.id,requestId);
+      const find=async()=>await get("cards?identity_key=eq."+encodeURIComponent(identity)+"&select=*&limit=1");
+      const prior=await find();
+      if(prior[0])return json({success:true,created:false,pending_review:true,card:prior[0]});
+      const facts=pendingBatchFacts(card);
+      let sportId:string|null=null,setId:string|null=null;
+      if(facts.sport){
+        const sports=await get("sports?name=ilike."+encodeURIComponent(facts.sport)+"&select=id,name&limit=30");
+        sportId=sports.find((s:Record<string,unknown>)=>norm(s.name)===norm(facts.sport))?.id??null;
+      }
+      if(facts.set&&facts.year&&facts.brand&&facts.sport){
+        const setKey=key(facts.set,facts.year,facts.sport,facts.brand,facts.series||facts.set);
+        let sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");
+        setId=sets[0]?.id??null;
+        if(!setId){
+          const made=await post("card_sets",{name:facts.set,year:facts.year,brand:facts.brand,
+            series:facts.series,sport_id:sportId,identity_key:setKey,source:"AI identified (unverified)",verified:false,created_by:user.id});
+          if(made.ok)setId=made.rows[0]?.id??null;
+          else {sets=await get("card_sets?identity_key=eq."+encodeURIComponent(setKey)+"&select=id&limit=1");setId=sets[0]?.id??null;}
+        }
+      }
+      let teamId:string|null=null;
+      try{teamId=await resolveCardTeam(facts.team,sportId);}catch{/* Optional affiliation. */}
+      const row={card_id:"scan-"+uuid(),identity_key:identity,name:facts.name,
+        year_made:facts.year,card_number:facts.number,card_brand:facts.brand,
+        card_series:facts.series,card_set_id:setId,sport_id:sportId,team_id:teamId,
+        parallel:"Unknown",variant_type:facts.variant,source:"AI identified (unverified)",
+        description:"Batch scan awaiting catalog review. Scanned parallel: "+(facts.parallel||"not identified")+". "+clean(card.notes,500),
+        verified:false,created_by:user.id};
+      const inserted=await post("cards",row);
+      if(inserted.ok)return json({success:true,created:true,pending_review:true,card:inserted.rows[0]});
+      const retry=await find();
+      if(retry[0])return json({success:true,created:false,pending_review:true,card:retry[0]});
+      console.error("Pending batch insert failed",inserted.status,inserted.detail.slice(0,300));
+      return json({error:"Could not save the scanned card for review."},502);
+    }
     // Bridge existing Google Sheets catalog IDs without permitting clients
     // to write arbitrary shared card rows directly.
     // A repair is an optional, separate request. Ownership creation never waits

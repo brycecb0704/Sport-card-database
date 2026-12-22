@@ -206,6 +206,30 @@ const stub=`window.supabase={createClient:()=>{
    assert.equal(await page.locator("#addCardModal").isVisible(),false);
    const cancelled=await page.evaluate(async()=>{let called=false;openBatchCardReview({name:"Test"},"",()=>{},()=>called=true);closeModal("addCardModal");await Promise.resolve();return called;});
    assert(cancelled);
+   // An incomplete scan must still be included by the single bulk button.
+   await page.evaluate(()=>{
+    const oldInvoke=supabaseClient.functions,oldRpc=supabaseClient.rpc,oldLoad=loadDatabase,oldMedia=SharedMedia.contribute;
+    window.batchCalls=[];
+    supabaseClient.functions={invoke:async(name,options)=>{
+     window.batchCalls.push([name,options.body.mode||"identify"]);
+     if(name==="identify-card")return {data:{card:{name:"Batch Fixture",set_name:"Topps",parallel:"Base",confidence:"low"}},error:null};
+     if(name==="create-identified-card"&&options.body.mode==="batch-pending")return {data:{card:{id:"00000000-0000-4000-8000-000000009999",card_id:"batch-pending-fixture",name:"Batch Fixture"}},error:null};
+     throw Error("Unexpected fixture call");
+    }};
+    supabaseClient.rpc=async(name,args)=>{window.batchCalls.push([name,args.p_quantity]);return {data:{saved:true},error:null};};
+    loadDatabase=async()=>{};SharedMedia.contribute=async()=>true;
+    window.restoreBatchFixture=()=>{supabaseClient.functions=oldInvoke;supabaseClient.rpc=oldRpc;loadDatabase=oldLoad;SharedMedia.contribute=oldMedia;allCards=allCards.filter(c=>c.card_id!=="batch-pending-fixture");allSupabaseCards=allSupabaseCards.filter(c=>c.card_id!=="batch-pending-fixture");cardById.delete("batch-pending-fixture");supabaseCardById.delete("00000000-0000-4000-8000-000000009999");supabaseCardByCatalogId.delete("batch-pending-fixture");};
+    BatchScanner.open();
+   });
+   await page.locator("[data-files]").setInputFiles({name:"scan.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
+   await page.locator("[data-done]").click();
+   await page.locator("[data-save]:enabled").waitFor();
+   await page.locator("[data-save]").click();
+   await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="add_scanned_card_copy"));
+   await page.locator(".batch-tile-image span").filter({hasText:"Added"}).waitFor();
+   assert.equal(await page.evaluate(()=>window.batchCalls.filter(x=>x[0]==="create-identified-card"&&x[1]==="batch-pending").length),1);
+   await page.locator(".batch-scanner [data-close]").click();
+   await page.evaluate(()=>window.restoreBatchFixture());
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
    await page.screenshot({path:"artifacts/detail-"+viewport.width+".png",fullPage:true});await page.evaluate(()=>closeModal("cardDetailModal"));
