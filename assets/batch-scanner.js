@@ -21,7 +21,48 @@ function createGate(){
   }
  };
 }
-if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate};return;}
+
+/* Rank a scanned card against loaded catalog records even when a number or
+   confidence field is missing. Keep conflicting years/products out of
+   automatic selection. */
+const catalogNameIndexes=new WeakMap();
+function rankCatalogMatches(data,cards,setName=c=>c.set_name||c.card_series||""){
+ const norm=v=>String(v??"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+ const field=(...keys)=>{for(const k of keys)if(String(data?.[k]??"").trim())return data[k];return "";};
+ const name=norm(field("name","Name","player","player_name","playerName"));
+ const year=norm(field("year_made","year","Year Made","release_year"));
+ const number=norm(String(field("card_number","Card Number","number","card_no")).replace(/^#\s*/,""));
+ const brand=norm(field("card_brand","brand","Card Brand"));
+ const product=v=>norm(v).split(" ").filter(w=>w&&!/^\d{4}$/.test(w)&&!["baseball","football","basketball","hockey","soccer",...brand.split(" ").filter(Boolean)].includes(w)).join(" ");
+ const set=product(field("set_name","Set Name","set","card_series","series"));
+ const variant=v=>{const n=norm(v);return ["base","base card","regular","standard"].includes(n)?"base":n;};
+ const parallel=variant(field("parallel","Parallel","variant_type","variant"));
+ if(!name||!Array.isArray(cards))return [];
+ let index=catalogNameIndexes.get(cards);
+ if(!index||index.length!==cards.length){
+  const names=new Map();
+  for(const card of cards)for(const n of new Set([card.name,card.player_name].map(norm).filter(Boolean))){
+   if(!names.has(n))names.set(n,[]);names.get(n).push(card);
+  }
+  index={length:cards.length,names};catalogNameIndexes.set(cards,index);
+ }
+ return (index.names.get(name)||[]).flatMap(card=>{
+  const cy=norm(card.year_made),cn=norm(String(card.card_number??"").replace(/^#\s*/,""));
+  const products=[setName(card),card.card_series].map(product),cs=products.includes(set)?set:products[0],cp=variant(card.parallel||card.variant_type||"base");
+  const yearMatch=!!year&&year===cy,numberMatch=!!number&&number===cn,setMatch=!!set&&set===cs;
+  const yearConflict=!!year&&!!cy&&!yearMatch,numberConflict=!!number&&!!cn&&!numberMatch;
+  const variantMatch=!!parallel&&parallel===cp,variantConflict=!!parallel&&!variantMatch;
+  const score=100+(yearMatch?25:0)+(numberMatch?35:0)+(setMatch?40:0)+(variantMatch?12:0)
+   -(yearConflict?50:0)-(numberConflict?50:0)-(variantConflict?20:0);
+  const flagConflict=["autographed","variation","relic","patch"].some(k=>typeof data[k]==="boolean"&&Boolean(card[k])!==data[k]);
+  const sport=norm(field("sport","Sport")),cardSport=norm(card.sport);
+  const cardBrand=norm(card.card_brand),brandConflict=!!brand&&!!cardBrand&&brand!==cardBrand;
+  const safe=yearMatch&&setMatch&&variantMatch&&!brandConflict&&!flagConflict&&(!sport||!cardSport||sport===cardSport)&&!numberConflict&&!variantConflict&&!/\b(unknown|uncertain|unconfirmed)\b/.test(parallel)&&(!number||numberMatch);
+  return [{card,score,safe,yearConflict,numberConflict,setMatch}];
+ }).sort((a,b)=>b.score-a.score);
+}
+
+if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,rankCatalogMatches};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null;
@@ -146,9 +187,12 @@ async function pump(){
 }
 function matchItem(item){
  const result=findAIInCatalog(item.data);
- item.match=result.exact.length===1?result.exact[0]:null;
- item.candidates=[...result.exact,...result.possible].filter((c,i,a)=>a.findIndex(x=>x.card_id===c.card_id)===i).slice(0,8);
- item.canCreate=!!(result.complete&&!result.exact.length&&!(result.blocking||result.possible).length&&
+ const ranked=rankCatalogMatches(item.data,getAddCardLibraryCards(),c=>getSetName(c)||c.set_name||c.card_series||"");
+ const safe=ranked.filter(r=>r.safe);
+ item.match=result.exact.length===1?result.exact[0]:!result.exact.length&&safe.length===1?safe[0].card:null;
+ item.suggested=!!item.match&&result.exact.length!==1;
+ item.candidates=[...result.exact,...ranked.map(r=>r.card),...result.possible].filter((c,i,a)=>a.findIndex(x=>x.card_id===c.card_id)===i).slice(0,8);
+ item.canCreate=!!(result.complete&&!result.exact.length&&!ranked.some(r=>r.yearConflict===false&&r.setMatch)&&!(result.blocking||result.possible).length&&
   ["name","year_made","card_number","card_brand","set_name","sport"].every(k=>String(item.data[k]||"").trim()));
  item.newCard=item.canCreate;
 }
@@ -182,19 +226,19 @@ function fillReview(){
   return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
   '<div class="batch-tile-body"><strong>'+esc(title)+'</strong>'+
   (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
-  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New catalog card</small>':"")+
+  (item.match?'<small>'+(item.suggested?"Suggested catalog match: ":"Catalog match: ")+esc(label(item.match))+'</small>':item.newCard?'<small>New catalog card</small>':"")+
   (item.error?'<p class="batch-error">'+esc(item.error)+'</p>':"")+
   (item.imageNote?'<small>'+esc(item.imageNote)+'</small>':"")+
   (!item.saved&&item.state==="review"?
-   '<details '+(!ready(item)?"open":"")+'><summary>'+(ready(item)?"Change catalog match":"Choose a catalog match")+'</summary><div class="batch-choices">'+(item.candidates||[]).map((c,k)=>'<button type="button" data-choice="'+k+'">'+esc(label(c))+'</button>').join("")+
-   '<input type="search" data-search placeholder="Search catalog"><div data-results></div></div></details>':"")+
+   '<details '+(!ready(item)?"open":"")+'><summary>'+(ready(item)?"Change catalog match":"Suggested catalog matches")+'</summary><div class="batch-choices">'+(item.candidates||[]).map((c,k)=>'<button type="button" data-choice="'+k+'">'+esc(label(c))+'</button>').join("")+
+   '<input type="search" data-search placeholder="Search catalog if needed"><div data-results></div></div></details>':"")+
   (!item.saved&&ready(item)?'<label class="batch-quantity">Copies <input type="number" min="1" max="100" data-qty value="'+item.quantity+'"></label>':"")+
   (!item.saved?'<div class="batch-tile-tools"><label class="batch-upload">Back photo<input type="file" data-back accept="image/*"></label>'+
    '<button type="button" data-retry>Scan again</button><button type="button" data-remove>Remove</button></div>':"")+'</div></article>';
  }).join("");
  for(const row of list.querySelectorAll("[data-i]")){
   const item=items[Number(row.dataset.i)];
-  row.querySelectorAll("[data-choice]").forEach(b=>b.onclick=()=>{item.match=item.candidates[Number(b.dataset.choice)];item.newCard=false;fillReview();});
+  row.querySelectorAll("[data-choice]").forEach(b=>b.onclick=()=>{item.match=item.candidates[Number(b.dataset.choice)];item.suggested=false;item.newCard=false;fillReview();});
   const qty=row.querySelector("[data-qty]");if(qty)qty.onchange=()=>{item.quantity=Math.max(1,Math.min(100,Math.floor(Number(qty.value)||1)));qty.value=item.quantity;};
   const remove=row.querySelector("[data-remove]");if(remove)remove.onclick=()=>{if(saving||item.state==="reading")return;release(item.url);items.splice(items.indexOf(item),1);fillReview();};
   const retry=row.querySelector("[data-retry]");if(retry)retry.onclick=()=>{if(saving||item.state==="reading")return;item.state="pending";item.match=null;item.newCard=false;item.error="";fillReview();void pump();};
@@ -208,7 +252,7 @@ function fillReview(){
    if(terms.join("").length<2){out.replaceChildren();return;}
    const found=getAddCardLibraryCards().filter(c=>terms.every(t=>[c.name,c.year_made,c.card_number,c.card_brand,c.card_series,c.set_name,c.parallel].join(" ").toLowerCase().includes(t))).slice(0,8);
    out.innerHTML=found.map((c,k)=>'<button type="button" data-found="'+k+'">'+esc(label(c))+'</button>').join("")||"<small>No matches.</small>";
-   out.querySelectorAll("[data-found]").forEach(b=>b.onclick=()=>{item.match=found[Number(b.dataset.found)];item.newCard=false;fillReview();});
+   out.querySelectorAll("[data-found]").forEach(b=>b.onclick=()=>{item.match=found[Number(b.dataset.found)];item.suggested=false;item.newCard=false;fillReview();});
   },250);};}
  }
  if(saving)list.querySelectorAll("button,input").forEach(el=>el.disabled=true);
