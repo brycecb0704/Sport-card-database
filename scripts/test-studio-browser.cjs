@@ -265,6 +265,12 @@ const stub=`window.supabase={createClient:()=>{
    await page.waitForFunction(()=>document.querySelectorAll(".community-person").length===3);
    assert.equal(await page.locator(".community-person").count(),3);
    await checkOverflow("community directory "+viewport.width);
+   await page.locator('[data-community-mode="stats"]').click();
+   await page.getByText("Autographed copies",{exact:true}).waitFor();
+   await page.getByText("Top players · copies",{exact:true}).waitFor();
+   assert(!(await page.locator("#communityResults").innerText()).includes("PRIVATE-FIXTURE-NOTE"));
+   await checkOverflow("community statistics "+viewport.width);
+   await page.locator('[data-community-mode="collectors"]').click();
    await page.locator("#communitySearch").fill("Friend");
    assert.equal(await page.locator(".community-person").count(),1);
    await page.locator(".community-person").click();

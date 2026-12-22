@@ -56,3 +56,16 @@
 .community-breakdown[open]{max-height:320px;overflow:auto}
 .community-stats progress{width:100%}
 @media(max-width:600px){.community-breakdowns{grid-template-columns:minmax(0,1fr)}.community-stats{padding:14px}}
+
+.community-overview{grid-template-columns:repeat(3,minmax(0,1fr))}
+.community-rankings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.community-ranking{min-width:0;background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px}
+.community-ranking h3{font-size:16px;margin:0 0 12px}
+.community-rank-row{margin:10px 0;min-width:0}
+.community-rank-row>div,.community-leader{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.community-rank-row span,.community-leader span{overflow-wrap:anywhere;min-width:0}
+.community-rank-row progress{display:block;width:100%;height:7px;accent-color:#2945d9}
+.community-leader{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--border);padding:9px 0;color:#2945d9;cursor:pointer;font:inherit}
+.community-leader strong,.community-rank-row strong{flex-shrink:0}
+@media(max-width:800px){.community-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.community-rankings{grid-template-columns:minmax(0,1fr)}.community-ranking{padding:12px}}
