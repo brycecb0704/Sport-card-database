@@ -209,10 +209,11 @@ const stub=`window.supabase={createClient:()=>{
    // An incomplete scan must still be included by the single bulk button.
    await page.evaluate(()=>{
     const oldInvoke=supabaseClient.functions,oldRpc=supabaseClient.rpc,oldLoad=loadDatabase,oldMedia=SharedMedia.contribute;
-    window.batchCalls=[];let scanAttempts=0;
+    window.batchCalls=[];window.batchBacks=[];let scanAttempts=0;
     supabaseClient.functions={invoke:async(name,options)=>{
      window.batchCalls.push([name,options.body.origin||"identify"]);
      if(name==="identify-card"){
+      window.batchBacks.push(!!options.body.back_image);
       if(++scanAttempts<=2)return {error:{message:"Unavailable",context:new Response(JSON.stringify({error:"Gemini is temporarily overloaded or unavailable."}),{status:503})}};
       return {data:{card:{name:"Batch Fixture",year_made:2025,card_number:"999",card_brand:"Topps",set_name:"2025 Topps Test",sport:"Baseball",parallel:"Base",confidence:"high"}},error:null};
      }
@@ -226,7 +227,12 @@ const stub=`window.supabase={createClient:()=>{
     BatchScanner.open();
    });
    await page.locator("[data-files]").setInputFiles({name:"scan.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
+   await page.locator("[data-skip-back]:visible").waitFor();
+   await page.locator("[data-files]").setInputFiles({name:"back.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
+   await page.locator("[data-pair-actions]").waitFor({state:"hidden"});
    await page.locator("[data-done]").click();
+   await page.waitForFunction(()=>window.batchBacks.length>0);
+   assert.equal(await page.evaluate(()=>window.batchBacks[0]),true);
    await page.locator("[data-retry-all]:visible").waitFor();
    await page.locator("[data-retry-all]").click();
    await page.locator("[data-save]:enabled").waitFor();

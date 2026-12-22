@@ -108,3 +108,15 @@ assert(success.includes('closeModal("addCardModal")')&&!success.includes("openOw
 assert(source.indexOf("queueBatchPricing([item],session)")<source.indexOf("async function syncBatchOwnership("),"Pricing starts as soon as the ownership save is confirmed.");
 assert(!source.slice(source.indexOf("async function saveAll("),source.indexOf("async function syncBatchOwnership(")).includes("loadDatabase("),"Pricing must not wait for a full catalog reload.");
 console.log("Post-save navigation and pricing checks passed.");
+
+const pairSource=source.slice(source.indexOf("function discardFront("),source.indexOf("function updateCapture("));
+const paired=[];
+const pairContext=vm.createContext({pendingFront:null,release:()=>{},urlFor:()=> "blob:front",updateCapture:()=>{},add:(...args)=>paired.push(args),items:[],MAX:50,message:()=>{}});
+vm.runInContext(pairSource,pairContext);
+pairContext.stageFront("front","front.jpg");
+pairContext.finishPair("back");
+assert.deepEqual(paired,[["front","front.jpg","back"]]);
+assert.equal(pairContext.pendingFront,null);
+pairContext.stageFront("front2","front2.jpg");pairContext.finishPair();
+assert.deepEqual(paired[1],["front2","front2.jpg",null]);
+console.log("Front/back pairing checks passed.");
