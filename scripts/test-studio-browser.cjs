@@ -209,11 +209,14 @@ const stub=`window.supabase={createClient:()=>{
    // An incomplete scan must still be included by the single bulk button.
    await page.evaluate(()=>{
     const oldInvoke=supabaseClient.functions,oldRpc=supabaseClient.rpc,oldLoad=loadDatabase,oldMedia=SharedMedia.contribute;
-    window.batchCalls=[];
+    window.batchCalls=[];let scanAttempts=0;
     supabaseClient.functions={invoke:async(name,options)=>{
-     window.batchCalls.push([name,options.body.mode||"identify"]);
-     if(name==="identify-card")return {data:{card:{name:"Batch Fixture",set_name:"Topps",parallel:"Base",confidence:"low"}},error:null};
-     if(name==="create-identified-card"&&options.body.mode==="batch-pending")return {data:{card:{id:"00000000-0000-4000-8000-000000009999",card_id:"batch-pending-fixture",name:"Batch Fixture"}},error:null};
+     window.batchCalls.push([name,options.body.origin||"identify"]);
+     if(name==="identify-card"){
+      if(++scanAttempts===1)return {error:{message:"Unavailable",context:new Response(JSON.stringify({error:"Gemini is temporarily overloaded or unavailable."}),{status:503})}};
+      return {data:{card:{name:"Batch Fixture",year_made:2025,card_number:"999",card_brand:"Topps",set_name:"2025 Topps Test",sport:"Baseball",parallel:"Base",confidence:"high"}},error:null};
+     }
+     if(name==="create-identified-card"&&options.body.origin==="batch")return {data:{card:{id:"00000000-0000-4000-8000-000000009999",card_id:"batch-pending-fixture",name:"Batch Fixture"}},error:null};
      throw Error("Unexpected fixture call");
     }};
     supabaseClient.rpc=async(name,args)=>{window.batchCalls.push([name,args.p_quantity]);return {data:{saved:true},error:null};};
@@ -223,11 +226,13 @@ const stub=`window.supabase={createClient:()=>{
    });
    await page.locator("[data-files]").setInputFiles({name:"scan.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
    await page.locator("[data-done]").click();
+   await page.locator("[data-retry-all]:visible").waitFor();
+   await page.locator("[data-retry-all]").click();
    await page.locator("[data-save]:enabled").waitFor();
    await page.locator("[data-save]").click();
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="add_scanned_card_copy"));
    await page.locator(".batch-tile-image span").filter({hasText:"Added"}).waitFor();
-   assert.equal(await page.evaluate(()=>window.batchCalls.filter(x=>x[0]==="create-identified-card"&&x[1]==="batch-pending").length),1);
+   assert.equal(await page.evaluate(()=>window.batchCalls.filter(x=>x[0]==="create-identified-card"&&x[1]==="batch").length),1);
    await page.locator(".batch-scanner [data-close]").click();
    await page.evaluate(()=>window.restoreBatchFixture());
    // Use cached fixture price to avoid any automatic external request.

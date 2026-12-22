@@ -3,7 +3,7 @@ Deno.test("collection bridge remains usable when spreadsheet lookup fails",async
  const source=await Deno.readTextFile(new URL("./index.ts",import.meta.url));
  const entry="Deno.serve(async request=>{";
  if(!source.includes(entry))throw Error("HTTP handler not found");
- const code=source.replaceAll('"./pending-batch.ts"',JSON.stringify(new URL("./pending-batch.ts",import.meta.url).href)).replace(entry,"export const handler=async (request:Request)=>{").replace(/\}\);\s*$/,"};").replaceAll("Deno.env.get(","envGet(").replaceAll("await fetch(","await mockFetch(");
+ const code=source.replace(entry,"export const handler=async (request:Request)=>{").replace(/\}\);\s*$/,"};").replaceAll("Deno.env.get(","envGet(").replaceAll("await fetch(","await mockFetch(");
  const injected='let mockFetch:typeof fetch; export function setFetch(f:typeof fetch){mockFetch=f;} const envGet=(key:string)=>({SUPABASE_URL:"https://test.invalid",SUPABASE_SERVICE_ROLE_KEY:"mock-service"} as Record<string,string>)[key];\n';
  const path=await Deno.makeTempFile({suffix:".ts"});
  try{
@@ -33,21 +33,9 @@ Deno.test("collection bridge remains usable when spreadsheet lookup fails",async
   assert(r.ok&&data.card.id==="new-card","Google failure must not prevent new catalog link");
   assert(googleCalls===1&&inserts===1,"Add should try only the bounded lookup; never full CSV");
   assert(data.card.card_number==="123"&&data.card.verified===false&&!data.card.game_catalog_trusted,"Fallback preserves supplied number without awarding trust");
-  const pendingStore:{row:Record<string,unknown>|null}={row:null};let pendingInserts=0;
-  mod.setFetch(async(input:RequestInfo|URL,init?:RequestInit)=>{
-   const url=new URL(String(input));
-   if(url.pathname==="/auth/v1/user")return response({id:"collector"});
-   if(url.pathname==="/rest/v1/cards"&&init?.method==="POST"){
-    pendingInserts++;pendingStore.row=JSON.parse(String(init.body));return response([{...pendingStore.row,id:"pending-card"}],201);
-   }
-   if(url.pathname==="/rest/v1/cards")return response(pendingStore.row?[{...pendingStore.row,id:"pending-card"}]:[]);
-   throw Error("Unexpected pending URL "+url.pathname);
-  });
-  const pendingRequest=()=>new Request("https://edge.invalid",{method:"POST",headers:{Authorization:"Bearer collector","Content-Type":"application/json"},body:JSON.stringify({mode:"batch-pending",request_id:"123e4567-e89b-12d3-a456-426614174000",card:{name:"Harrison Bader",parallel:"Base"}})});
-  r=await mod.handler(pendingRequest());data=await r.json();
-  assert(r.ok&&data.card.card_number===null&&data.card.year_made===null&&data.card.parallel==="Unknown","Incomplete card must be saved without invented facts");
-  r=await mod.handler(pendingRequest());data=await r.json();
-  assert(r.ok&&!data.created&&pendingInserts===1,"Retry must reuse the same pending card");
+  const batchRequest=new Request("https://edge.invalid",{method:"POST",headers:{Authorization:"Bearer collector","Content-Type":"application/json"},body:JSON.stringify({origin:"batch",card:{...card,parallel:"Base"}})});
+  r=await mod.handler(batchRequest);data=await r.json();
+  assert(r.ok&&data.created&&data.card.verified===false&&data.card.created_by===null,"Batch creates a complete unverified card without triggering the review queue");
   r=await mod.handler(new Request("https://edge.invalid",{method:"POST",body:"{}"}));
   assert(r.status===401,"Authentication must remain required");
  }finally{await Deno.remove(path);}
