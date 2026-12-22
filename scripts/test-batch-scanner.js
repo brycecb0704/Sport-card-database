@@ -131,3 +131,9 @@ console.log("Centered portrait and landscape capture checks passed.");
 const captureHeader=source.match(/<header class="batch-header">[\s\S]*?Batch scanner[\s\S]*?<\/header>/)?.[0];
 assert(captureHeader && captureHeader.indexOf("data-close")<captureHeader.indexOf("<h2>"),"Close must be on the left of the scanner title, away from Rotate guide.");
 assert(source.includes('class="batch-step-bar"')&&source.includes('data-orientation'),'Rotate guide remains available.');
+
+const {visibleCardCrop}=require("../assets/batch-scanner.js");
+assert.deepEqual(visibleCardCrop(1000,1000,{left:0,top:0,width:500,height:500},{left:100,top:50,width:300,height:400}),{x:200,y:100,width:600,height:800});
+assert.deepEqual(visibleCardCrop(1600,900,{left:10,top:20,width:450,height:900},{left:10,top:20,width:450,height:900}),{x:575,y:0,width:450,height:900});
+assert.equal(visibleCardCrop(0,0,{},{}),null);
+assert(source.includes('classList.add("batch-fullscreen")')&&source.includes('classList.remove("batch-fullscreen")'),"Only capture uses full screen.");

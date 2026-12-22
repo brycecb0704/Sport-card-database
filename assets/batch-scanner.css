@@ -98,3 +98,39 @@
 .batch-header [data-close]{flex:none;display:grid;place-items:center;line-height:1}
 .batch-header>div{min-width:0}
 .batch-header [data-close]:focus-visible,.batch-step-bar [data-orientation]:focus-visible{outline:3px solid #6484ff;outline-offset:2px}
+
+/* The camera fills the available browser viewport while capturing. */
+.batch-scanner.batch-fullscreen[open]{
+ position:fixed;inset:0;margin:0;width:100%;max-width:none;
+ height:100vh;height:100dvh;max-height:none;border:0;border-radius:0;
+ display:flex;flex-direction:column;box-shadow:none
+}
+.batch-fullscreen .batch-header{padding: max(8px,env(safe-area-inset-top)) 14px 8px;flex-shrink:0}
+.batch-scanner.batch-fullscreen .batch-capture{
+ flex:1 1 0;min-height:0;overflow:hidden;padding:0;gap:0;align-items:stretch
+}
+.batch-fullscreen .batch-step-bar{
+ max-width:none;flex:none;padding:6px 12px;background:#111827
+}
+.batch-scanner.batch-fullscreen .batch-view,
+.batch-scanner.batch-fullscreen .batch-view[data-orientation-view="landscape"]{
+ flex:1 1 0;min-height:0;width:100%;height:auto;max-width:none;
+ aspect-ratio:auto;margin:0;border:0;border-radius:0;container-type:size
+}
+.batch-fullscreen .batch-view video{object-fit:cover}
+.batch-scanner.batch-fullscreen .batch-guide{
+ left:50%;top:50%;transform:translate(-50%,-50%);height:auto;
+ width:min(88cqw,calc(88cqh * 5 / 7));aspect-ratio:5/7
+}
+.batch-scanner.batch-fullscreen .batch-view[data-orientation-view="landscape"] .batch-guide{
+ width:min(88cqw,calc(88cqh * 7 / 5));aspect-ratio:7/5
+}
+.batch-fullscreen .batch-capture-strip{
+ max-width:none;flex:none;padding:6px 12px;background:#111827
+}
+.batch-fullscreen .batch-pair-actions{max-width:none;flex:none;padding:4px 12px 8px;background:#111827}
+.batch-fullscreen .batch-capture-controls{flex:none;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+@media(max-height:500px){
+ .batch-fullscreen .batch-capture-strip{min-height:0;padding:3px 12px}
+ .batch-fullscreen .batch-capture-strip img{height:28px;width:22px}
+}

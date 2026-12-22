@@ -11,6 +11,17 @@ function cardCrop(w,h,landscape=false){
  const width=Math.min(w,h*ratio)*.88,height=width/ratio;
  return {x:(w-width)/2,y:(h-height)/2,width,height};
 }
+// Map the on-screen guide through object-fit: cover to the camera image.
+function visibleCardCrop(w,h,viewport,guide){
+ if(!w||!h||!viewport.width||!viewport.height||!guide.width||!guide.height)return null;
+ const scale=Math.max(viewport.width/w,viewport.height/h);
+ const ox=(w*scale-viewport.width)/2,oy=(h*scale-viewport.height)/2;
+ const x=Math.max(0,(guide.left-viewport.left+ox)/scale);
+ const y=Math.max(0,(guide.top-viewport.top+oy)/scale);
+ const right=Math.min(w,(guide.left-viewport.left+guide.width+ox)/scale);
+ const bottom=Math.min(h,(guide.top-viewport.top+guide.height+oy)/scale);
+ return right>x&&bottom>y?{x,y,width:right-x,height:bottom-y}:null;
+}
 function createGate(){
  let baseline=null,previous=null,last=null,stable=0,armed=true;
  return {
@@ -30,7 +41,7 @@ function createGate(){
 /* Rank a scanned card against loaded catalog records even when a number or
    confidence field is missing. Keep conflicting years/products out of
    automatic selection. */
-if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop};return;}
+if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop,visibleCardCrop};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false,landscape=false;
@@ -56,7 +67,7 @@ function open(){
  renderCapture();void startCamera();
 }
 function renderCapture(){
- screen="capture";
+ screen="capture";dialog.classList.add("batch-fullscreen");
  dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close batch scanner" title="Close batch scanner">×</button><div><h2>Batch scanner</h2><p>Scan one card at a time</p></div></header>'+
  '<div class="batch-capture"><div class="batch-step-bar"><strong data-step>Front · 1 of 2</strong><button type="button" data-orientation aria-pressed="false">Rotate guide</button></div>'+
  '<div class="batch-view" data-orientation-view="portrait"><video autoplay playsinline muted></video><div class="batch-guide" aria-hidden="true"></div><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div></div>'+
@@ -136,7 +147,10 @@ async function startCamera(){
  finally{starting=false;}
 }
 function cameraHelp(text){const el=$("[data-camera-help]");if(el){el.textContent=text;el.hidden=!text;}}
-function cropRect(v){return cardCrop(v.videoWidth,v.videoHeight,landscape);}
+function cropRect(v){
+ const guide=$(".batch-guide"),rect=v.getBoundingClientRect();
+ return (guide&&visibleCardCrop(v.videoWidth,v.videoHeight,rect,guide.getBoundingClientRect()))||cardCrop(v.videoWidth,v.videoHeight,landscape);
+}
 async function capture(){
  const v=$("video");if(captureBusy||!v?.videoWidth||items.length>=MAX)return;
  const current=dialog,r=cropRect(v),canvas=document.createElement("canvas"),scale=Math.min(1,1440/Math.max(r.width,r.height));
@@ -278,7 +292,7 @@ function refresh(){
 }
 function ready(item){return !item.saved&&item.state==="review"&&!!(item.match||item.newCard);}
 function renderReview(){
- screen="review";stopCamera();
+ screen="review";dialog.classList.remove("batch-fullscreen");stopCamera();
  dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close scanned cards" title="Close scanned cards">×</button><div><h2>Scanned cards</h2><p>Existing matches and new cards are handled automatically.</p></div></header>'+
  '<div class="batch-review"><div data-message role="status" aria-live="polite"></div><div class="batch-grid" data-list></div></div>'+
  '<footer class="batch-review-controls"><button type="button" data-more>Add more photos</button><button type="button" data-retry-all hidden>Retry scans</button><button type="button" class="batch-primary" data-save> </button></footer>';
