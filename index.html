@@ -2084,12 +2084,13 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=3">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=19"></script>
+  <script src="assets/batch-drafts.js?v=1"></script>
+  <script src="assets/batch-scanner.js?v=20"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
 <link rel="stylesheet" href="assets/admin-workspace.css?v=2">
-<link rel="stylesheet" href="assets/batch-scanner.css?v=8">
+<link rel="stylesheet" href="assets/batch-scanner.css?v=9">
 <style>#collectionShowUnpriced[hidden]{display:none!important}</style>
 </head>
 
@@ -2997,6 +2998,11 @@
               <button type="button" class="simple-add-option" data-batch-open onclick="closeModal('addCardModal');BatchScanner.open()">
                 <div class="simple-add-option-icon">📸</div>
                 <div class="simple-add-option-title">Batch scanner</div><span class="collector-option-description">Capture a stack or upload multiple photos, then review and import.</span>
+              </button>
+
+              <button type="button" class="simple-add-option" onclick="closeModal('addCardModal');BatchScanner.openPending()">
+                <div class="simple-add-option-icon">💾</div>
+                <div class="simple-add-option-title">Pending batches</div><span class="collector-option-description">Resume photos saved on this device before adding them to your collection.</span>
               </button>
 
               <button type="button" class="simple-add-option" onclick="showAddCardMode('photo')">

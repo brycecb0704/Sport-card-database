@@ -115,6 +115,8 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.58.2
           npx playwright install --with-deps chromium
+      - name: Test pending batch recovery
+        run: node scripts/test-batch-drafts.cjs
       - name: Run desktop and mobile browser regression checks
         run: |
           mkdir -p artifacts
