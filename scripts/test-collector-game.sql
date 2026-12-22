@@ -231,5 +231,6 @@ end $$;
 \ir test-batch-scan-import.sql
 \ir test-collector-challenges.sql
 \ir test-community-achievements.sql
+\ir test-collector-activity.sql
 rollback;
 \echo Collector database tests passed.

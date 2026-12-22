@@ -49,6 +49,8 @@ jobs:
         run: node scripts/test-set-totals.js
       - name: Test checklist input parsing
         run: node scripts/test-checklist-import.js
+      - name: Test collector activity tracking
+        run: node scripts/test-collector-activity.js
       - name: Test collector game progression
         run: node scripts/test-collector-game.js
       - name: Set up Deno for Edge Function checks
