@@ -297,58 +297,80 @@ async function saveAll(){
    try{
     const card=await resolveBatchCard(item);
     if(!sameUser())throw Error("Session changed.");
-    await saveBatchOwnership(card.id,item);item.saved=true;item.error="";
-    item.priceCardId=String(card.card_id);
+    const receipt=await saveBatchOwnership(card.id,item);item.saved=true;item.error="";
+    item.priceCardId=String(card.card_id);item.priceUuid=String(card.id);
+    queueBatchPricing([item],session);
+    const previous=getOwnership(card.id,session)||{};
+    cacheSavedOwnership({...previous,user_id:session,card_id:card.id,quantity:receipt.quantity??item.quantity,possession:"Collection"},card.card_id,false);
     if(typeof SharedMedia!=="undefined"){
-     try{const front=new File([item.blob],"front.jpg",{type:"image/jpeg"});
-      await SharedMedia.contribute({card_id:card.id},card.card_id,session,{front,share:true});
-     }catch{item.imageNote="Card saved; front image could not be saved.";}
+     const front=new File([item.blob],"front.jpg",{type:"image/jpeg"});
+     void SharedMedia.contribute({card_id:card.id},card.card_id,session,{front,share:true}).catch(()=>{item.imageNote="Card saved; front image could not be saved.";});
     }
    }catch(e){item.error=String(e.message||e);}
   }
  }finally{
   saving=false;fillReview();
   if(sameUser()){
-   try{await loadDatabase(true);renderAllScreens();updateUserInterface();}catch(e){console.warn("Collection refresh failed",e);}
-   queueBatchPricing(selected.filter(item=>item.saved&&item.priceCardId),session);
+   updateUserInterface();renderAllScreens();
+   const saved=selected.filter(item=>item.saved&&item.priceUuid);
+   if(saved.length){void syncBatchOwnership(saved,session);void CollectorGame.refresh({force:true,notify:true});}
   }
  }
 }
 // Price saved cards through the same shared pricing path as Add Card.
 // Keep requests serial to avoid a burst of marketplace calls.
+async function syncBatchOwnership(saved,owner){
+ try{
+  const ids=[...new Set(saved.map(item=>item.priceUuid))];
+  const {data,error}=await supabaseClient.from("card_ownership").select("*").eq("user_id",owner).in("card_id",ids);
+  if(error)throw error;
+  if(String(currentUser?.id||"")!==owner)return;
+  for(const row of data||[])cacheSavedOwnership(row,resolveCatalogCardId(row.card_id),false);
+  updateUserInterface();renderAllScreens();
+ }catch(error){console.warn("Batch ownership refresh failed",error);}
+}
 function queueBatchPricing(savedItems,owner){
  for(const item of savedItems){
-  const id=item.priceCardId;
-  const price=getPrice(id);
-  if(price?.source==="admin_manual"||Number(price?.estimated_value)>0&&!needsCardPriceRefresh(id,true)){
+  // The receipt gives us the database UUID even before the catalog is loaded.
+  const uuid=item.priceUuid;if(!uuid){item.priceStatus="Pricing could not be started";continue;}
+  const price=getPrice(uuid);
+  if(price?.source==="admin_manual"&&Number(price.estimated_value)>0||
+     Number(price?.estimated_value)>0&&Date.now()-Date.parse(price.fetched_at)<24*60*60*1000){
    item.priceStatus="Price available";continue;
   }
-  if(!needsCardPriceRefresh(id,true)){item.priceStatus="Recent pricing attempt";continue;}
-  const key=owner+"|"+id;
-  if(!priceQueue.has(key))priceQueue.set(key,{id,owner,items:[]});
-  const entry=priceQueue.get(key);entry.items.push(item);item.priceStatus="Pricing queued";
+  const key=owner+"|"+uuid;
+  if(!priceQueue.has(key))priceQueue.set(key,{uuid,owner,items:[]});
+  priceQueue.get(key).items.push(item);item.priceStatus="Pricing queued";
  }
- if(!pricingWorker&&priceQueue.size){
-  pricingWorker=drainBatchPricing().finally(()=>{pricingWorker=null;});
- }
- if(dialog&&screen==="review")fillReview();
+ startBatchPricing();
+}
+function startBatchPricing(){
+ if(pricingWorker||!priceQueue.size)return;
+ pricingWorker=drainBatchPricing().catch(error=>console.warn("Batch pricing failed",error)).finally(()=>{
+  pricingWorker=null;
+  if(priceQueue.size)startBatchPricing();
+ });
 }
 async function drainBatchPricing(){
+ let priced=0,noMatch=0,failed=0;const owner=String(currentUser?.id||"");
  while(priceQueue.size){
   const [key,entry]=priceQueue.entries().next().value;
-  if(String(currentUser?.id||"")!==entry.owner){priceQueue.clear();return;}
+  if(String(currentUser?.id||"")!==entry.owner){priceQueue.delete(key);continue;}
   for(const item of entry.items)item.priceStatus="Pricing…";
   if(dialog&&screen==="review")fillReview();
   let ok=false;
-  try{ok=await refreshCardPrice(entry.id,false,true);}catch(error){console.warn("Batch pricing failed",error);}
-  const attempt=priceAttemptResults.get(String(resolveCatalogCardId(entry.id)||entry.id));
+  try{ok=await refreshCardPrice(entry.uuid,false,true);}catch(error){console.warn("Batch pricing failed",error);}
+  const attempt=priceAttemptResults.get(String(resolveCatalogCardId(entry.uuid)||entry.uuid));
   const status=ok?"Price updated":attempt?.status==="error"?"Pricing failed · retry from card details":
     attempt?.status==="review"?"Card details need correction":"No reliable price found";
+  if(ok)priced++;else if(attempt?.status==="error")failed++;else noMatch++;
   for(const item of entry.items)item.priceStatus=status;
   priceQueue.delete(key);
   if(dialog&&screen==="review")fillReview();
   if(priceQueue.size)await new Promise(resolve=>setTimeout(resolve,1200));
  }
+ if(String(currentUser?.id||"")===owner&&(priced||noMatch||failed))
+  showToast("Batch pricing: "+priced+" priced · "+noMatch+" without a reliable value · "+failed+" failed.",priced?"success":"info");
 }
 async function resolveNew(item){
  const d=item.data;
@@ -383,7 +405,7 @@ function cacheBatchCard(c,d){
 // first ownership row safely without changing any existing collection entry.
 async function saveBatchOwnership(cardId,item){
  const result=await supabaseClient.rpc("add_scanned_card_copy",{p_card_id:cardId,p_request_id:item.id,p_quantity:item.quantity});
- if(!result.error){if(!result.data?.saved)throw Error("Save was not confirmed.");return;}
+ if(!result.error){if(!result.data?.saved)throw Error("Save was not confirmed.");return result.data;}
  if(!["PGRST202","42883"].includes(result.error.code))throw Error(result.error.message||"Import failed.");
  if(!sameUser())throw Error("Session changed.");
  const inserted=await supabaseClient.from("card_ownership").upsert(
@@ -392,6 +414,7 @@ async function saveBatchOwnership(cardId,item){
  ).select("*").maybeSingle();
  if(inserted.error)throw Error(inserted.error.message||"Could not add this card.");
  if(!inserted.data)throw Error("This card already exists or its save was not confirmed. Check My Collection before retrying. Bulk duplicate imports require migration 026.");
+ return inserted.data;
 }
 
 root.BatchScanner={open,close};

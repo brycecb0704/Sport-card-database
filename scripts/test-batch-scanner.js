@@ -87,14 +87,24 @@ const priceSource=source.slice(source.indexOf("function queueBatchPricing("),sou
 (async()=>{
  const calls=[];
  const ctx=vm.createContext({priceQueue:new Map(),pricingWorker:null,dialog:null,currentUser:{id:"u"},setTimeout,
-  getPrice:id=>id==="cached"?{estimated_value:15}:null,needsCardPriceRefresh:id=>id!=="cached",
+  getPrice:id=>id==="cached"?{estimated_value:15,source:"admin_manual"}:null,showToast:()=>{},
   resolveCatalogCardId:id=>id,priceAttemptResults:new Map(),
   refreshCardPrice:async(id,force,silent)=>{calls.push([id,force,silent]);return true;},console});
  vm.runInContext(priceSource,ctx);
- const a={priceCardId:"a"},b={priceCardId:"a"},c={priceCardId:"cached"};
+ const a={priceUuid:"a"},b={priceUuid:"a"},c={priceUuid:"cached"};
  ctx.queueBatchPricing([a,b,c],"u");
  await vm.runInContext("pricingWorker",ctx);
  assert.equal(calls.length,1);assert.deepEqual(calls[0],["a",false,true]);
  assert.equal(a.priceStatus,"Price updated");assert.equal(b.priceStatus,"Price updated");assert.equal(c.priceStatus,"Price available");
  console.log("Batch pricing queue checks passed.");
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+
+const choose=html.slice(html.indexOf("async function chooseCardFromLibrary("),html.indexOf("// OPEN ADD CARD",html.indexOf("async function chooseCardFromLibrary(")));
+const create=html.slice(html.indexOf("async function createIdentifiedCard("),html.indexOf("// Reuse the normal Add Card review",html.indexOf("async function createIdentifiedCard(")));
+assert(choose.includes('closeModal("addCardModal")')&&!choose.includes("openOwnershipEditor("),"A successful catalog add should return to the previous page.");
+const success=create.slice(create.indexOf("const ownership=await saveIdentifiedOwnership"),create.indexOf("  } catch (error)"));
+assert(success.includes('closeModal("addCardModal")')&&!success.includes("openOwnershipEditor("),"A successful scanned add should return to the previous page.");
+assert(source.indexOf("queueBatchPricing([item],session)")<source.indexOf("async function syncBatchOwnership("),"Pricing starts as soon as the ownership save is confirmed.");
+assert(!source.slice(source.indexOf("async function saveAll("),source.indexOf("async function syncBatchOwnership(")).includes("loadDatabase("),"Pricing must not wait for a full catalog reload.");
+console.log("Post-save navigation and pricing checks passed.");
