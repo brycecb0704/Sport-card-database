@@ -16,26 +16,46 @@ alter table public.collector_activity_clock enable row level security;
 alter table public.collector_activity_days enable row level security;
 revoke all on public.collector_activity_clock,public.collector_activity_days from public,anon,authenticated;
 
-create or replace function public.collector_activity_tick(p_resume boolean default false)
+-- A visible session earns time for up to five minutes after its last interaction.
+-- Re-running this migration preserves existing activity and XP.
+alter table public.collector_activity_clock add column if not exists last_interaction_at timestamptz;
+update public.collector_activity_clock set last_interaction_at=last_seen_at where last_interaction_at is null;
+alter table public.collector_activity_clock alter column last_interaction_at set not null;
+
+create or replace function public.collector_activity_track(p_resume boolean, p_idle_seconds integer)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare u uuid:=auth.uid(); t timestamptz:=clock_timestamp(); previous timestamptz;
+ last_input timestamptz; eligible_until timestamptz;
  d date:=(t at time zone 'UTC')::date; elapsed integer; total integer; old_level integer;
  new_level integer; awarded integer:=0;
 begin
  if u is null then raise exception 'Sign in required' using errcode='42501';end if;
- insert into public.collector_activity_clock(user_id,last_seen_at) values(u,t) on conflict do nothing;
+ insert into public.collector_activity_clock(user_id,last_seen_at,last_interaction_at)
+ values(u,t,t) on conflict do nothing;
  if found then return jsonb_build_object('xp',0);end if;
- select last_seen_at into previous from public.collector_activity_clock where user_id=u for update;
+ select last_seen_at,last_interaction_at into previous,last_input
+ from public.collector_activity_clock where user_id=u for update;
  if p_resume then
-  update public.collector_activity_clock set last_seen_at=t where user_id=u;
+  update public.collector_activity_clock set last_seen_at=t,last_interaction_at=t where user_id=u;
   return jsonb_build_object('xp',0);
  end if;
- elapsed:=floor(extract(epoch from (t-previous)))::integer;
- -- Ignore rapid calls and gaps caused by sleep, background tabs or disconnection.
- if elapsed<10 then return jsonb_build_object('xp',0);end if;
- update public.collector_activity_clock set last_seen_at=t where user_id=u;
- if elapsed>65 then return jsonb_build_object('xp',0);end if;
+ -- The browser reports the age of its last input, never an amount of earned time.
+ if p_idle_seconds is not null and p_idle_seconds between 0 and 86400 then
+  last_input:=greatest(last_input,t-make_interval(secs=>p_idle_seconds));
+ end if;
+ eligible_until:=least(t,last_input+interval '5 minutes');
+ elapsed:=floor(extract(epoch from (eligible_until-previous)))::integer;
+ if extract(epoch from (t-previous))>65 then
+  update public.collector_activity_clock set last_seen_at=t,last_interaction_at=last_input where user_id=u;
+  return jsonb_build_object('xp',0);
+ end if;
+ if elapsed<10 then
+  -- Keep the previous heartbeat so short intervals can accumulate.
+  update public.collector_activity_clock set last_interaction_at=last_input where user_id=u;
+  return jsonb_build_object('xp',0);
+ end if;
  elapsed:=least(elapsed,35);
+ update public.collector_activity_clock set last_seen_at=t,last_interaction_at=last_input where user_id=u;
  insert into public.collector_activity_days(user_id,day) values(u,d) on conflict do nothing;
  select seconds into total from public.collector_activity_days where user_id=u and day=d for update;
  old_level:=least(6,total/600);
@@ -51,6 +71,12 @@ begin
  update public.collector_activity_days set seconds=total,xp=least(30,xp+awarded) where user_id=u and day=d;
  return jsonb_build_object('xp',awarded,'today_seconds',total);
 end $$;
+
+-- Keep the original RPC available for older clients.
+create or replace function public.collector_activity_tick(p_resume boolean default false)
+returns jsonb language sql security definer set search_path=public as $$
+ select public.collector_activity_track(p_resume,null);
+$$;
 
 -- Only aggregate time is returned. Heartbeat timestamps stay private.
 create or replace function public.collector_activity_summary(p_user_id uuid default null)
@@ -70,5 +96,5 @@ begin
  into result from public.collector_activity_days where p_user_id is null or user_id=p_user_id;
  return result;
 end $$;
-revoke all on function public.collector_activity_tick(boolean),public.collector_activity_summary(uuid) from public,anon;
-grant execute on function public.collector_activity_tick(boolean),public.collector_activity_summary(uuid) to authenticated;
+revoke all on function public.collector_activity_track(boolean,integer),public.collector_activity_tick(boolean),public.collector_activity_summary(uuid) from public,anon;
+grant execute on function public.collector_activity_track(boolean,integer),public.collector_activity_tick(boolean),public.collector_activity_summary(uuid) to authenticated;
