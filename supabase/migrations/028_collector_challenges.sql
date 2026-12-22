@@ -218,8 +218,8 @@ begin
    'completed',exists(select 1 from public.collector_bonus_awards b where b.user_id=u and b.award_key='achievement:'||c.code))
    order by c.target,c.code),'[]'::jsonb) into achievements from public.collector_achievement_catalog() c;
  select coalesce(jsonb_agg(to_jsonb(a) order by a.earned_at desc),'[]'::jsonb) into recent_awards
- from (select kind,starts_at,score,xp,stars,earned_at from public.collector_contest_awards
-  where user_id=u order by earned_at desc,kind limit 12) a;
+ from (select ca.kind,ca.starts_at,ca.score,ca.xp,ca.stars,ca.earned_at from public.collector_contest_awards ca
+  where ca.user_id=u order by ca.earned_at desc,ca.kind limit 12) a;
  return base||jsonb_build_object('xp',coalesce((base->>'xp')::bigint,0)+bonus+contest,
   'challenge_achievement_xp',bonus,'contest_xp',contest,'stars',stars,
   'daily_challenges',daily,'daily_reset_at',(d+1)::timestamp at time zone 'UTC',
