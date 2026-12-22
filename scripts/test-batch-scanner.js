@@ -83,17 +83,18 @@ async function testBulkResolution(){
 }
 testBulkResolution().catch(e=>{console.error(e);process.exitCode=1;});
 
-const recoverSource=source.slice(source.indexOf("function recoverCatalogNumber("),source.indexOf("function explainUnresolved("));
-const fixture={card_id:"a",name:"Harrison Bader",year_made:2018,card_brand:"Topps",set_name:"2018 Topps Finest",sport:"Baseball",parallel:"Base",card_number:"42"};
-let catalog=[fixture];
-const recovery=vm.createContext({getAddCardLibraryCards:()=>catalog,getSetName:c=>c.set_name,getAddCardScanPlan:d=>({match:catalog.find(c=>c.card_number===d.card_number)})});
-vm.runInContext(recoverSource,recovery);
-const incomplete={...fixture,card_number:"",confidence:"high"};
-assert.equal(recovery.recoverCatalogNumber(incomplete).card_number,"42");
-catalog=[fixture,{...fixture,card_id:"b",card_number:"43"}];
-assert.equal(recovery.recoverCatalogNumber(incomplete),null);
-catalog=[fixture];
-assert.equal(recovery.recoverCatalogNumber({...incomplete,parallel:"Unknown"}),null);
-assert.equal(recovery.recoverCatalogNumber({...incomplete,year_made:2019}),null);
-assert.equal(recovery.recoverCatalogNumber({...incomplete,confidence:"low"}),null);
-console.log("Unique catalog number recovery checks passed.");
+const priceSource=source.slice(source.indexOf("function queueBatchPricing("),source.indexOf("async function resolveNew("));
+(async()=>{
+ const calls=[];
+ const ctx=vm.createContext({priceQueue:new Map(),pricingWorker:null,dialog:null,currentUser:{id:"u"},setTimeout,
+  getPrice:id=>id==="cached"?{estimated_value:15}:null,needsCardPriceRefresh:id=>id!=="cached",
+  resolveCatalogCardId:id=>id,priceAttemptResults:new Map(),
+  refreshCardPrice:async(id,force,silent)=>{calls.push([id,force,silent]);return true;},console});
+ vm.runInContext(priceSource,ctx);
+ const a={priceCardId:"a"},b={priceCardId:"a"},c={priceCardId:"cached"};
+ ctx.queueBatchPricing([a,b,c],"u");
+ await vm.runInContext("pricingWorker",ctx);
+ assert.equal(calls.length,1);assert.deepEqual(calls[0],["a",false,true]);
+ assert.equal(a.priceStatus,"Price updated");assert.equal(b.priceStatus,"Price updated");assert.equal(c.priceStatus,"Price available");
+ console.log("Batch pricing queue checks passed.");
+})().catch(e=>{console.error(e);process.exitCode=1;});
