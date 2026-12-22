@@ -57,7 +57,7 @@ function open(){
 }
 function renderCapture(){
  screen="capture";
- dialog.innerHTML='<header class="batch-header"><div><h2>Batch scanner</h2><p>Scan one card at a time</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
+ dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close batch scanner" title="Close batch scanner">×</button><div><h2>Batch scanner</h2><p>Scan one card at a time</p></div></header>'+
  '<div class="batch-capture"><div class="batch-step-bar"><strong data-step>Front · 1 of 2</strong><button type="button" data-orientation aria-pressed="false">Rotate guide</button></div>'+
  '<div class="batch-view" data-orientation-view="portrait"><video autoplay playsinline muted></video><div class="batch-guide" aria-hidden="true"></div><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div></div>'+
  '<div class="batch-capture-strip"><div data-last></div><div class="batch-capture-info"><strong data-count></strong><p data-message role="status" aria-live="polite"></p></div></div>'+
@@ -279,7 +279,7 @@ function refresh(){
 function ready(item){return !item.saved&&item.state==="review"&&!!(item.match||item.newCard);}
 function renderReview(){
  screen="review";stopCamera();
- dialog.innerHTML='<header><div><h2>Scanned cards</h2><p>Existing matches and new cards are handled automatically.</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
+ dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close scanned cards" title="Close scanned cards">×</button><div><h2>Scanned cards</h2><p>Existing matches and new cards are handled automatically.</p></div></header>'+
  '<div class="batch-review"><div data-message role="status" aria-live="polite"></div><div class="batch-grid" data-list></div></div>'+
  '<footer class="batch-review-controls"><button type="button" data-more>Add more photos</button><button type="button" data-retry-all hidden>Retry scans</button><button type="button" class="batch-primary" data-save> </button></footer>';
  $("[data-close]").onclick=close;

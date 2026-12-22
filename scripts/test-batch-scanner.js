@@ -127,3 +127,7 @@ for(const [w,h] of [[1920,1080],[1080,1920],[1000,1000]])for(const landscape of 
  assert(Math.abs(r.x*2+r.width-w)<1e-9&&Math.abs(r.y*2+r.height-h)<1e-9);
 }
 console.log("Centered portrait and landscape capture checks passed.");
+
+const captureHeader=source.match(/<header class="batch-header">[\s\S]*?Batch scanner[\s\S]*?<\/header>/)?.[0];
+assert(captureHeader && captureHeader.indexOf("data-close")<captureHeader.indexOf("<h2>"),"Close must be on the left of the scanner title, away from Rotate guide.");
+assert(source.includes('class="batch-step-bar"')&&source.includes('data-orientation'),'Rotate guide remains available.');
