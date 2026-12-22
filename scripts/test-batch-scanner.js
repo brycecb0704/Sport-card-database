@@ -39,20 +39,32 @@ assert(source.includes("void pump()"),"Scans should start automatically after ca
 assert(!source.includes("Include in bulk add"),"All resolved cards are included automatically.");
 
 
+
 const matchSource=source.slice(source.indexOf("function matchItem("),source.indexOf("function reviewInAddCard("));
 let decision;
-const matchContext=vm.createContext({findAIInCatalog:()=>decision,getAutomaticAddCardMatch:(data,result)=>result.exact.length===1&&data.confidence==="high"?result.exact[0]:null});
+const matchContext=vm.createContext({getAddCardScanPlan:()=>decision});
 vm.runInContext(matchSource,matchContext);
-const card={card_id:"exact"};
-let item={data:{name:"Player",year_made:2018,card_number:"12",card_brand:"Topps",set_name:"Finest",sport:"Baseball",confidence:"high"}};
-decision={exact:[card],possible:[],complete:true};matchContext.matchItem(item);
+const card={card_id:"exact"},item={data:{name:"Player"}};
+decision={match:card,create:false};matchContext.matchItem(item);
 assert.equal(item.match,card);assert.equal(item.newCard,false);
-decision={exact:[],possible:[{card_id:"other"}],blocking:[{}],complete:true};matchContext.matchItem(item);
+decision={match:null,create:false};matchContext.matchItem(item);
 assert.equal(item.match,null);assert.equal(item.newCard,false);
-decision={exact:[],possible:[],complete:true};matchContext.matchItem(item);
+decision={match:null,create:true};matchContext.matchItem(item);
 assert.equal(item.newCard,true);
-decision={exact:[],possible:[],complete:false};matchContext.matchItem(item);
-assert.equal(item.newCard,false);
-console.log("Batch uses Add Card reconciliation decisions.");
+console.log("Batch uses the shared Add Card scan plan.");
 
-item.data.confidence="medium";decision={exact:[card],possible:[],complete:true};matchContext.matchItem(item);assert.equal(item.match,null);assert.equal(item.newCard,false);
+// Exercise the actual shared Add Card decision with a catalog response.
+const html=fs.readFileSync("index.html","utf8");
+const start=html.indexOf("function getAutomaticAddCardMatch("),end=html.indexOf("function showAutomaticCatalogMatch(",start);
+const shared=vm.createContext({clean:v=>String(v??"").trim(),firstCardValue:(d,...ks)=>ks.map(k=>d[k]).find(v=>v!=null&&String(v).trim()!=="")||""});
+vm.runInContext(html.slice(start,end),shared);
+const scan={name:"Player",year_made:2018,card_number:"12",card_brand:"Topps",set_name:"Finest",sport:"Baseball",parallel:"Base",confidence:"medium"};
+const empty={exact:[],possible:[],blocking:[],complete:true};
+assert.equal(shared.getAddCardScanPlan(scan,empty).create,true);
+assert.equal(shared.getAddCardScanPlan({...scan,card_number:""},empty).create,false);
+assert.equal(shared.getAddCardScanPlan({...scan,recognition_fallback:true},empty).create,false);
+assert.equal(shared.getAddCardScanPlan(scan,{...empty,blocking:[{}]}).create,false);
+const exact={...empty,exact:[card]};
+assert.equal(shared.getAddCardScanPlan(scan,exact).match,card);
+assert.equal(shared.getAddCardScanPlan({...scan,confidence:"low"},exact).match,null);
+console.log("Shared Add Card automatic creation decisions passed.");
