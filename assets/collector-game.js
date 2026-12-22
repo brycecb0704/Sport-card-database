@@ -43,6 +43,7 @@
     player_collectors:["Player collectors","Ranked by distinct currently owned cards of this player.","cards"]
   };
   function reset(){
+    if(typeof CollectorXpGoals!=="undefined")CollectorXpGoals.reset();
     state=null;ownerId=null;lastFetch=0;inFlight=null;stateSeq++;boardSeq++;contestSeq++;contestCache={};contestKind="day";
     mode="xp";period="all";subject="";subjectLabel="";query="";view="progress";rewardNotice="";syncCursor=null;clearTimeout(searchTimer);
     ["collectorHomeProgress","collectorGameProgress","collectorBoardRows"].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML="";});
@@ -139,6 +140,7 @@
     const recent=(Array.isArray(state.recent)?state.recent:[]).map(r=>`<div class="game-reward-row"><div><strong>${html(r.name)}</strong><span>${html([r.year_made,r.card_number?"#"+r.card_number:"",r.parallel].filter(Boolean).join(" · "))}</span></div><span class="game-rarity">${html(rarityLabel(Number(r.xp)))}</span><strong>+${num(r.xp)} XP</strong></div>`).join("");
     return `<div class="game-progress-grid"><section class="game-progress-card">${progressMarkup(true)}</section><section class="game-summary-card"><span class="game-kicker">COLLECTOR RECORD</span><div><strong>${num(state.rare_count)}</strong><span>Rare or better rewards</span></div><div><strong>${num(state.milestone_xp)}</strong><span>Milestone bonus XP</span></div><div><strong>${num(state.copy_xp)}</strong><span>XP from additional copies</span></div><div><strong>${num(state.active_count)}</strong><span>Currently owned unique cards</span></div></section></div>
       ${typeof CollectorActivity!=="undefined"?CollectorActivity.panel("personal"):""}
+      ${typeof CollectorXpGoals!=="undefined"?CollectorXpGoals.panel():""}
       ${communityAchievementPanel()}
       ${newGamePanels()}
       <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">WEEKLY MISSIONS</span><h3>This week’s challenges</h3></div><span>Resets ${html(resetLabel)} · ${num(state.weekly_current_bonus)} bonus XP</span></div><div class="game-missions">${missionCards}</div></section>
