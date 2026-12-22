@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=9"></script>
+  <script src="assets/batch-scanner.js?v=10"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -11364,6 +11364,11 @@ async function performCardPriceRefresh(
 // AI CARD IDENTIFICATION HOOK
 // ============================================================
 
+// Shared request path for single-card and batch identification.
+async function invokeCardIdentifier(options) {
+  return supabaseClient.functions.invoke(IDENTIFY_FUNCTION_NAME, options);
+}
+
 async function identifyCardFromImage(
   file,
   backFile = null
@@ -11388,11 +11393,7 @@ async function identifyCardFromImage(
     const timer=setTimeout(()=>controller.abort(),65000);
     let result;
     try {
-      result=await supabaseClient
-      .functions
-      .invoke(
-        IDENTIFY_FUNCTION_NAME,
-        {
+      result=await invokeCardIdentifier({
           signal:controller.signal,
           timeout:65000,
           body: {
@@ -11403,8 +11404,7 @@ async function identifyCardFromImage(
             file_name: file.name,
             back_file_name: backFile?.name || ""
           }
-        }
-      );
+        });
 
     } finally { clearTimeout(timer); }
     if(controller.signal.aborted)throw new Error("Card recognition reached its time limit. Try again; no card was added.");

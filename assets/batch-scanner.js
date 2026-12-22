@@ -138,31 +138,28 @@ async function pump(){
     const payload=await fileToBase64(new File([item.blob],"scan.jpg",{type:"image/jpeg"}));
     const back=item.backBlob?await fileToBase64(new File([item.backBlob],"back.jpg",{type:"image/jpeg"})):null;
     if(signal.aborted||!sameUser())break;
-    const body={image:payload.base64,mime_type:payload.mimeType,file_name:"scan.jpg",...(back?{back_image:back.base64,back_mime_type:back.mimeType,back_file_name:"back.jpg"}:{})};
-    const read=async(extra={})=>{
-     const {data,error}=await supabaseClient.functions.invoke("identify-card",{signal,timeout:65000,body:{...body,...extra}});
-     if(error){let msg=error.message;try{msg=(await error.context?.clone().json())?.error||msg;}catch{}throw Error(msg||"Scan failed.");}
-     if(!data?.card)throw Error("No card details returned.");
-     return {...data.card,...(data.recognition?.fallback?{recognition_fallback:true}:{})};
-    };
-    item.data=await read();matchItem(item);
-    // One automatic reread for incomplete identification. Keep the first
-    // result unless the second resolves it or supplies more identity fields.
-    const fields=d=>["name","year_made","card_number","card_brand","set_name","sport","parallel"].filter(k=>String(d?.[k]||"").trim()).length;
-    const plan=getAddCardScanPlan(item.data);
-    if(!item.match&&!item.newCard&&(!plan.result.complete||item.data.recognition_fallback)&&!signal.aborted&&sameUser()){
-     item.verifying=true;refresh();
-     try{
-      const refined=await read();
-      const refinedPlan=getAddCardScanPlan(refined);
-      if(refinedPlan.match||refinedPlan.create||fields(refined)>fields(item.data)){
-       item.data=refined;matchItem(item);
-      }
-     }catch(e){if(signal.aborted)throw e;}
-     finally{item.verifying=false;}
+    const {data,error}=await invokeCardIdentifier({signal,timeout:65000,body:{
+      image:payload.base64,mime_type:payload.mimeType,file_name:"scan.jpg",
+      back_image:back?.base64||"",back_mime_type:back?.mimeType||"",back_file_name:back?"back.jpg":""
+    }});
+    if(error){
+     let msg=error.message;try{msg=(await error.context?.clone().json())?.error||msg;}catch{}
+     const failure=Error(msg||"Scan failed.");failure.status=error.context?.status;throw failure;
     }
-    item.state="review";item.error="";
-   }catch(e){item.state="error";item.error=String(e.message||e);}
+    if(!data?.card)throw Error("No card details returned.");
+    item.data={...data.card,...(data.recognition?.fallback?{recognition_fallback:true}:{})};
+    matchItem(item);
+    item.state=item.match||item.newCard?"review":"unresolved";item.error="";
+    if(item.state==="unresolved")item.error="The scan did not establish an exact card identity. Add a back photo or scan again.";
+   }catch(e){
+    if(signal.aborted)break;
+    item.state="error";item.error=String(e.message||e);
+    if([429,502,503,504].includes(e.status)||/overload|unavailable|time limit|fetch|timeout/i.test(item.error)){
+     item.error="Recognition is temporarily unavailable. Retry remaining scans when ready.";
+     for(const queued of items)if(queued.state==="pending")queued.state="waiting";
+     break;
+    }
+   }
    refresh();
   }
  })();
@@ -177,14 +174,21 @@ function refresh(){
  if(!dialog)return;
  if(screen==="capture")updateCapture();else renderReview();
 }
-function ready(item){return !item.saved&&["review","error"].includes(item.state)&&!!item.blob;}
+function ready(item){return !item.saved&&item.state==="review"&&!!(item.match||item.newCard);}
 function renderReview(){
  screen="review";stopCamera();
  dialog.innerHTML='<header><div><h2>Scanned cards</h2><p>Existing matches and new cards are handled automatically.</p></div><button type="button" data-close aria-label="Close">×</button></header>'+
  '<div class="batch-review"><div data-message role="status" aria-live="polite"></div><div class="batch-grid" data-list></div></div>'+
- '<footer class="batch-review-controls"><button type="button" data-more>Add more photos</button><button type="button" class="batch-primary" data-save> </button></footer>';
+ '<footer class="batch-review-controls"><button type="button" data-more>Add more photos</button><button type="button" data-retry-all hidden>Retry scans</button><button type="button" class="batch-primary" data-save> </button></footer>';
  $("[data-close]").onclick=close;
  $("[data-more]").onclick=()=>{if(saving)return;renderCapture();void startCamera();};
+ $("[data-retry-all]").onclick=()=>{
+  if(saving||worker)return;
+  for(const item of items)if(!item.saved&&["error","waiting","unresolved"].includes(item.state)){
+   item.state="pending";item.error="";item.match=null;item.newCard=false;item.data=null;
+  }
+  fillReview();void pump();
+ };
  $("[data-save]").onclick=()=>void saveAll();
  fillReview();
 }
@@ -193,17 +197,20 @@ function fillReview(){
  const pending=items.filter(x=>x.state==="pending"||x.state==="reading").length;
  const readyCount=items.filter(ready).length;
  const saved=items.filter(x=>x.saved).length;
- message(pending?"Identifying "+pending+" card(s)…":saved+" added · "+readyCount+" ready to add");
+ const retryCount=items.filter(x=>!x.saved&&["error","waiting","unresolved"].includes(x.state)).length;
+ const waiting=items.filter(x=>!x.saved&&x.state==="pending").length;
+ message(pending&&worker?"Identifying "+pending+" card(s)…":saved+" added · "+readyCount+" ready to add"+(retryCount||waiting?" · Scans need retry":""));
  const button=$("[data-save]");button.textContent=saving?"Adding cards…":"Add all "+readyCount+" card"+(readyCount===1?"":"s")+" to collection";
- button.disabled=saving||!!pending||!readyCount;
+ const retryButton=$("[data-retry-all]");retryButton.hidden=!retryCount;retryButton.disabled=saving||!!worker;
+ button.disabled=saving||!!worker||!!pending||!readyCount;
  $("[data-more]").disabled=saving;
  list.innerHTML=items.map((item,i)=>{
   const d=item.data||{},title=d.name||"Card "+(i+1);
-  const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):item.match?"Exact match":item.newCard?"New card":"Will add for review";
+  const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):item.match?"Exact match":item.newCard?"New card":"Needs another scan";
   return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
   '<div class="batch-tile-body"><strong>'+esc(title)+'</strong>'+
   (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
-  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':!item.saved&&ready(item)?'<small>No exact match · will be added for admin review</small>':"")+
+  (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':!item.saved&&ready(item)?'':"")+
   (item.error?'<p class="batch-error">'+esc(item.error)+'</p>':"")+
   (item.imageNote?'<small>'+esc(item.imageNote)+'</small>':"")+
 
@@ -253,30 +260,21 @@ async function resolveNew(item){
  const d=item.data;
  const check=findAIInCatalog(d);
  if(check.exact.length===1)return ensureSupabaseCard(check.exact[0]);
- if(!check.complete||check.exact.length||(check.blocking||check.possible).length)return resolvePending(item);
- const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{card:{
+ if(!getAddCardScanPlan(d,check).create)throw Error("Card identity needs another scan.");
+ const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{body:{origin:"batch",card:{
   name:d.name,sport:d.sport,team:d.team,year_made:d.year_made,card_number:d.card_number,card_brand:d.card_brand,
   set_name:d.set_name,card_series:d.card_series||d.set_name,parallel:d.parallel,variant_type:d.variant_type,
   print_run:d.print_run,numbered:d.numbered,rookie:d.rookie,autographed:d.autographed,relic:d.relic,patch:d.patch,
   insert_card:d.insert_card,short_print:d.short_print,variation:d.variation
  }}});
- if(error){if([409,422].includes(error.context?.status))return resolvePending(item);let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not create the shared card.");}
+ if(error){let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not create the shared card.");}
  if(!data?.card?.id)throw Error("Could not create the shared card.");
- return cacheBatchCard(data.card,d);
-}
-async function resolvePending(item){
- const d=item.data||{};
- const {data,error}=await supabaseClient.functions.invoke("create-identified-card",{
-  body:{mode:"batch-pending",request_id:item.id,card:d}
- });
- if(error){let message=error.message;try{message=(await error.context?.clone().json())?.error||message;}catch{}throw Error(message||"Could not save the scan for review.");}
- if(!data?.card?.id)throw Error("The scan could not be saved for review.");
  return cacheBatchCard(data.card,d);
 }
 async function resolveBatchCard(item){
  if(item.match)return ensureSupabaseCard(item.match);
  if(item.newCard)return resolveNew(item);
- return resolvePending(item);
+ throw Error("Card identity needs another scan.");
 }
 function cacheBatchCard(c,d){
  supabaseCardById.set(String(c.id),c);supabaseCardByCatalogId.set(String(c.card_id),c);
