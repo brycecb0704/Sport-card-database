@@ -226,6 +226,10 @@ const stub=`window.supabase={createClient:()=>{
     window.restoreBatchFixture=()=>{supabaseClient.functions=oldInvoke;supabaseClient.rpc=oldRpc;loadDatabase=oldLoad;SharedMedia.contribute=oldMedia;allPrices=allPrices.filter(p=>p.card_id!=="00000000-0000-4000-8000-000000009999");allOwnership=allOwnership.filter(o=>o.card_id!=="00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|batch-pending-fixture");ownershipsByCard.delete("00000000-0000-4000-8000-000000009999");ownershipsByCard.delete("batch-pending-fixture");allCards=allCards.filter(c=>c.card_id!=="batch-pending-fixture");allSupabaseCards=allSupabaseCards.filter(c=>c.card_id!=="batch-pending-fixture");cardById.delete("batch-pending-fixture");supabaseCardById.delete("00000000-0000-4000-8000-000000009999");supabaseCardByCatalogId.delete("batch-pending-fixture");};
     BatchScanner.open();
    });
+   await page.locator("[data-orientation]").click();
+   assert.equal(await page.locator("[data-orientation-view]").getAttribute("data-orientation-view"),"landscape");
+   await page.locator("[data-orientation]").click();
+   assert.equal(await page.locator("[data-step]").innerText(),"Front · 1 of 2");
    await page.locator("[data-files]").setInputFiles({name:"scan.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
    await page.locator("[data-skip-back]:visible").waitFor();
    await page.locator("[data-files]").setInputFiles({name:"back.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});

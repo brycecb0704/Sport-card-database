@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {difference,createGate}=require("../assets/batch-scanner.js");
+const {difference,createGate,cardCrop}=require("../assets/batch-scanner.js");
 const frame=n=>new Uint8ClampedArray([n,n,n,255,n,n,n,255]);
 assert.equal(difference(frame(0),frame(30)),30);
 const gate=createGate();
@@ -120,3 +120,10 @@ assert.equal(pairContext.pendingFront,null);
 pairContext.stageFront("front2","front2.jpg");pairContext.finishPair();
 assert.deepEqual(paired[1],["front2","front2.jpg",null]);
 console.log("Front/back pairing checks passed.");
+for(const [w,h] of [[1920,1080],[1080,1920],[1000,1000]])for(const landscape of [false,true]){
+ const r=cardCrop(w,h,landscape),ratio=landscape?7/5:5/7;
+ assert(Math.abs(r.width/r.height-ratio)<1e-9);
+ assert(r.x>=0&&r.y>=0&&r.x+r.width<=w&&r.y+r.height<=h);
+ assert(Math.abs(r.x*2+r.width-w)<1e-9&&Math.abs(r.y*2+r.height-h)<1e-9);
+}
+console.log("Centered portrait and landscape capture checks passed.");
