@@ -187,7 +187,10 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("[data-batch-open]").click();
    assert(await page.locator(".batch-scanner").isVisible());
    assert.equal(await page.locator("[data-files]").getAttribute("multiple"),"");
-   await page.locator("[data-close-footer]").click();
+   assert(await page.locator("[data-shutter]").isVisible());
+   assert(await page.locator("[data-done]").isDisabled());
+   assert.equal(await page.locator("[data-auto]").count(),0);
+   await page.locator(".batch-scanner [data-close]").click();
    assert.equal(await page.locator(".batch-scanner").count(),0);
    // Use cached fixture price to avoid any automatic external request.
    await page.evaluate(()=>openCardDetail(allCards[0]));assert(await page.locator("#cardDetailModal").isVisible());await checkOverflow("card detail "+viewport.width);
