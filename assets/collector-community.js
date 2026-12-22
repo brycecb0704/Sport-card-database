@@ -6,8 +6,8 @@ const esc=v=>escapeHtml(v),norm=v=>String(v??"").trim().toLowerCase(),num=v=>Num
 let session="",profileId="",mode="collectors",query="",sport="",status="",sort="name",page=1,live=null,refreshing=false,notice="",seq=0,attempted=false;
 const size=24;
 let inventoryCache=null,summaryCache=null;
-const progressCache=new Map();
-function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";attempted=false;inventoryCache=null;summaryCache=null;progressCache.clear();seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
+const progressCache=new Map(),visitedProfiles=new Set();
+function reset(){session=String(currentUser?.id||"");profileId="";mode="collectors";query="";sport="";status="";sort="name";page=1;live=null;refreshing=false;notice="";attempted=false;inventoryCache=null;summaryCache=null;progressCache.clear();visitedProfiles.clear();seq++;const t=document.getElementById("communityResults");if(t)t.replaceChildren();}
 function ensure(){if(session!==String(currentUser?.id||""))reset();return !!session;}
 function publicProfile(p){return {id:String(p.id),display_name:p.display_name,username:p.username,bio:p.bio,created_at:p.created_at};}
 function label(p){return [p.display_name,p.username].map(v=>String(v||"").trim()).find(v=>v&&!/^(collector(?:-[a-f0-9-]+)?|user)$/i.test(v))||(p.id===session?"You":"Collector");}
@@ -36,7 +36,20 @@ function inventory(){
  return people;
 }
 function switchMode(next){mode=next;profileId="";query="";sport="";status="";sort="name";page=1;draw();}
-function open(id){if(!ensure())return;profileId=String(id);mode="collectors";query="";sport="";status="";sort="name";page=1;if(activeScreen!=="community")showScreen("community");else draw();window.scrollTo(0,0);}
+async function recordVisit(id){
+ if(!id||id===session||visitedProfiles.has(id))return;
+ const user=session;visitedProfiles.add(id);
+ try{
+  const {data,error}=await supabaseClient.rpc("collector_record_community_visit",{p_visited:id});
+  if(error)throw error;
+  if(session!==user||String(currentUser?.id||"")!==user)return;
+  if(Number(data?.xp)>0){
+   showToast("Community achievement unlocked · +"+Number(data.xp).toLocaleString()+" XP","success");
+   void CollectorGame.refresh({force:true});
+  }
+ }catch(error){if(session===user)visitedProfiles.delete(id);console.warn("Community achievement unavailable",error);}
+}
+function open(id){if(!ensure())return;profileId=String(id);void recordVisit(profileId);mode="collectors";query="";sport="";status="";sort="name";page=1;if(activeScreen!=="community")showScreen("community");else draw();window.scrollTo(0,0);}
 function directory(){switchMode("collectors");window.scrollTo(0,0);}
 function pagination(n){const pages=Math.max(1,Math.ceil(n/size));page=Math.min(page,pages);return pages>1?'<div class="community-pagination"><button class="btn" data-page="-1" '+(page<=1?"disabled":"")+'>Previous</button><span>Page '+page+' of '+pages+'</span><button class="btn" data-page="1" '+(page>=pages?"disabled":"")+'>Next</button></div>':"";}
 const metric=(n,l)=>'<div><strong>'+esc(n)+'</strong><small>'+esc(l)+'</small></div>';
@@ -160,7 +173,7 @@ function draw(){
  const target=document.getElementById("communityResults");if(!target||!ensure())return;
  if(!attempted&&!refreshing){attempted=true;void refresh();return;}
  const people=inventory(),stats=summarizeCommunity(people),p=people.find(x=>x.id===profileId),focus=target.contains(document.activeElement)?document.activeElement?.id:"",selection=focus==="communitySearch"?document.activeElement.selectionStart:null;
- let shown=[],html='<div class="community-toolbar"><div class="community-tabs"><button class="btn '+(mode==="collectors"?"btn-primary":"")+'" data-community-mode="collectors">Collectors</button><button class="btn '+(mode==="cards"?"btn-primary":"")+'" data-community-mode="cards">Community cards</button><button class="btn '+(mode==="stats"?"btn-primary":"")+'" data-community-mode="stats">Statistics</button></div><button type="button" class="btn" id="communityRefresh" '+(refreshing?"disabled":"")+'>'+(refreshing?"Refreshing…":"Refresh")+'</button></div><p class="muted community-notice" role="status">'+esc(notice||"Profiles and current collections are visible to signed-in collectors. Purchase details and private notes are not shown.")+'</p>';
+ let shown=[],html='<div class="community-toolbar"><div class="community-tabs"><button class="btn '+(mode==="collectors"?"btn-primary":"")+'" data-community-mode="collectors">Collectors</button><button class="btn '+(mode==="cards"?"btn-primary":"")+'" data-community-mode="cards">Community cards</button><button class="btn '+(mode==="stats"?"btn-primary":"")+'" data-community-mode="stats">Statistics</button></div><button type="button" class="btn" data-community-achievements>Achievements</button><button type="button" class="btn" id="communityRefresh" '+(refreshing?"disabled":"")+'>'+(refreshing?"Refreshing…":"Refresh")+'</button></div><p class="muted community-notice" role="status">'+esc(notice||"Profiles and current collections are visible to signed-in collectors. Purchase details and private notes are not shown.")+'</p>';
  const search=placeholder=>'<input class="search-field" id="communitySearch" type="search" value="'+esc(query)+'" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'">';
  const sorts=choices=>'<label>Sort by<select class="field" id="communitySort">'+options(choices,sort)+'</select></label>';
  const filters=rows=>'<div class="community-filters">'+search("Search cards…")+'<label>Sport<select class="field" id="communitySport">'+options([["","All sports"],...[...new Set(rows.map(r=>r.sport))].sort().map(v=>[v,v])],sport)+'</select></label><label>Status<select class="field" id="communityStatus">'+options([["","All active cards"],["Collection","Collection"],["For Sale","For sale"]],status)+'</select></label>'+sorts([["name","Card name"],["year","Newest year"],["quantity","Most copies"],["value","Highest catalog estimate"]])+'</div>';
@@ -187,6 +200,7 @@ function draw(){
  target.querySelectorAll("[data-community-card]").forEach(b=>b.onclick=()=>{const row=shown[Number(b.dataset.communityCard)];if(row?.card)void openCardDetail(row.card);});
  const bind=(id,callback,event="change")=>{const e=target.querySelector("#"+id);if(e)e.addEventListener(event,()=>{callback(e.value);page=1;draw();});};
  bind("communitySearch",v=>query=v,"input");bind("communitySport",v=>sport=v);bind("communityStatus",v=>status=v);bind("communitySort",v=>sort=v);
+ target.querySelector("[data-community-achievements]").onclick=()=>void CollectorGame.openCommunityAchievements();
  target.querySelector("#communityRefresh").onclick=refresh;
  if(focus){const e=document.getElementById(focus);if(e&&target.contains(e)){e.focus({preventScroll:true});if(selection!==null&&focus==="communitySearch")try{e.setSelectionRange(selection,selection);}catch{}}}
 }
