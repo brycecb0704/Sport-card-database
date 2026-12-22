@@ -216,6 +216,7 @@ const stub=`window.supabase={createClient:()=>{
       if(++scanAttempts<=2)return {error:{message:"Unavailable",context:new Response(JSON.stringify({error:"Gemini is temporarily overloaded or unavailable."}),{status:503})}};
       return {data:{card:{name:"Batch Fixture",year_made:2025,card_number:"999",card_brand:"Topps",set_name:"2025 Topps Test",sport:"Baseball",parallel:"Base",confidence:"high"}},error:null};
      }
+     if(name==="refresh-card-price")return {data:{card_id:"00000000-0000-4000-8000-000000009999",source:"ebay_active_asking",estimated_value:12,fetched_at:new Date().toISOString()},error:null};
      if(name==="create-identified-card"&&options.body.origin==="batch")return {data:{card:{id:"00000000-0000-4000-8000-000000009999",card_id:"batch-pending-fixture",name:"Batch Fixture"}},error:null};
      throw Error("Unexpected fixture call");
     }};
@@ -232,6 +233,8 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("[data-save]").click();
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="add_scanned_card_copy"));
    await page.locator(".batch-tile-image span").filter({hasText:"Added"}).waitFor();
+   await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="refresh-card-price"));
+   await page.locator(".batch-tile-body small").filter({hasText:"Price updated"}).waitFor();
    assert.equal(await page.evaluate(()=>window.batchCalls.filter(x=>x[0]==="create-identified-card"&&x[1]==="batch").length),1);
    await page.locator(".batch-scanner [data-close]").click();
    await page.evaluate(()=>window.restoreBatchFixture());

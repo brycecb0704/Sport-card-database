@@ -2077,7 +2077,7 @@
   <link rel="stylesheet" href="assets/collector-community.css?v=2">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=12"></script>
+  <script src="assets/batch-scanner.js?v=13"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=2" />
@@ -11141,15 +11141,16 @@ function showPriceBatchReport(rows,remaining,busy){
     document.body.appendChild(modal);
   }
   const summary=rows.filter(r=>r.status==="priced").length;
-  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:"Searching…"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p>'+(!clean(getCard(r.id)?.card_number)&&getOwnership(r.id,currentUser?.id)?'<button type="button" class="btn btn-primary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(r.id)))+')">Re-identify this card</button>':'')+'</article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another batch to protect free-tier limits.</p>':"");
+  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:busy?"Searching…":"Not searched"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p>'+(!clean(getCard(r.id)?.card_number)&&getOwnership(r.id,currentUser?.id)?'<button type="button" class="btn btn-primary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(r.id)))+')">Re-identify this card</button>':'')+'</article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another refresh for the remaining cards.</p>':"");
   if(!busy)showToast(summary+" of "+rows.length+" cards priced. See the detailed results.",summary?"success":"info");
 }
-async function runPriceBatch(ids,remaining=0){
+async function runPriceBatch(ids,remaining=0,paceRequests=false){
   if(priceBatchRunning)return showToast("A price refresh is already running.","info");
   priceBatchRunning=true;const owner=String(currentUser?.id||"");
   const rows=ids.map(id=>{const c=getCard(id)||{};return {id,name:c.name||id,identity:[c.year_made,c.card_brand,getSetName(c),c.card_number?"#"+c.card_number:"Number unavailable",c.parallel].filter(Boolean).join(" · "),status:"pending",message:"Not searched yet"};});
   showPriceBatchReport(rows,remaining,true);openModal("priceBatchReport");
   try{
+    let consecutiveErrors=0;
     for(const row of rows){
       if(String(currentUser?.id||"")!==owner)return;
       row.message="Requesting pricing evidence";showPriceBatchReport(rows,remaining,true);
@@ -11159,6 +11160,9 @@ async function runPriceBatch(ids,remaining=0){
       const current=getCard(row.id);
       if(current)row.identity=[current.year_made,current.card_brand,getSetName(current),current.card_number?"#"+current.card_number:"Number unavailable",current.parallel].filter(Boolean).join(" · ");
       showPriceBatchReport(rows,remaining,true);
+      consecutiveErrors=row.status==="error"?consecutiveErrors+1:0;
+      if(paceRequests&&consecutiveErrors>=3)break;
+      if(paceRequests&&row!==rows[rows.length-1])await new Promise(resolve=>setTimeout(resolve,1200));
     }
     showPriceBatchReport(rows,remaining,false);
   }finally{priceBatchRunning=false;}
@@ -11167,11 +11171,11 @@ async function refreshCollectionPrices() {
   if(!currentUser)return showToast("Please log in first.","error");
   const rows=getCurrentUserOwnershipSummary().activeOwnership;
   const cards=[...new Map(rows.map(o=>getCard(o.card_id)).filter(Boolean).map(c=>[String(c.card_id),c])).values()];
-  const stale=cards.filter(c=>needsCardPriceRefresh(c)||!(Number(getPrice(c.card_id)?.estimated_value)>0));
+  const stale=cards.filter(c=>getPrice(c.card_id)?.source!=="admin_manual"&&(needsCardPriceRefresh(c)||!(Number(getPrice(c.card_id)?.estimated_value)>0)));
   if(!stale.length)return showToast("Your collection has recent price estimates.","info");
   // Oldest attempt first, so an unresolved card cannot prevent later cards being tried.
   stale.sort((a,b)=>(Date.parse(getPrice(a.card_id)?.fetched_at)||0)-(Date.parse(getPrice(b.card_id)?.fetched_at)||0));
-  await runPriceBatch(stale.slice(0,5).map(c=>c.card_id),Math.max(0,stale.length-5));
+  await runPriceBatch(stale.slice(0,50).map(c=>c.card_id),Math.max(0,stale.length-50),true);
 }
 
 async function refreshCardPrice(cardId,forceRefresh=false,silent=false){

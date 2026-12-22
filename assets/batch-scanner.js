@@ -29,6 +29,7 @@ if(typeof module!=="undefined"&&module.exports){module.exports={difference,creat
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null;
+const priceQueue=new Map();let pricingWorker=null;
 const $=s=>dialog?.querySelector(s);
 const sameUser=()=>session&&String(currentUser?.id||"")===session;
 function message(text){const el=$("[data-message]");if(el)el.textContent=text;}
@@ -265,6 +266,7 @@ function fillReview(){
   (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':!item.saved&&ready(item)?'':"")+
   (item.error?'<p class="batch-error">'+esc(item.error)+'</p>':"")+
   (item.imageNote?'<small>'+esc(item.imageNote)+'</small>':"")+
+  (item.priceStatus?'<small>'+esc(item.priceStatus)+'</small>':"")+
 
   (!item.saved&&ready(item)?'<label class="batch-quantity">Copies <input type="number" min="1" max="100" data-qty value="'+item.quantity+'"></label>':"")+
   (!item.saved?'<div class="batch-tile-tools"><label class="batch-upload">Back photo<input type="file" data-back accept="image/*"></label>'+
@@ -296,6 +298,7 @@ async function saveAll(){
     const card=await resolveBatchCard(item);
     if(!sameUser())throw Error("Session changed.");
     await saveBatchOwnership(card.id,item);item.saved=true;item.error="";
+    item.priceCardId=String(card.card_id);
     if(typeof SharedMedia!=="undefined"){
      try{const front=new File([item.blob],"front.jpg",{type:"image/jpeg"});
       await SharedMedia.contribute({card_id:card.id},card.card_id,session,{front,share:true});
@@ -305,7 +308,46 @@ async function saveAll(){
   }
  }finally{
   saving=false;fillReview();
-  if(sameUser())try{await loadDatabase(true);renderAllScreens();updateUserInterface();}catch(e){console.warn("Collection refresh failed",e);}
+  if(sameUser()){
+   try{await loadDatabase(true);renderAllScreens();updateUserInterface();}catch(e){console.warn("Collection refresh failed",e);}
+   queueBatchPricing(selected.filter(item=>item.saved&&item.priceCardId),session);
+  }
+ }
+}
+// Price saved cards through the same shared pricing path as Add Card.
+// Keep requests serial to avoid a burst of marketplace calls.
+function queueBatchPricing(savedItems,owner){
+ for(const item of savedItems){
+  const id=item.priceCardId;
+  const price=getPrice(id);
+  if(price?.source==="admin_manual"||Number(price?.estimated_value)>0&&!needsCardPriceRefresh(id,true)){
+   item.priceStatus="Price available";continue;
+  }
+  if(!needsCardPriceRefresh(id,true)){item.priceStatus="Recent pricing attempt";continue;}
+  const key=owner+"|"+id;
+  if(!priceQueue.has(key))priceQueue.set(key,{id,owner,items:[]});
+  const entry=priceQueue.get(key);entry.items.push(item);item.priceStatus="Pricing queued";
+ }
+ if(!pricingWorker&&priceQueue.size){
+  pricingWorker=drainBatchPricing().finally(()=>{pricingWorker=null;});
+ }
+ if(dialog&&screen==="review")fillReview();
+}
+async function drainBatchPricing(){
+ while(priceQueue.size){
+  const [key,entry]=priceQueue.entries().next().value;
+  if(String(currentUser?.id||"")!==entry.owner){priceQueue.clear();return;}
+  for(const item of entry.items)item.priceStatus="Pricing…";
+  if(dialog&&screen==="review")fillReview();
+  let ok=false;
+  try{ok=await refreshCardPrice(entry.id,false,true);}catch(error){console.warn("Batch pricing failed",error);}
+  const attempt=priceAttemptResults.get(String(resolveCatalogCardId(entry.id)||entry.id));
+  const status=ok?"Price updated":attempt?.status==="error"?"Pricing failed · retry from card details":
+    attempt?.status==="review"?"Card details need correction":"No reliable price found";
+  for(const item of entry.items)item.priceStatus=status;
+  priceQueue.delete(key);
+  if(dialog&&screen==="review")fillReview();
+  if(priceQueue.size)await new Promise(resolve=>setTimeout(resolve,1200));
  }
 }
 async function resolveNew(item){
