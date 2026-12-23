@@ -233,5 +233,6 @@ end $$;
 \ir test-community-achievements.sql
 \ir test-collector-activity.sql
 \ir test-xp-ceremonies.sql
+\ir test-activity-leaderboard.sql
 rollback;
 \echo Collector database tests passed.

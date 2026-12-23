@@ -35,3 +35,15 @@ assert.equal(game.rarityXP({game_catalog_trusted:true,game_catalog_blocked:true,
 assert.equal(game.levelInfo(0).title,"Rookie");
 assert.equal(game.levelInfo(131175).title,"GOAT");
 console.log("Collector progression: 250 level boundaries, 24 rarity cases, milestone rewards and titles passed.");
+
+for(const [kind,now,end] of [
+ ["day","2026-12-23T12:30:00Z","2026-12-24T00:00:00Z"],
+ ["week","2026-12-23T12:30:00Z","2026-12-28T00:00:00Z"],
+ ["week","2026-12-28T00:00:00Z","2027-01-04T00:00:00Z"],
+ ["month","2026-12-23T12:30:00Z","2027-01-01T00:00:00Z"]
+])assert.equal(game.nextUtcReset(kind,Date.parse(now)),Date.parse(end));
+assert.equal(game.nextUtcReset("lifetime",Date.now()),null);
+assert.equal(game.formatCountdown(90061000),"1d 01:01:01");
+assert.equal(game.formatCountdown(-1000),"00:00:00");
+assert.equal(game.formatActiveTime(3661),"1h 1m 1s");
+console.log("UTC leaderboard clocks and active time formatting passed.");
