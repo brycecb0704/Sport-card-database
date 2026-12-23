@@ -1,7 +1,7 @@
 \ir ../supabase/migrations/032_activity_leaderboard.sql
 do $$
-declare a uuid:='00000000-0000-0000-0000-000000000091';
- b uuid:='00000000-0000-0000-0000-000000000092';
+declare a uuid:='32000000-0000-0000-0000-000000000091';
+ b uuid:='32000000-0000-0000-0000-000000000092';
  d date:=(now() at time zone 'UTC')::date; result jsonb; score bigint;
 begin
  insert into public.profiles(id,username) values(a,'TimeBoardA'),(b,'TimeBoardB');
