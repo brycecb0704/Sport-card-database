@@ -37,3 +37,10 @@
 .xp-ceremony-list>div{padding:.7rem;border:1px solid #d6dfef;border-radius:10px}.xp-ceremony-list span{display:block;font-size:.9rem}
 .xp-ceremony-error{color:#a32929}.xp-ceremony-open{margin-top:1rem}
 @media(max-width:600px){.xp-period-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Live UTC competition clocks */
+.game-countdowns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.game-countdowns>div{display:grid;gap:4px;padding:10px 12px;background:var(--surface-2,#eef3f8);border:1px solid var(--border,#d5ddec);border-radius:12px;min-width:0}
+.game-countdowns span{font-size:.8rem;color:var(--muted,#52637c)}
+.game-countdowns strong{font-variant-numeric:tabular-nums;font-size:clamp(.8rem,2.8vw,1.1rem);overflow-wrap:anywhere}
+@media(max-width:420px){.game-countdowns>div{padding:8px 6px}.game-countdowns{gap:5px}}

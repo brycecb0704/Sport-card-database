@@ -25,15 +25,32 @@
   }
   const rarityLabel=xp=>xp>=120?"One of One":xp>=90?"Legendary":xp>=70?"Epic":xp>=40?"Rare":xp>=20?"Uncommon":xp>0?"Standard":"Pending review";
   const milestoneXP=n=>milestones.reduce((sum,m)=>sum+(n>=m[0]?m[1]:0),0);
-  const pure={levelInfo,rarityXP,rarityLabel,milestoneXP,milestones};
+  function nextUtcReset(kind,now=Date.now()){
+    const d=new Date(now),y=d.getUTCFullYear(),m=d.getUTCMonth(),day=d.getUTCDate();
+    if(kind==="day")return Date.UTC(y,m,day+1);
+    if(kind==="week")return Date.UTC(y,m,day+7-((d.getUTCDay()+6)%7));
+    if(kind==="month")return Date.UTC(y,m+1,1);
+    return null;
+  }
+  function formatCountdown(ms){
+    const seconds=Math.max(0,Math.ceil(ms/1000)),days=Math.floor(seconds/86400);
+    const pad=n=>String(n).padStart(2,"0");
+    return (days?days+"d ":"")+pad(Math.floor(seconds/3600)%24)+":"+pad(Math.floor(seconds/60)%60)+":"+pad(seconds%60);
+  }
+  function formatActiveTime(value){
+    const seconds=Math.max(0,Math.floor(Number(value)||0)),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
+    return (hours?hours+"h ":"")+minutes+"m "+seconds%60+"s";
+  }
+  const pure={levelInfo,rarityXP,rarityLabel,milestoneXP,milestones,nextUtcReset,formatCountdown,formatActiveTime};
   if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
   const html=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const num=v=>(Number(v)||0).toLocaleString();
   let state=null,ownerId=null,stateSeq=0,boardSeq=0,inFlight=null,lastFetch=0;
-  let contestKind="day",contestSeq=0,contestCache={};
+  let contestKind="day",contestSeq=0,contestCache={},timePeriod="day",clockOffset=0;
   let mode="xp",period="all",subject="",subjectLabel="",query="",searchTimer=null,view="progress",rewardNotice="";
-  const modes=[["xp","XP"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
+  const modes=[["xp","XP"],["time","Active time"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
   const boardInfo={
+    time:["Active time","Tracked visible use, with a five-minute inactivity allowance. Periods reset at midnight UTC.","active time"],
     xp:["Competitive XP","Eligible cards, additional copies and milestone rewards. Weekly and monthly windows use UTC.","XP"],
     collection:["Largest collections","All distinct cards currently owned or listed for sale, including cards under review.","cards"],
     copies:["Most copies","All currently owned copies, including duplicates and cards under review.","copies"],
@@ -45,7 +62,7 @@
   function reset(){
     if(typeof CollectorXpGoals!=="undefined")CollectorXpGoals.reset();
     state=null;ownerId=null;lastFetch=0;inFlight=null;stateSeq++;boardSeq++;contestSeq++;contestCache={};contestKind="day";
-    mode="xp";period="all";subject="";subjectLabel="";query="";view="progress";rewardNotice="";syncCursor=null;clearTimeout(searchTimer);
+    mode="xp";period="all";timePeriod="day";clockOffset=0;subject="";subjectLabel="";query="";view="progress";rewardNotice="";syncCursor=null;clearTimeout(searchTimer);
     ["collectorHomeProgress","collectorGameProgress","collectorBoardRows"].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML="";});
   }
   function levelFor(id){return state&&ownerId===String(id)?levelInfo(state.xp).level:"—";}
@@ -189,10 +206,33 @@
     })();
     return inFlight;
   }
+  function countdownMarkup(){
+    const now=Date.now()+clockOffset;
+    return '<p class="game-help">XP competition resets · UTC</p><div class="game-countdowns" aria-label="Competition time remaining">'+
+      [["day","Daily"],["week","Weekly"],["month","Monthly"]].map(([k,label])=>
+       '<div><span>'+label+' reset</span><strong data-reset-countdown="'+k+'">'+formatCountdown(nextUtcReset(k,now)-now)+'</strong></div>').join("")+'</div>';
+  }
+  function updateCountdowns(){
+    const now=Date.now()+clockOffset;
+    document.querySelectorAll("[data-reset-countdown]").forEach(el=>{
+      const end=nextUtcReset(el.dataset.resetCountdown,now);
+      if(end!==null)el.textContent=formatCountdown(end-now);
+    });
+  }
+  let lastTimeRefresh=0;
+  setInterval(()=>{
+    if(document.visibilityState!=="visible")return;
+    updateCountdowns();
+    const el=document.getElementById("collectorBoardRows");
+    if(mode==="time"&&view==="rankings"&&el?.getClientRects().length&&Date.now()-lastTimeRefresh>=60000){
+      lastTimeRefresh=Date.now();void loadBoard(true);
+    }
+  },1000);
   function renderLeaderboard(){
     const el=document.getElementById("leaderboardResults");if(!el)return;
     el.innerHTML=`<div class="game-view-tabs" role="group" aria-label="Game Center view"><button type="button" data-game-view="progress">My progress</button><button type="button" data-game-view="rankings">Leaderboards</button></div><div id="collectorGameProgress" aria-live="polite">${fullMarkup()}</div>
       <section id="collectorRankingPanel" class="game-panel game-rank-panel"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY COMPETITION</span><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
+      ${countdownMarkup()}
       <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
       <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
       <div id="collectorBoardSearchWrap" class="game-board-search hidden"><label for="collectorBoardSearch">Find a card or player</label><input class="field" id="collectorBoardSearch" type="search" maxlength="100" placeholder="Search player, set, year, card number…"></div><div id="collectorBoardRows" aria-live="polite"></div></section>
@@ -200,7 +240,7 @@
     el.querySelectorAll("[data-game-view]").forEach(b=>b.onclick=()=>{view=b.dataset.gameView;drawView();if(view==="rankings")loadBoard();});
     el.querySelectorAll("[data-game-mode]").forEach(b=>b.onclick=()=>{clearTimeout(searchTimer);mode=b.dataset.gameMode;subject="";subjectLabel="";query="";document.getElementById("collectorBoardSearch").value="";loadBoard();});
     const searchInput=document.getElementById("collectorBoardSearch");searchInput.value=query;searchInput.oninput=()=>{query=searchInput.value.trim();clearTimeout(searchTimer);searchTimer=setTimeout(loadBoard,250);};
-    document.getElementById("collectorPeriod").onchange=e=>{period=e.target.value;loadBoard();};
+    document.getElementById("collectorPeriod").onchange=e=>{if(mode==="time")timePeriod=e.target.value;else period=e.target.value;loadBoard();};
     document.getElementById("collectorBoardRefresh").onclick=()=>{refresh({force:true});loadBoard();};
     document.getElementById("collectorBoardBack").onclick=()=>{mode=mode==="card_collectors"?"cards":"players";subject="";subjectLabel="";loadBoard();};
     bindContest();drawView();refresh();if(view==="rankings")loadBoard();
@@ -210,36 +250,48 @@
     document.getElementById("collectorRankingPanel")?.classList.toggle("hidden",view!=="rankings");
     document.querySelectorAll("[data-game-view]").forEach(b=>{const active=b.dataset.gameView===view;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
   }
-  async function loadBoard(){
+  async function loadBoard(silent=false){
     const el=document.getElementById("collectorBoardRows");if(!el||!currentUser)return;
     const id=String(currentUser.id),seq=++boardSeq;
     const info=boardInfo[mode],isChild=mode==="card_collectors"||mode==="player_collectors";
     document.getElementById("collectorBoardTitle").textContent=isChild?subjectLabel:info[0];
     document.getElementById("collectorBoardDescription").textContent=info[1];
     document.getElementById("collectorBoardBack").classList.toggle("hidden",!isChild);
-    document.getElementById("collectorPeriodLabel").classList.toggle("hidden",mode!=="xp");
+    document.getElementById("collectorPeriodLabel").classList.toggle("hidden",!["xp","time"].includes(mode));
     document.getElementById("collectorBoardSearchWrap").classList.toggle("hidden",!["cards","players"].includes(mode));
-    document.getElementById("collectorPeriod").value=period;
+    const periodSelect=document.getElementById("collectorPeriod");
+    const periodOptions=mode==="time"?[["day","Today"],["week","This week"],["month","This month"],["lifetime","Lifetime"]]:[["all","All-time"],["week","This week"],["month","This month"]];
+    const optionKey=mode==="time"?"time":"xp";
+    if(periodSelect.dataset.options!==optionKey){
+      periodSelect.innerHTML=periodOptions.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join("");
+      periodSelect.dataset.options=optionKey;
+    }
+    periodSelect.value=mode==="time"?timePeriod:period;
     document.querySelectorAll("[data-game-mode]").forEach(b=>{
       const active=b.dataset.gameMode===(mode==="card_collectors"?"cards":mode==="player_collectors"?"players":mode);
       b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));
     });
-    el.innerHTML='<div class="game-empty">Loading rankings…</div>';
+    if(mode==="time")lastTimeRefresh=Date.now();
+    if(silent!==true)el.innerHTML='<div class="game-empty">Loading rankings…</div>';
     try{
-      const {data,error}=await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:["cards","players"].includes(mode)?query:""});
+      const {data,error}=mode==="time"
+       ?await supabaseClient.rpc("collector_activity_time_board",{p_period:timePeriod})
+       :await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:["cards","players"].includes(mode)?query:""});
       if(error)throw error;
       if(seq!==boardSeq||String(currentUser?.id||"")!==id||document.getElementById("collectorBoardRows")!==el)return;
-      if(!Array.isArray(data))throw new Error("Invalid leaderboard data");
-      if(!data.length){el.innerHTML='<div class="game-empty">'+(["cards","players"].includes(mode)&&query?"No collected cards or players match your search.":"No rankings yet. Start collecting to get on the board.")+'</div>';return;}
+      if(mode==="time"&&Number.isFinite(Date.parse(data?.server_now)))clockOffset=Date.parse(data.server_now)-Date.now();
+      const rows=mode==="time"?data?.rows:data;
+      if(!Array.isArray(rows))throw new Error("Invalid leaderboard data");
+      if(!rows.length){el.innerHTML='<div class="game-empty">'+(mode==="time"?"No tracked active time for this period yet.":["cards","players"].includes(mode)&&query?"No collected cards or players match your search.":"No rankings yet. Start collecting to get on the board.")+'</div>';return;}
       const drill=mode==="cards"||mode==="players";
-      el.innerHTML='<div class="game-rank-list">'+data.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${num(r.score)}</strong><span>${info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
+      el.innerHTML='<div class="game-rank-list">'+rows.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${mode==="time"?formatActiveTime(r.score):num(r.score)}</strong><span>${mode==="time"?"tracked time":info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
       el.querySelectorAll("[data-game-row]").forEach(b=>b.onclick=()=>{
-        const row=data[Number(b.dataset.gameRow)];if(!row)return;
+        const row=rows[Number(b.dataset.gameRow)];if(!row)return;
         subject=String(row.key);subjectLabel=String(row.label);mode=mode==="cards"?"card_collectors":"player_collectors";loadBoard();
       });
     }catch(error){
       if(seq!==boardSeq||String(currentUser?.id||"")!==id)return;
-      console.warn("Leaderboard unavailable",error);el.innerHTML='<div class="game-empty">Rankings are temporarily unavailable. <button type="button" class="btn" data-game-board-retry>Retry</button></div>';
+      console.warn("Leaderboard unavailable",error);el.innerHTML='<div class="game-empty">'+(mode==="time"?"Active time rankings are unavailable. Check SQL 032.":"Rankings are temporarily unavailable.")+' <button type="button" class="btn" data-game-board-retry>Retry</button></div>';
       el.querySelector("[data-game-board-retry]").onclick=loadBoard;
     }
   }
