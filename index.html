@@ -10057,7 +10057,7 @@ async function saveOwnershipRecord(
 // SAVE CARD
 // ============================================================
 
-async function saveCardFromForm(event) {
+async function saveCardFromForm(event,offlinePayload=null) {
   const wasEditingExistingCard = !!editingCardId;
   if (event) {
     event.preventDefault();
@@ -10076,11 +10076,9 @@ async function saveCardFromForm(event) {
     return;
   }
 
-  const cardData =
-    buildCardData();
+  const cardData = offlinePayload?.cardData || buildCardData();
 
-  const ownershipData =
-    buildOwnershipData();
+  const ownershipData = offlinePayload?.ownershipData || buildOwnershipData();
 
   if (!cardData.name) {
     showToast(
@@ -10120,8 +10118,8 @@ async function saveCardFromForm(event) {
   }
 
   try {
-    const usingMasterCatalogCard =
-      !!selectedCatalogCardId;
+    const saveCatalogCardId=offlinePayload?.selectedCatalogCardId ?? selectedCatalogCardId;
+    const usingMasterCatalogCard=!!saveCatalogCardId;
 
     // --------------------------------------------------------
     // SET
@@ -10242,7 +10240,7 @@ async function saveCardFromForm(event) {
 
     if (usingMasterCatalogCard) {
       const googleCard =
-        getCard(selectedCatalogCardId);
+        getCard(saveCatalogCardId);
 
       if (!googleCard) {
         throw new Error(
@@ -10474,10 +10472,11 @@ async function saveCardFromForm(event) {
         savedCard.barcode
       );
     }
+    return true;
 
   } catch (error) {
     const offlineFailure=navigator.onLine===false||/failed to fetch|network request|load failed|connection/i.test(String(error?.message||""));
-    const offlineCatalogId=selectedCatalogCardId;
+    const offlineCatalogId=offlinePayload?.selectedCatalogCardId ?? selectedCatalogCardId;
     const offlineCatalogCard=offlineCatalogId?getCard(offlineCatalogId):null;
     if(offlineFailure&&offlineCatalogCard&&typeof OfflineCollectionQueue!=="undefined"){
       try{
@@ -10493,6 +10492,27 @@ async function saveCardFromForm(event) {
         return;
       }catch(queueError){console.warn("Offline catalog add could not be queued",queueError);}
     }
+    if(offlineFailure&&!wasEditingExistingCard&&!offlineCatalogCard&&typeof OfflineCollectionQueue!=="undefined"){
+      try{
+        const offlineOwner=String(currentUser.id),offlineId=crypto.randomUUID();
+        const localCatalogId="offline:"+String(cardData.identityKey||offlineId);
+        const localCard={
+          card_id:localCatalogId,name:cardData.name,sport:cardData.sport,team:cardData.team||"",
+          card_number:cardData.cardNumber||"",card_brand:cardData.brand||"",card_series:cardData.series||"",
+          set_name:cardData.setName||"",year_made:cardData.year,parallel:cardData.parallel||"",
+          variant_type:cardData.variant||"",position:cardData.position||"",description:cardData.notes||""
+        };
+        await OfflineCollectionQueue.add({
+          id:offlineId,owner:offlineOwner,cardId:localCatalogId,data:ownershipData,
+          frontPhotoPath:null,backPhotoPath:null,offlineCardData:cardData
+        });
+        if(!allCards.some(card=>String(card.card_id)===localCatalogId))allCards.push(localCard);
+        cacheSavedOwnership({...ownershipData,user_id:offlineOwner,card_id:localCatalogId},localCatalogId,false);
+        closeAddCardModal();updateUserInterface();if(typeof renderAllScreens==="function")renderAllScreens();
+        showToast("Saved on this device. It will be added, priced, and rewarded when you’re back online.","success");
+        return true;
+      }catch(queueError){console.warn("Offline new card could not be queued",queueError);}
+    }
     console.error(
       "Save card error:",
       error
@@ -10503,6 +10523,7 @@ async function saveCardFromForm(event) {
         "Unable to save the card.",
       "error"
     );
+    return false;
 
   } finally {
     savingCard = false;
@@ -10956,7 +10977,15 @@ async function syncOfflineCollection(){
     for(const row of OfflineCollectionQueue.list(owner)){
       if(navigator.onLine===false||String(currentUser?.id||"")!==owner)break;
       try{
-        await saveOwnershipRecord(row.cardId,row.data,row.frontPhotoPath||null,row.backPhotoPath||null);
+        if(row.offlineCardData){
+          const previousCatalogId=selectedCatalogCardId,previousEditingId=editingCardId;
+          let saved=false;
+          try{selectedCatalogCardId=null;editingCardId=null;saved=await saveCardFromForm(null,{cardData:row.offlineCardData,ownershipData:row.data,selectedCatalogCardId:null});}
+          finally{selectedCatalogCardId=previousCatalogId;editingCardId=previousEditingId;}
+          if(!saved)throw Error("Offline card is still waiting for a successful save.");
+        }else{
+          await saveOwnershipRecord(row.cardId,row.data,row.frontPhotoPath||null,row.backPhotoPath||null);
+        }
         const cardForPrice=getCard(row.cardId);
         if(cardForPrice&&Number(row.data?.quantity)>0&&needsCardPriceRefresh(cardForPrice,true)){
           void refreshCardPrice(cardForPrice.card_id,false,true).catch(error=>console.warn("Offline collection price refresh is queued for later",error));
