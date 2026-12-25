@@ -10969,6 +10969,32 @@ async function saveOwnershipFromModal(
 // Replay locally saved collection edits after connectivity returns.
 // Upserts are safe to replay: a lost response cannot create a second card row.
 let offlineCollectionSyncing=false;
+const hydratedOfflineOwnership=new Set();
+function hydrateOfflineCollection(){
+  const owner=String(currentUser?.id||"");
+  if(!owner||typeof OfflineCollectionQueue==="undefined")return;
+  let changed=false;
+  for(const row of OfflineCollectionQueue.list(owner)){
+    if(hydratedOfflineOwnership.has(row.id))continue;
+    if(row.offlineCardData){
+      const d=row.offlineCardData,id=String(row.cardId);
+      if(!allCards.some(card=>String(card.card_id)===id))allCards.push({
+        card_id:id,name:d.name,sport:d.sport,team:d.team||"",card_number:d.cardNumber||"",
+        card_brand:d.brand||"",card_series:d.series||"",set_name:d.setName||"",
+        year_made:d.year,parallel:d.parallel||"",variant_type:d.variant||"",
+        position:d.position||"",description:d.notes||""
+      });
+      cacheSavedOwnership({...row.data,user_id:owner,card_id:id},id,false);
+    }else{
+      const localId=resolveSupabaseCardId(row.cardId)||row.cardId;
+      cacheSavedOwnership({...row.data,user_id:owner,card_id:localId},row.cardId,false);
+    }
+    hydratedOfflineOwnership.add(row.id);changed=true;
+  }
+  if(changed){updateUserInterface();if(typeof renderAllScreens==="function")renderAllScreens();}
+}
+window.addEventListener("offline-collection-change",hydrateOfflineCollection);
+setInterval(hydrateOfflineCollection,10000);
 async function syncOfflineCollection(){
   const owner=String(currentUser?.id||"");
   if(!owner||navigator.onLine===false||offlineCollectionSyncing||typeof OfflineCollectionQueue==="undefined")return;
