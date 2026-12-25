@@ -97,29 +97,14 @@ html{scroll-padding-top:88px}html,body{font-family:ui-sans-serif,system-ui,-appl
 }
 
 
-/* Anchor the mobile option bar to the screen edge; keep safe-area space inside it. */
+/* Restore the floating bar placement and original button sizing. */
 @media(max-width:800px){
   .mobile-collector-nav{
-    bottom:0;left:0;right:0;
-    padding:6px max(8px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
-    background:var(--surface);border:0;border-top:1px solid var(--border);
-    border-radius:20px 20px 0 0;
-    box-shadow:0 -4px 18px rgba(20,46,105,.08);
+    bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:8px;
+    padding:7px max(5px,env(safe-area-inset-right)) 7px max(5px,env(safe-area-inset-left));
+    background:var(--surface);border:1px solid var(--border);border-radius:18px;
+    box-shadow:0 5px 20px rgba(10,30,60,.13);
   }
 }
 
 
-/* Compact the bottom bar and tighten its control spacing. */
-@media(max-width:800px){
-  .mobile-collector-nav{
-    padding-top:4px;
-    padding-bottom:calc(4px + env(safe-area-inset-bottom));
-  }
-  .mobile-collector-nav button{
-    min-height:44px;gap:2px;padding:2px 1px;font-size:9px;
-  }
-  .mobile-collector-nav button .studio-icon{width:19px;height:19px}
-  .mobile-collector-nav button.mobile-collector-add .studio-mobile-add-icon{
-    width:34px;height:34px;border-radius:10px;
-  }
-}
