@@ -44,3 +44,39 @@
 .game-countdowns span{font-size:.8rem;color:var(--muted,#52637c)}
 .game-countdowns strong{font-variant-numeric:tabular-nums;font-size:clamp(.8rem,2.8vw,1.1rem);overflow-wrap:anywhere}
 @media(max-width:420px){.game-countdowns>div{padding:8px 6px}.game-countdowns{gap:5px}}
+
+/* Mobile leaderboard tabs and rows */
+@media(max-width:750px){
+  .game-board-tabs{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+    overflow:visible;
+    padding:0;
+  }
+  .game-board-tabs button{
+    min-width:0;
+    min-height:46px;
+    padding:9px 8px;
+    white-space:normal;
+    line-height:1.2;
+    font-size:13px;
+    text-align:center;
+  }
+  .game-rank-row{
+    display:grid;
+    grid-template-columns:30px minmax(0,1fr) auto;
+    grid-template-areas:"rank person action" "rank score action";
+    align-items:center;
+    gap:5px 9px;
+    padding:12px 8px;
+  }
+  .game-rank-number{grid-area:rank;min-width:0;align-self:start;padding-top:2px}
+  .game-rank-person{grid-area:person;gap:2px}
+  .game-rank-person strong{font-size:15px;line-height:1.25;overflow-wrap:normal;word-break:normal}
+  .game-rank-person span{font-size:12px;line-height:1.35}
+  .game-rank-score{grid-area:score;display:flex;align-items:baseline;gap:6px;text-align:left}
+  .game-rank-score strong{font-size:15px}
+  .game-rank-score span{font-size:11px}
+  .game-drill{grid-area:action;align-self:center;min-height:40px;padding:8px 10px;white-space:nowrap}
+}
