@@ -33,7 +33,7 @@ function setIdentity(c){
  // series label stay separate. Redundant year/brand/sport words are removed
  // from the name so display aliases still map to one checklist.
  const label=canonicalSetLabel(c);
- const parts=[sport(c),year(c),brand(c),label,series(c)];
+ const parts=[sport(c),year(c),brand(c),label,series(c)||label];
  // Do not merge incomplete identities from different sources.
  return parts.every(Boolean)?"set:"+JSON.stringify(parts.map(norm)):"id:"+id(c);
 }
