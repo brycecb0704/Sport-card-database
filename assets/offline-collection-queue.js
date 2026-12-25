@@ -4,6 +4,7 @@
  const KEY="sports-card-offline-collection-v1";
  let banner=null,hideTimer=0;
  function status(text,temporary=false){
+  if(!document.body){window.addEventListener("DOMContentLoaded",()=>status(text,temporary),{once:true});return;}
   if(!banner){banner=document.createElement("div");banner.setAttribute("role","status");banner.setAttribute("aria-live","polite");Object.assign(banner.style,{position:"fixed",zIndex:"2147483000",top:"calc(env(safe-area-inset-top, 0px) + 8px)",left:"50%",transform:"translateX(-50%)",maxWidth:"calc(100vw - 24px)",padding:"10px 16px",borderRadius:"999px",background:"#172554",color:"#fff",font:"600 14px system-ui,sans-serif",boxShadow:"0 4px 18px #17255444",textAlign:"center",pointerEvents:"none"});document.body.appendChild(banner);}
   banner.textContent=text;banner.hidden=false;clearTimeout(hideTimer);if(temporary)hideTimer=setTimeout(()=>{if(banner)banner.hidden=true;},5000);
  }
