@@ -46,3 +46,52 @@ html{scroll-padding-top:88px}html,body{font-family:ui-sans-serif,system-ui,-appl
 
 /* iOS Safari zooms the page when focused text fields render below 16px. */
 @media(max-width:800px){input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]),select,textarea{font-size:16px!important}}
+
+
+/* Explore & Manage overlay: a centered, polished sheet with a soft backdrop. */
+#studioMenuModal.modal-backdrop{
+  align-items:center;justify-content:center;
+  padding:max(18px,env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
+  background:rgba(13,25,52,.52);
+  -webkit-backdrop-filter:blur(8px) saturate(118%);
+  backdrop-filter:blur(8px) saturate(118%);
+}
+#studioMenuModal .modal{
+  width:min(560px,100%);height:auto;max-height:min(82vh,760px);
+  overflow:hidden;border:1px solid #e1e9f7;border-radius:22px;
+  box-shadow:0 28px 80px rgba(6,18,47,.28),0 5px 18px rgba(14,35,77,.12);
+}
+#studioMenuModal .modal-header{
+  padding:18px 20px;background:linear-gradient(180deg,#fff 0%,#f8faff 100%);
+  border-bottom:1px solid #e3eaf6;
+}
+#studioMenuModal .modal-header h3{font-size:20px;font-weight:820;letter-spacing:-.035em}
+#studioMenuModal .studio-mobile-menu{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+  align-content:start;max-height:calc(min(82vh,760px) - 74px);min-height:0;
+  overflow-y:auto;overscroll-behavior:contain;padding:17px;
+  background:linear-gradient(180deg,#fff 0%,#fbfcff 100%);
+}
+#studioMenuModal .studio-mobile-menu .studio-menu-heading{
+  grid-column:1/-1;margin:9px 0 1px;padding:0 2px 7px;
+  border-bottom:1px solid #e9eef7;color:#60708e;
+  font-size:10px;font-weight:800;letter-spacing:.14em;
+}
+#studioMenuModal .studio-mobile-menu>.btn{
+  justify-content:flex-start;gap:11px;min-height:58px;padding:12px 14px;
+  border:1px solid #dce5f3;border-radius:14px;
+  background:linear-gradient(180deg,#fff 0%,#f9fbff 100%);
+  color:#172747;font-size:14px;font-weight:740;line-height:1.25;
+  box-shadow:0 2px 5px rgba(24,48,93,.045);
+  transition:background .15s ease,border-color .15s ease,box-shadow .15s ease,transform .15s ease;
+}
+#studioMenuModal .studio-mobile-menu>.btn .studio-icon{width:22px;height:22px;flex:0 0 22px;color:#2855df}
+#studioMenuModal .studio-mobile-menu>.btn:hover{
+  background:#f0f4ff;border-color:#aebff0;box-shadow:0 4px 12px rgba(35,69,150,.10);
+  transform:translateY(-1px);
+}
+#studioMenuModal .studio-mobile-menu>.btn:active{transform:translateY(0)}
+@media(max-width:420px){
+  #studioMenuModal .studio-mobile-menu{gap:8px;padding:13px}
+  #studioMenuModal .studio-mobile-menu>.btn{min-height:54px;padding:10px 11px;gap:8px;font-size:13px}
+}
