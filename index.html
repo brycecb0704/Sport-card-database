@@ -9369,7 +9369,16 @@ async function findOrCreateSet({ name, year, sport, brand, series }) {
     p_identity_key: identityKey,
     p_source_url: officialSet?.source_url || null
   });
-  if (result.error) throw result.error;
+  if (result.error) {
+    const missingRpc = result.error.code === "PGRST202" || result.error.code === "42883" ||
+      /find_or_create_card_set/i.test(String(result.error.message || ""));
+    if (missingRpc) {
+      console.warn("Set creation RPC is not installed yet; adding the card without a linked set.", result.error);
+      showToast("Card can still be added. Run the set update in Supabase to create and link new sets.", "warning");
+      return null;
+    }
+    throw result.error;
+  }
   return Array.isArray(result.data) ? result.data[0] || null : result.data || null;
 }
 
