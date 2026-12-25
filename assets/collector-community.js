@@ -198,7 +198,7 @@ function draw(){
  target.querySelectorAll("[data-community-back]").forEach(b=>b.onclick=directory);
  target.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{page+=Number(b.dataset.page);draw();target.scrollIntoView({block:"start"});});
  target.querySelectorAll("[data-community-card]").forEach(b=>b.onclick=()=>{const row=shown[Number(b.dataset.communityCard)];if(row?.card)void openCardDetail(row.card);});
- const bind=(id,callback,event="change")=>{const e=target.querySelector("#"+id);if(e)e.addEventListener(event,()=>{callback(e.value);page=1;if(e.tagName==="SELECT"){e.blur();setTimeout(draw,0);}else draw();});};
+ const bind=(id,callback,event="change")=>{const e=target.querySelector("#"+id);if(e)e.addEventListener(event,()=>{callback(e.value);page=1;if(e.tagName==="SELECT")e.blur();draw();});};
  bind("communitySearch",v=>query=v,"input");bind("communitySport",v=>sport=v);bind("communityStatus",v=>status=v);bind("communitySort",v=>sort=v);
  target.querySelector("[data-community-achievements]").onclick=()=>void CollectorGame.openCommunityAchievements();
  target.querySelector("#communityRefresh").onclick=refresh;
