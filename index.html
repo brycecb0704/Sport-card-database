@@ -2122,13 +2122,14 @@
   <script src="assets/public-catalog-cache.js?v=1"></script>
   <script src="assets/shared-media.js?v=5"></script>
   <script src="assets/collector-community.js?v=10"></script>
-  <script src="assets/collector-activity.js?v=2"></script>
+  <script src="assets/collector-activity.js?v=3"></script>
+  <script src="assets/offline-collection-queue.js?v=1"></script>
   <script src="assets/collector-xp-ceremonies.js?v=1"></script>
   <link rel="stylesheet" href="assets/collector-community.css?v=3">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
-  <script src="assets/batch-drafts.js?v=1"></script>
-  <script src="assets/batch-scanner.js?v=21"></script>
+  <script src="assets/batch-drafts.js?v=2"></script>
+  <script src="assets/batch-scanner.js?v=22"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=8" />
@@ -10898,6 +10899,20 @@ async function saveOwnershipFromModal(
     );
 
   } catch (error) {
+    const networkFailure=navigator.onLine===false||/failed to fetch|network request|load failed|connection/i.test(String(error?.message||""));
+    if(networkFailure&&typeof OfflineCollectionQueue!=="undefined"&&String(currentUser?.id)===String(savingUserId)){
+      try{
+        const queued={id:crypto.randomUUID(),owner:savingUserId,cardId:savingCardId,data,frontPhotoPath,backPhotoPath};
+        await OfflineCollectionQueue.add(queued);
+        const localId=resolveSupabaseCardId(savingCardId)||savingCardId;
+        cacheSavedOwnership({...data,user_id:savingUserId,card_id:localId},savingCardId,false);
+        updateUserInterface();
+        if(typeof renderAllScreens==="function")renderAllScreens();
+        closeModal("ownershipModal");
+        showToast("Saved on this device. It will sync, price, and award XP when you’re back online.","success");
+        return;
+      }catch(queueError){console.warn("Offline collection save could not be queued",queueError);}
+    }
     console.error(
       "Ownership save error:",
       error
@@ -10910,6 +10925,36 @@ async function saveOwnershipFromModal(
   } finally { ownershipSaveInProgress=false;if(submit){submit.disabled=false;submit.textContent=oldLabel;} }
 }
 
+
+
+// Replay locally saved collection edits after connectivity returns.
+// Upserts are safe to replay: a lost response cannot create a second card row.
+let offlineCollectionSyncing=false;
+async function syncOfflineCollection(){
+  const owner=String(currentUser?.id||"");
+  if(!owner||navigator.onLine===false||offlineCollectionSyncing||typeof OfflineCollectionQueue==="undefined")return;
+  offlineCollectionSyncing=true;
+  try{
+    for(const row of OfflineCollectionQueue.list(owner)){
+      if(navigator.onLine===false||String(currentUser?.id||"")!==owner)break;
+      try{
+        await saveOwnershipRecord(row.cardId,row.data,row.frontPhotoPath||null,row.backPhotoPath||null);
+        await OfflineCollectionQueue.remove(row.id);
+      }catch(error){
+        console.warn("Offline collection entry remains queued",error);
+        break;
+      }
+    }
+    if(String(currentUser?.id||"")===owner){
+      updateUserInterface();
+      if(typeof renderAllScreens==="function")renderAllScreens();
+      if(typeof CollectorGame!=="undefined")void CollectorGame.refresh({force:true,notify:true});
+    }
+  }finally{offlineCollectionSyncing=false;}
+}
+window.addEventListener("online",()=>void syncOfflineCollection());
+window.addEventListener("pageshow",()=>void syncOfflineCollection());
+setInterval(()=>void syncOfflineCollection(),60000);
 
 // ============================================================
 // DELETE OWNERSHIP
