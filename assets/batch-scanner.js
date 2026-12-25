@@ -46,7 +46,7 @@ if(typeof module!=="undefined"&&module.exports){module.exports={difference,creat
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let originScreen=null,originScroll=0,backgroundLock=null;
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false,landscape=false;
-let draftId="",draftStorageFailed=false,draftWarningShown=false,closeRequested=false;
+let draftId="",draftStorageFailed=false,draftWarningShown=false,closeRequested=false,autoSync=false,autoSyncBusy=false,lastAutoSync=0;
 function draftRow(item){return {id:item.id,blob:item.blob,backBlob:item.backBlob||null,name:item.name,quantity:item.quantity||1,data:item.data||null,imageNote:item.imageNote||""};}
 function persistDraft(changed=[]){
  if(!draftId||!session||typeof BatchDrafts==="undefined")return Promise.resolve(false);
@@ -54,7 +54,7 @@ function persistDraft(changed=[]){
  if(pendingFront)rows.push(draftRow(pendingFront));
  const ids=new Set(changed.map(x=>x.id));
  const updates=draftStorageFailed?rows:rows.filter(x=>ids.has(x.id));
- const task=rows.length?BatchDrafts.save(session,draftId,rows,updates):BatchDrafts.remove(session,draftId);
+ const task=rows.length?BatchDrafts.save(session,draftId,rows,updates,{autoSync:autoSync||navigator.onLine===false}):BatchDrafts.remove(session,draftId);
  return task.then(()=>{draftStorageFailed=false;return true;}).catch(error=>{
   draftStorageFailed=true;console.warn("Batch draft storage failed",error);
   if(!draftWarningShown){draftWarningShown=true;showToast("Draft storage unavailable. Keep this tab open until you add your cards.","error");}
@@ -96,14 +96,14 @@ function close(){
  if(saving){message("Saving cards. Please wait.");return;}
  void persistDraft();
  controller?.abort();stopCamera();for(const u of urls)URL.revokeObjectURL(u);urls.clear();
- dialog?.close();dialog?.remove();dialog=null;unlockBackground();items=[];worker=null;lastCapture=null;pendingFront=null;captureBusy=false;draftId="";
+ dialog?.close();dialog?.remove();dialog=null;unlockBackground();items=[];worker=null;lastCapture=null;pendingFront=null;captureBusy=false;draftId="";autoSync=false;
 }
 async function open(pendingOnly=false){
  if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
  if(dialog)return;
  originScreen=typeof activeScreen!=="undefined"?activeScreen:null;originScroll=window.scrollY||0;
  session=String(currentUser.id);items=[];screen="drafts";saving=false;worker=null;lastCapture=null;pendingFront=null;captureBusy=false;landscape=false;
- draftId="";draftStorageFailed=false;draftWarningShown=false;closeRequested=false;controller=new AbortController();
+ draftId="";draftStorageFailed=false;draftWarningShown=false;closeRequested=false;autoSync=false;controller=new AbortController();
  dialog=document.createElement("dialog");dialog.className="batch-scanner";
  const current=dialog;
  document.body.appendChild(dialog);lockBackground();dialog.showModal();
@@ -118,7 +118,7 @@ async function open(pendingOnly=false){
  beginDraft();
 }
 function beginDraft(){
- draftId=crypto.randomUUID();items=[];pendingFront=null;lastCapture=null;
+ draftId=crypto.randomUUID();autoSync=navigator.onLine===false;items=[];pendingFront=null;lastCapture=null;
  renderCapture();void startCamera();
 }
 function renderDrafts(drafts){
@@ -139,13 +139,34 @@ async function openDraftList(){
  try{const list=await BatchDrafts.list(session);if(dialog===current)renderDrafts(list);}
  catch{showToast("Could not load pending batches.","error");}
 }
+async function autoSaveReady(){
+ if(autoSyncBusy||!autoSync||navigator.onLine===false||!dialog||saving||worker)return;
+ const readyItems=items.filter(ready);if(!readyItems.length)return;
+ autoSyncBusy=true;
+ try{await saveAll();}finally{autoSyncBusy=false;}
+}
+async function autoSyncPending(){
+ if(navigator.onLine===false||!currentUser?.id||dialog||autoSyncBusy||Date.now()-lastAutoSync<60000||typeof BatchDrafts==="undefined")return;
+ lastAutoSync=Date.now();
+ try{
+  const drafts=await BatchDrafts.list(String(currentUser.id));
+  const draft=drafts.find(row=>row.autoSync);
+  if(!draft||dialog||navigator.onLine===false)return;
+  await open(true);
+  if(dialog&&sameUser())await resumeDraft(draft.id);
+ }catch(error){console.warn("Automatic offline batch sync is waiting",error);}
+}
+window.addEventListener("online",()=>{lastAutoSync=0;void autoSyncPending();});
+window.addEventListener("pageshow",()=>{void autoSyncPending();});
+setInterval(()=>void autoSyncPending(),60000);
+
 async function resumeDraft(id){
  const current=dialog;
  try{
   const saved=await BatchDrafts.get(session,id);
   if(dialog!==current||!sameUser())return;
   if(!saved||saved.rows.some(x=>!x?.blob))throw Error("Incomplete draft");
-  draftId=id;items=saved.rows.map(row=>{
+  draftId=id;autoSync=!!saved.meta.autoSync;items=saved.rows.map(row=>{
    const item={...row,url:urlFor(row.blob),state:"pending",match:null,newCard:false,candidates:[],error:"",saved:false};
    if(item.data){try{matchItem(item);item.state=item.match||item.newCard?"review":"unresolved";}catch{item.state="pending";}}
    return item;
@@ -284,6 +305,7 @@ async function pump(){
  worker=(async()=>{
   while(dialog===current&&!signal.aborted&&sameUser()){
    const item=items.find(x=>x.state==="pending");if(!item)break;
+   if(navigator.onLine===false){autoSync=true;item.state="waiting";item.error="Waiting for connection. This photo is saved on this device.";void persistDraft();break;}
    item.state="reading";refresh();
    try{
     const payload=await fileToBase64(new File([item.blob],"scan.jpg",{type:"image/jpeg"}));
@@ -326,6 +348,7 @@ async function pump(){
    }catch(e){
     if(signal.aborted)break;
     item.state="error";item.error=String(e.message||e);
+    if(/failed to fetch|network|load failed|offline|connection/i.test(item.error)){autoSync=true;void persistDraft();}
     if([429,502,503,504].includes(e.status)||/overload|unavailable|time limit|fetch|timeout/i.test(item.error)){
      item.error="Recognition is unavailable after retry. Your captured photos are still here. Retry scans when ready.";
      for(const queued of items)if(queued.state==="pending")queued.state="waiting";
@@ -335,7 +358,7 @@ async function pump(){
    refresh();
   }
  })();
- try{await worker;}finally{if(dialog===current){worker=null;refresh();}}
+ try{await worker;}finally{if(dialog===current){worker=null;refresh();if(autoSync&&navigator.onLine!==false)void autoSaveReady();}}
 }
 // Use the same catalog reconciliation and creation rules as Add Card.
 // A missing printed number can be recovered only from a unique, otherwise
