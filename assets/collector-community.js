@@ -172,7 +172,7 @@ function cardRows(rows){
 function draw(){
  const target=document.getElementById("communityResults");if(!target||!ensure())return;
  if(!attempted&&!refreshing){attempted=true;void refresh();return;}
- const people=inventory(),stats=summarizeCommunity(people),p=people.find(x=>x.id===profileId),focus=target.contains(document.activeElement)?document.activeElement?.id:"",selection=focus==="communitySearch"?document.activeElement.selectionStart:null;
+ const people=inventory(),stats=summarizeCommunity(people),p=people.find(x=>x.id===profileId),focus=target.contains(document.activeElement)&&document.activeElement?.id==="communitySearch"?"communitySearch":"",selection=focus?document.activeElement.selectionStart:null;
  let shown=[],html='<div class="community-toolbar"><div class="community-tabs"><button class="btn '+(mode==="collectors"?"btn-primary":"")+'" data-community-mode="collectors">Collectors</button><button class="btn '+(mode==="cards"?"btn-primary":"")+'" data-community-mode="cards">Community cards</button><button class="btn '+(mode==="stats"?"btn-primary":"")+'" data-community-mode="stats">Statistics</button></div><button type="button" class="btn" data-community-achievements>Achievements</button><button type="button" class="btn" id="communityRefresh" '+(refreshing?"disabled":"")+'>'+(refreshing?"Refreshing…":"Refresh")+'</button></div><p class="muted community-notice" role="status">'+esc(notice||"Profiles and current collections are visible to signed-in collectors. Purchase details and private notes are not shown.")+'</p>';
  const search=placeholder=>'<input class="search-field" id="communitySearch" type="search" value="'+esc(query)+'" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'">';
  const sorts=choices=>'<label>Sort by<select class="field" id="communitySort">'+options(choices,sort)+'</select></label>';
@@ -198,7 +198,7 @@ function draw(){
  target.querySelectorAll("[data-community-back]").forEach(b=>b.onclick=directory);
  target.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{page+=Number(b.dataset.page);draw();target.scrollIntoView({block:"start"});});
  target.querySelectorAll("[data-community-card]").forEach(b=>b.onclick=()=>{const row=shown[Number(b.dataset.communityCard)];if(row?.card)void openCardDetail(row.card);});
- const bind=(id,callback,event="change")=>{const e=target.querySelector("#"+id);if(e)e.addEventListener(event,()=>{callback(e.value);page=1;draw();});};
+ const bind=(id,callback,event="change")=>{const e=target.querySelector("#"+id);if(e)e.addEventListener(event,()=>{callback(e.value);page=1;if(e.tagName==="SELECT"){e.blur();setTimeout(draw,0);}else draw();});};
  bind("communitySearch",v=>query=v,"input");bind("communitySport",v=>sport=v);bind("communityStatus",v=>status=v);bind("communitySort",v=>sort=v);
  target.querySelector("[data-community-achievements]").onclick=()=>void CollectorGame.openCommunityAchievements();
  target.querySelector("#communityRefresh").onclick=refresh;
