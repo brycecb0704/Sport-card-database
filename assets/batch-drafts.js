@@ -51,7 +51,7 @@ function createStore(factory){
   }));
  }
  // changed contains only rows whose photo or metadata changed. Other photos are not rewritten.
- function save(owner,id,rows,changed){
+ function save(owner,id,rows,changed,options={}){
   if(!owner||!id)return Promise.resolve();
   const itemIds=rows.map(r=>r.id),updates=changed.map(r=>({...r,owner,draftId:id}));
   return write((tx)=>{
@@ -59,7 +59,7 @@ function createStore(factory){
    old.onsuccess=()=>{
     for(const key of old.result?.itemIds||[])if(!itemIds.includes(key))items.delete([owner,id,key]);
     for(const row of updates)items.put(row);
-    meta.put({owner,id,itemIds,count:itemIds.length,updatedAt:Date.now()});
+    meta.put({owner,id,itemIds,count:itemIds.length,updatedAt:Date.now(),autoSync:!!options.autoSync||!!old.result?.autoSync});
    };
   });
  }
