@@ -2129,7 +2129,7 @@
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/batch-drafts.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=23"></script>
+  <script src="assets/batch-scanner.js?v=24"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=8" />
@@ -10475,7 +10475,7 @@ async function saveCardFromForm(event,offlinePayload=null) {
     return true;
 
   } catch (error) {
-    const offlineFailure=navigator.onLine===false||/failed to fetch|network request|load failed|connection/i.test(String(error?.message||""));
+    const offlineFailure=navigator.onLine===false||/failed to fetch|network|load failed|connection|timeout/i.test(String(error?.message||""));
     const offlineCatalogId=offlinePayload?.selectedCatalogCardId ?? selectedCatalogCardId;
     const offlineCatalogCard=offlineCatalogId?getCard(offlineCatalogId):null;
     if(offlineFailure&&offlineCatalogCard&&typeof OfflineCollectionQueue!=="undefined"){
