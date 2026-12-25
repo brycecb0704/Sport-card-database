@@ -146,7 +146,17 @@ async function autoSaveReady(){
  try{await saveAll();}finally{autoSyncBusy=false;}
 }
 async function autoSyncPending(){
- if(navigator.onLine===false||!currentUser?.id||dialog||autoSyncBusy||Date.now()-lastAutoSync<60000||typeof BatchDrafts==="undefined")return;
+ if(navigator.onLine===false||!currentUser?.id||autoSyncBusy||typeof BatchDrafts==="undefined")return;
+ if(dialog){
+  if(!autoSync||!sameUser()||saving||worker)return;
+  for(const item of items)if(!item.saved&&(item.state==="waiting"||item.state==="error"&&/network|fetch|unavailable|timeout|connection/i.test(item.error))){
+   item.state="pending";item.error="";item.data=null;item.match=null;item.newCard=false;
+  }
+  if(items.some(item=>item.state==="pending"))void pump();
+  else void autoSaveReady();
+  return;
+ }
+ if(Date.now()-lastAutoSync<60000)return;
  lastAutoSync=Date.now();
  try{
   const drafts=await BatchDrafts.list(String(currentUser.id));
