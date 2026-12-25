@@ -57,6 +57,7 @@
     copies:["Most copies","All currently owned copies, including duplicates and cards under review.","copies"],
     cards:["Most valuable cards","Ranked by the current catalog estimate for one copy; details show community ownership.","estimated value per card"],
     players:["Most valuable players","Ranked by the estimated value of every active community-owned copy of each player’s cards.","combined community value"],
+    player_cards:["Cards contributing to "+subjectLabel,"Community-owned cards ranked by how much each contributes to this player's total estimated value.","contribution to player value"],
     card_collectors:["Card collectors","Collectors of this exact card, ranked by self-reported copies.","copies"],
     player_collectors:["Player collectors","Ranked by distinct currently owned cards of this player.","cards"]
   };
@@ -243,7 +244,7 @@
     const searchInput=document.getElementById("collectorBoardSearch");searchInput.value=query;searchInput.oninput=()=>{query=searchInput.value.trim();clearTimeout(searchTimer);searchTimer=setTimeout(loadBoard,250);};
     document.getElementById("collectorPeriod").onchange=e=>{if(mode==="time")timePeriod=e.target.value;else period=e.target.value;loadBoard();};
     document.getElementById("collectorBoardRefresh").onclick=()=>{refresh({force:true});loadBoard();};
-    document.getElementById("collectorBoardBack").onclick=()=>{mode=mode==="card_collectors"?"cards":"players";subject="";subjectLabel="";loadBoard();};
+    document.getElementById("collectorBoardBack").onclick=()=>{mode=mode==="card_collectors"?"cards":mode==="player_cards"?"players":"players";subject="";subjectLabel="";loadBoard();};
     bindContest();drawView();refresh();if(view==="rankings")loadBoard();
   }
   function drawView(){
@@ -254,7 +255,7 @@
   async function loadBoard(silent=false){
     const el=document.getElementById("collectorBoardRows");if(!el||!currentUser)return;
     const id=String(currentUser.id),seq=++boardSeq;
-    const info=boardInfo[mode],isChild=mode==="card_collectors"||mode==="player_collectors";
+    const info=boardInfo[mode],isChild=mode==="card_collectors"||mode==="player_collectors"||mode==="player_cards";
     document.getElementById("collectorBoardTitle").textContent=isChild?subjectLabel:info[0];
     document.getElementById("collectorBoardDescription").textContent=info[1];
     document.getElementById("collectorBoardBack").classList.toggle("hidden",!isChild);
@@ -269,7 +270,7 @@
     }
     periodSelect.value=mode==="time"?timePeriod:period;
     document.querySelectorAll("[data-game-mode]").forEach(b=>{
-      const active=b.dataset.gameMode===(mode==="card_collectors"?"cards":mode==="player_collectors"?"players":mode);
+      const active=b.dataset.gameMode===(mode==="card_collectors"?"cards":mode==="player_collectors"||mode==="player_cards"?"players":mode);
       b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));
     });
     if(mode==="time")lastTimeRefresh=Date.now();
@@ -284,11 +285,17 @@
       const rows=mode==="time"?data?.rows:data;
       if(!Array.isArray(rows))throw new Error("Invalid leaderboard data");
       if(!rows.length){el.innerHTML='<div class="game-empty">'+(mode==="time"?"No tracked active time for this period yet.":["cards","players"].includes(mode)&&query?"No collected cards or players match your search.":"No rankings yet. Start collecting to get on the board.")+'</div>';return;}
-      const drill=mode==="cards"||mode==="players";
-      el.innerHTML='<div class="game-rank-list">'+rows.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${mode==="time"?formatActiveTime(r.score):["cards","players"].includes(mode)?money(r.score):num(r.score)}</strong><span>${mode==="time"?"tracked time":info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
-      el.querySelectorAll("[data-game-row]").forEach(b=>b.onclick=()=>{
-        const row=rows[Number(b.dataset.gameRow)];if(!row)return;
-        subject=String(row.key);subjectLabel=String(row.label);mode=mode==="cards"?"card_collectors":"player_collectors";loadBoard();
+      const action=mode==="cards"||mode==="player_cards"?"open-card":mode==="players"?"show-player-cards":"";
+      const actionLabel=action==="open-card"?"Open card":action==="show-player-cards"?"View cards":"";
+      el.innerHTML='<div class="game-rank-list">'+rows.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${mode==="time"?formatActiveTime(r.score):["cards","players","player_cards"].includes(mode)?money(r.score):num(r.score)}</strong><span>${mode==="time"?"tracked time":info[2]}</span></div>${action?'<button type="button" class="btn game-drill" data-board-action="'+action+'" data-board-row="'+i+'" aria-label="'+actionLabel+' '+html(r.label)+'">'+actionLabel+' →</button>':""}</div>`).join("")+'</div>';
+      el.querySelectorAll("[data-board-action]").forEach(b=>b.onclick=()=>{
+        const row=rows[Number(b.dataset.boardRow)];if(!row)return;
+        if(b.dataset.boardAction==="open-card"){
+          if(typeof window.openCardDetail==="function")window.openCardDetail(row.key);
+          else showToast("Card details are unavailable. Refresh and try again.","error");
+          return;
+        }
+        subject=String(row.key);subjectLabel=String(row.label);mode="player_cards";loadBoard();
       });
     }catch(error){
       if(seq!==boardSeq||String(currentUser?.id||"")!==id)return;
