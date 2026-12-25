@@ -45,6 +45,7 @@
   if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
   const html=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const num=v=>(Number(v)||0).toLocaleString();
+  const money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(Number(v)||0);
   let state=null,ownerId=null,stateSeq=0,boardSeq=0,inFlight=null,lastFetch=0;
   let contestKind="day",contestSeq=0,contestCache={},timePeriod="day",clockOffset=0;
   let mode="xp",period="all",subject="",subjectLabel="",query="",searchTimer=null,view="progress",rewardNotice="";
@@ -54,8 +55,8 @@
     xp:["Competitive XP","Eligible cards, additional copies and milestone rewards. Weekly and monthly windows use UTC.","XP"],
     collection:["Largest collections","All distinct cards currently owned or listed for sale, including cards under review.","cards"],
     copies:["Most copies","All currently owned copies, including duplicates and cards under review.","copies"],
-    cards:["Most collected cards","Ranked by the number of different collectors who own each exact card.","collectors"],
-    players:["Most collected players","Ranked by distinct collectors; select a player to see their top collectors.","collectors"],
+    cards:["Most valuable cards","Ranked by the current catalog estimate for one copy; details show community ownership.","estimated value per card"],
+    players:["Most valuable players","Ranked by the estimated value of every active community-owned copy of each player’s cards.","combined community value"],
     card_collectors:["Card collectors","Collectors of this exact card, ranked by self-reported copies.","copies"],
     player_collectors:["Player collectors","Ranked by distinct currently owned cards of this player.","cards"]
   };
@@ -276,7 +277,9 @@
     try{
       const {data,error}=mode==="time"
        ?await supabaseClient.rpc("collector_activity_time_board",{p_period:timePeriod})
-       :await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:["cards","players"].includes(mode)?query:""});
+       :["cards","players"].includes(mode)
+        ?await supabaseClient.rpc("collector_value_leaderboard",{p_mode:mode,p_query:query})
+        :await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:""});
       if(error)throw error;
       if(seq!==boardSeq||String(currentUser?.id||"")!==id||document.getElementById("collectorBoardRows")!==el)return;
       if(mode==="time"&&Number.isFinite(Date.parse(data?.server_now)))clockOffset=Date.parse(data.server_now)-Date.now();
@@ -284,14 +287,14 @@
       if(!Array.isArray(rows))throw new Error("Invalid leaderboard data");
       if(!rows.length){el.innerHTML='<div class="game-empty">'+(mode==="time"?"No tracked active time for this period yet.":["cards","players"].includes(mode)&&query?"No collected cards or players match your search.":"No rankings yet. Start collecting to get on the board.")+'</div>';return;}
       const drill=mode==="cards"||mode==="players";
-      el.innerHTML='<div class="game-rank-list">'+rows.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${mode==="time"?formatActiveTime(r.score):num(r.score)}</strong><span>${mode==="time"?"tracked time":info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
+      el.innerHTML='<div class="game-rank-list">'+rows.map((r,i)=>`<div class="game-rank-row ${r.is_me?"is-me":""} ${Number(r.rank)<=3?"podium":""}"><span class="game-rank-number">#${num(r.rank)}</span><div class="game-rank-person"><strong>${html(r.label)}${r.is_me?' <small>You</small>':""}</strong><span>${html(r.detail)}</span></div><div class="game-rank-score"><strong>${mode==="time"?formatActiveTime(r.score):["cards","players"].includes(mode)?money(r.score):num(r.score)}</strong><span>${mode==="time"?"tracked time":info[2]}</span></div>${drill?'<button type="button" class="btn game-drill" data-game-row="'+i+'" aria-label="See collectors for '+html(r.label)+'">View →</button>':""}</div>`).join("")+'</div>';
       el.querySelectorAll("[data-game-row]").forEach(b=>b.onclick=()=>{
         const row=rows[Number(b.dataset.gameRow)];if(!row)return;
         subject=String(row.key);subjectLabel=String(row.label);mode=mode==="cards"?"card_collectors":"player_collectors";loadBoard();
       });
     }catch(error){
       if(seq!==boardSeq||String(currentUser?.id||"")!==id)return;
-      console.warn("Leaderboard unavailable",error);el.innerHTML='<div class="game-empty">'+(mode==="time"?"Active time rankings are unavailable. Check SQL 032.":"Rankings are temporarily unavailable.")+' <button type="button" class="btn" data-game-board-retry>Retry</button></div>';
+      console.warn("Leaderboard unavailable",error);el.innerHTML='<div class="game-empty">'+(mode==="time"?"Active time rankings are unavailable. Check SQL 032.":["cards","players"].includes(mode)?"Value rankings need SQL 033. Run the value leaderboard migration in Supabase.":"Rankings are temporarily unavailable.")+' <button type="button" class="btn" data-game-board-retry>Retry</button></div>';
       el.querySelector("[data-game-board-retry]").onclick=loadBoard;
     }
   }
