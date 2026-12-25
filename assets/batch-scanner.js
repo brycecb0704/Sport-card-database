@@ -44,7 +44,7 @@ function createGate(){
 if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop,visibleCardCrop};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let originScreen=null,originScroll=0;
+let originScreen=null,originScroll=0,backgroundLock=null;
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false,landscape=false;
 let draftId="",draftStorageFailed=false,draftWarningShown=false,closeRequested=false;
 function draftRow(item){return {id:item.id,blob:item.blob,backBlob:item.backBlob||null,name:item.name,quantity:item.quantity||1,data:item.data||null,imageNote:item.imageNote||""};}
@@ -68,12 +68,35 @@ function message(text){const el=$("[data-message]");if(el)el.textContent=text;}
 function urlFor(blob){const url=URL.createObjectURL(blob);urls.add(url);return url;}
 function release(url){if(url){URL.revokeObjectURL(url);urls.delete(url);}}
 function stopCamera(){stream?.getTracks().forEach(t=>t.stop());stream=null;const v=$("video");if(v)v.srcObject=null;}
+function lockBackground(){
+ if(backgroundLock)return;
+ const body=document.body,root=document.documentElement;
+ backgroundLock={
+  body,root,scrollY:window.scrollY||0,
+  bodyPosition:body.style.position,bodyTop:body.style.top,bodyLeft:body.style.left,
+  bodyRight:body.style.right,bodyWidth:body.style.width,bodyOverflow:body.style.overflow,
+  rootOverflow:root.style.overflow
+ };
+ body.style.position="fixed";body.style.top="-"+backgroundLock.scrollY+"px";
+ body.style.left="0";body.style.right="0";body.style.width="100%";body.style.overflow="hidden";
+ root.style.overflow="hidden";
+}
+function unlockBackground(){
+ if(!backgroundLock)return;
+ const lock=backgroundLock;backgroundLock=null;
+ lock.body.style.position=lock.bodyPosition;lock.body.style.top=lock.bodyTop;
+ lock.body.style.left=lock.bodyLeft;lock.body.style.right=lock.bodyRight;
+ lock.body.style.width=lock.bodyWidth;lock.body.style.overflow=lock.bodyOverflow;
+ lock.root.style.overflow=lock.rootOverflow;
+ requestAnimationFrame(()=>window.scrollTo(0,lock.scrollY));
+}
+
 function close(){
  if(captureBusy){closeRequested=true;message("Finishing the photo before closing…");return;}
  if(saving){message("Saving cards. Please wait.");return;}
  void persistDraft();
  controller?.abort();stopCamera();for(const u of urls)URL.revokeObjectURL(u);urls.clear();
- dialog?.close();dialog?.remove();dialog=null;items=[];worker=null;lastCapture=null;pendingFront=null;captureBusy=false;draftId="";
+ dialog?.close();dialog?.remove();dialog=null;unlockBackground();items=[];worker=null;lastCapture=null;pendingFront=null;captureBusy=false;draftId="";
 }
 async function open(pendingOnly=false){
  if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
@@ -83,7 +106,7 @@ async function open(pendingOnly=false){
  draftId="";draftStorageFailed=false;draftWarningShown=false;closeRequested=false;controller=new AbortController();
  dialog=document.createElement("dialog");dialog.className="batch-scanner";
  const current=dialog;
- document.body.appendChild(dialog);dialog.showModal();
+ document.body.appendChild(dialog);lockBackground();dialog.showModal();
  dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
  dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close">×</button><div><h2>Pending batches</h2><p>Loading saved photos…</p></div></header>';
  $("[data-close]").onclick=close;
