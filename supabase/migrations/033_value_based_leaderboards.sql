@@ -14,7 +14,7 @@ declare
   output jsonb;
 begin
   if auth.uid() is null then raise exception 'Sign in required' using errcode='42501'; end if;
-  if p_mode not in ('xp','collection','copies','cards','players','card_collectors','player_collectors') then
+  if p_mode not in ('xp','collection','copies','cards','players','player_cards','card_collectors','player_collectors') then
     raise exception 'Invalid leaderboard';
   end if;
   if p_period not in ('all','week','month') then raise exception 'Invalid period'; end if;
@@ -134,6 +134,18 @@ begin
       sum(a.estimate*a.quantity)::numeric,false
       from community_inventory a where p_mode='players'
       group by a.player_key
+      having sum(a.estimate*a.quantity)>0
+    union all
+    select a.card_id::text,a.name,concat_ws(' · ',
+        a.year_made::text,nullif(a.card_brand,''),nullif(a.card_series,''),
+        case when nullif(trim(a.card_number),'') is not null then '#'||trim(a.card_number) end,
+        nullif(a.parallel,''),sum(a.quantity)::text||' community copies',
+        count(distinct a.user_id)::text||' collectors'),
+      sum(a.estimate*a.quantity)::numeric,false
+      from community_inventory a
+      where p_mode='player_cards' and a.player_key=p_subject
+      group by a.card_id,a.name,a.year_made,a.card_brand,a.card_series,
+        a.card_number,a.parallel
       having sum(a.estimate*a.quantity)>0
   ), ranked as (
     select *,dense_rank() over(order by score desc) as rank,
