@@ -14,7 +14,11 @@ const positive=v=>Number.isFinite(Number(v))&&Number(v)>0?Number(v):0;
 const tokens=q=>text(q).split(/\s+/).filter(Boolean);
 const matches=(q,hay)=>tokens(q).every(t=>text(hay).includes(t));
 function setIdentity(c){
- const parts=[sport(c),year(c),brand(c),setName(c),series(c)||setName(c)];
+ // Series is the canonical set name when present. Display names often add
+ // redundant words such as the sport or brand ("Topps Baseball Update Series"
+ // vs. "Topps Update Series"), which must not split one checklist into two.
+ const canonicalSeries=series(c);
+ const parts=[sport(c),year(c),brand(c),canonicalSeries||setName(c)];
  // Do not merge incomplete identities from different sources.
  return parts.every(Boolean)?"set:"+JSON.stringify(parts.map(norm)):"id:"+id(c);
 }
