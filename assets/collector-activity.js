@@ -4,11 +4,55 @@
  const INTERVAL=30000,IDLE=300000;
  let lastInput=Date.now(),owner="",running=false,inFlight=false,resume=true,failedAt=0;
  const cache=new Map(),requests=new Map();
+ let offlineQueue=[],offlineTickAt=0,offlineSyncing=false,offlineRetryAt=0;
  const user=()=>String(typeof currentUser!=="undefined"?currentUser?.id||"":"");
  function syncOwner(){
   const id=user();
-  if(id!==owner){owner=id;running=false;resume=true;failedAt=0;lastInput=Date.now();cache.clear();requests.clear();}
+  if(id!==owner){owner=id;running=false;resume=true;failedAt=0;lastInput=Date.now();offlineTickAt=0;offlineQueue=readOfflineQueue(id);cache.clear();requests.clear();}
   return id;
+ }
+ const offlineKey=id=>"sports-card-offline-activity:"+id;
+ function readOfflineQueue(id){
+  try{const rows=JSON.parse(localStorage.getItem(offlineKey(id))||"[]");return Array.isArray(rows)?rows.filter(x=>x&&x.id&&x.day&&Number(x.seconds)>0):[];}catch{return [];}
+ }
+ function writeOfflineQueue(){
+  try{localStorage.setItem(offlineKey(owner),JSON.stringify(offlineQueue));return true;}catch{return false;}
+ }
+ function queueOfflineSeconds(seconds){
+  const day=new Date().toISOString().slice(0,10),last=offlineQueue.findLast?offlineQueue.findLast(x=>x.day===day&&!x.locked):[...offlineQueue].reverse().find(x=>x.day===day&&!x.locked);
+  if(last)last.seconds+=seconds;
+  else offlineQueue.push({id:crypto.randomUUID(),day,seconds,locked:false});
+  writeOfflineQueue();
+ }
+ function captureOfflineTime(){
+  const now=Date.now();
+  if(!owner||document.visibilityState!=="visible"||now-lastInput>=IDLE){offlineTickAt=now;return;}
+  if(navigator.onLine!==false&&!failedAt){offlineTickAt=now;return;}
+  if(!offlineTickAt){offlineTickAt=now;return;}
+  const elapsed=Math.min(35,Math.floor((now-offlineTickAt)/1000));offlineTickAt=now;
+  if(elapsed>0){queueOfflineSeconds(elapsed);if(typeof CollectorGame!=="undefined")drawProgress();}
+ }
+ async function syncOfflineTime(){
+  const id=syncOwner();
+  if(!id||navigator.onLine===false||offlineSyncing||Date.now()<offlineRetryAt||!offlineQueue.length)return;
+  offlineSyncing=true;
+  try{
+   while(offlineQueue.length&&navigator.onLine!==false&&user()===id){
+    const row=offlineQueue.find(x=>!x.locked)||offlineQueue[0];row.locked=true;writeOfflineQueue();
+    const {data,error}=await supabaseClient.rpc("collector_activity_sync_offline",{
+     p_day:row.day,p_seconds:row.seconds,p_request_id:row.id
+    });
+    if(error)throw error;
+    offlineQueue=offlineQueue.filter(x=>x.id!==row.id);writeOfflineQueue();
+    if(Number(data?.xp)>0)showToast("Offline active time synced · +"+Number(data.xp)+" XP","success");
+   }
+   offlineRetryAt=0;
+   cache.delete("personal");cache.delete("profile:"+id);cache.delete("community");
+   if(document.querySelector('[data-collector-activity="personal"]'))void load("personal");
+   if(document.querySelector('[data-collector-activity="community"]'))void load("community");
+   if(typeof CollectorGame!=="undefined")void CollectorGame.refresh({force:true});
+  }catch(error){offlineRetryAt=Date.now()+60000;console.warn("Offline active time sync is waiting",error);}
+  finally{offlineSyncing=false;}
  }
  function duration(value){
   const seconds=Math.max(0,Math.floor(Number(value)||0)),minutes=Math.floor(seconds/60);
@@ -61,6 +105,8 @@
  }
  async function tick(forceResume=false){
   const u=syncOwner(),age=Date.now()-lastInput;
+  captureOfflineTime();
+  if(navigator.onLine!==false&&offlineQueue.length)void syncOfflineTime();
   if(!u||document.visibilityState!=="visible"){running=false;resume=true;return;}
   const idle=age>=IDLE;
   if(idle&&(!running||resume))return;
@@ -87,16 +133,18 @@
  }
  function interact(){
   const now=Date.now(),wasIdle=now-lastInput>=IDLE;lastInput=now;
+  if(navigator.onLine!==false&&failedAt){failedAt=0;void syncOfflineTime();}
   if(wasIdle&&document.visibilityState==="visible"){
    running=false;resume=true;void tick(true);
   }
  }
  ["pointerdown","pointermove","keydown","touchstart","scroll"].forEach(e=>window.addEventListener(e,interact,{passive:true}));
  document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState!=="visible"){running=false;resume=true;}
-  else{lastInput=Date.now();void tick(true);}
+  if(document.visibilityState!=="visible"){running=false;resume=true;offlineTickAt=Date.now();}
+  else{lastInput=Date.now();offlineTickAt=Date.now();void tick(true);}
  });
+ window.addEventListener("online",()=>{failedAt=0;resume=true;offlineTickAt=Date.now();void syncOfflineTime();void tick(true);});
  setInterval(()=>void tick(),INTERVAL);
  void tick(true);
- root.CollectorActivity={panel};
+ root.CollectorActivity={panel,syncOfflineTime};
 })(globalThis);
