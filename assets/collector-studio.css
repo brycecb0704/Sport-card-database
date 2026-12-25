@@ -95,3 +95,14 @@ html{scroll-padding-top:88px}html,body{font-family:ui-sans-serif,system-ui,-appl
   #studioMenuModal .studio-mobile-menu{gap:8px;padding:13px}
   #studioMenuModal .studio-mobile-menu>.btn{min-height:54px;padding:10px 11px;gap:8px;font-size:13px}
 }
+
+
+/* Keep the mobile option bar floating slightly above the phone edge. */
+@media(max-width:800px){
+  .mobile-collector-nav{
+    bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:8px;
+    padding:7px max(5px,env(safe-area-inset-right)) 7px max(5px,env(safe-area-inset-left));
+    background:var(--surface);border:1px solid var(--border);border-radius:18px;
+    box-shadow:0 5px 20px rgba(10,30,60,.13);
+  }
+}
