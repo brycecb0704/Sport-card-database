@@ -1,0 +1,30 @@
+{
+  "id": "./",
+  "name": "Sports Card Database",
+  "short_name": "Sports Card DB",
+  "description": "Your sports card collection, catalog and community.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "background_color": "#f3f5fb",
+  "theme_color": "#2945d9",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "assets/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
