@@ -9311,16 +9311,66 @@ async function openEditCard(cardId) {
 // SET HELPERS
 // ============================================================
 
+function normalizeOfficialSetLabel(value, year, brand, sport) {
+  const tokens = clean(value).normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const remove = new Set([
+    ...clean(year).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
+    ...clean(brand).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  ]);
+  const withoutYearBrand = tokens.filter(token => !remove.has(token));
+  const sportTokens = clean(sport).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const withoutSport = withoutYearBrand.filter(token => !sportTokens.includes(token));
+  return (withoutSport.length ? withoutSport : withoutYearBrand).join(" ");
+}
+
+function findOfficialSetName({ name, year, sport, brand, series }) {
+  const targetLabel = normalizeOfficialSetLabel(name, year, brand, sport);
+  if (!targetLabel) return null;
+  const matches = (Array.isArray(allSets) ? allSets : []).filter(set => {
+    const setSport = set.sport || allSports.find(item => String(item.id) === String(set.sport_id || ""))?.name || "";
+    const setYear = set.year_made ?? set.year ?? "";
+    const setBrand = set.card_brand || set.brand || "";
+    const setSeries = set.card_series || set.series || "";
+    const source = clean(set.source).toLowerCase();
+    const id = String(set.card_set_id || set.id || "");
+    const isReference = !!set.verified || !!set.source_url || id.includes("|") ||
+      (!!source && !/(collector|user added|manual|scan)/.test(source));
+    return isReference &&
+      clean(setSport).toLowerCase() === clean(sport).toLowerCase() &&
+      String(setYear) === String(year) &&
+      clean(setBrand).toLowerCase() === clean(brand).toLowerCase() &&
+      (!clean(series) || clean(setSeries).toLowerCase() === clean(series).toLowerCase()) &&
+      normalizeOfficialSetLabel(set.name || set.set_name, year, brand, sport) === targetLabel;
+  });
+  if (!matches.length) return null;
+  matches.sort((a, b) => Number(!!b.verified) - Number(!!a.verified) ||
+    Number(!!b.source_url) - Number(!!a.source_url));
+  return matches[0];
+}
+
 async function findOrCreateSet({ name, year, sport, brand, series }) {
-  const cleanName = clean(name);
-  if (!cleanName) return null;
+  let setName = clean(name || series);
+  if (!setName) return null;
   const normalizedYear = year === "" || year == null ? null : Number(year);
-  const identityKey = makeIdentityKey([cleanName, normalizedYear || "", sport || "", brand || "", series || ""]);
-  const query = await supabaseClient.from("card_sets").select("*").eq("identity_key", identityKey).limit(1);
-  if (query.error) throw query.error;
-  // Shared reference tables are not writable by normal collectors.
-  // A missing set is optional: retain the card's original set/series text.
-  return query.data?.[0] || null;
+
+  // Search the official set catalog after narrowing by sport, year, brand,
+  // and series. If a matching official title exists, use that canonical name.
+  const officialSet = findOfficialSetName({ name: setName, year: normalizedYear, sport, brand, series });
+  if (officialSet) setName = clean(officialSet.name || officialSet.set_name) || setName;
+
+  const identityKey = makeIdentityKey([setName, normalizedYear || "", sport || "", brand || "", series || ""]);
+  const result = await supabaseClient.rpc("find_or_create_card_set", {
+    p_name: setName,
+    p_year: normalizedYear,
+    p_sport_name: clean(sport),
+    p_brand: clean(brand),
+    p_series: clean(series),
+    p_identity_key: identityKey,
+    p_source_url: officialSet?.source_url || null
+  });
+  if (result.error) throw result.error;
+  return Array.isArray(result.data) ? result.data[0] || null : result.data || null;
 }
 
 // ============================================================
