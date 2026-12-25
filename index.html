@@ -10859,6 +10859,7 @@ async function saveOwnershipFromModal(
       gradingCompany;
   }
 
+  const offlineSaveCardId=selectedCard.card_id,offlineSaveUserId=String(currentUser.id);
   ownershipSaveInProgress=true;
   const submit=document.querySelector("#ownershipForm button[type=submit]");
   const oldLabel=submit?.textContent;
@@ -10900,12 +10901,12 @@ async function saveOwnershipFromModal(
 
   } catch (error) {
     const networkFailure=navigator.onLine===false||/failed to fetch|network request|load failed|connection/i.test(String(error?.message||""));
-    if(networkFailure&&typeof OfflineCollectionQueue!=="undefined"&&String(currentUser?.id)===String(savingUserId)){
+    if(networkFailure&&typeof OfflineCollectionQueue!=="undefined"&&String(currentUser?.id)===offlineSaveUserId){
       try{
-        const queued={id:crypto.randomUUID(),owner:savingUserId,cardId:savingCardId,data,frontPhotoPath,backPhotoPath};
+        const queued={id:crypto.randomUUID(),owner:offlineSaveUserId,cardId:offlineSaveCardId,data,frontPhotoPath,backPhotoPath};
         await OfflineCollectionQueue.add(queued);
-        const localId=resolveSupabaseCardId(savingCardId)||savingCardId;
-        cacheSavedOwnership({...data,user_id:savingUserId,card_id:localId},savingCardId,false);
+        const localId=resolveSupabaseCardId(offlineSaveCardId)||offlineSaveCardId;
+        cacheSavedOwnership({...data,user_id:offlineSaveUserId,card_id:localId},offlineSaveCardId,false);
         updateUserInterface();
         if(typeof renderAllScreens==="function")renderAllScreens();
         closeModal("ownershipModal");
