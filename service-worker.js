@@ -1,4 +1,4 @@
-const CACHE_NAME = "sports-card-shell-v1";
+const CACHE_NAME = "sports-card-shell-v2";
 const APP_ROOT = new URL("./", self.registration.scope).href;
 
 self.addEventListener("install", event => {
@@ -16,7 +16,24 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (request.method !== "GET") return;
+
+  const cacheableExternalScript = request.destination === "script" && url.origin === "https://cdn.jsdelivr.net" && (url.pathname.startsWith("/npm/@supabase/supabase-js@") || url.pathname.startsWith("/npm/jsbarcode@3.11.6/"));
+  if (url.origin !== self.location.origin && !cacheableExternalScript) return;
+
+  if (cacheableExternalScript) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(request);
+        if (response.ok || response.type === "opaque") await cache.put(request, response.clone());
+        return response;
+      } catch {
+        return (await cache.match(request)) || Response.error();
+      }
+    })());
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith((async () => {
