@@ -138,3 +138,6 @@
 .batch-draft-row{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:1rem 0;border-bottom:1px solid var(--border,#d5dce7)}
 .batch-draft-row>div{flex:1;min-width:120px}.batch-draft-row small{display:block;opacity:.75}
 .batch-draft-row button{padding:.55rem .8rem;border:1px solid var(--border,#d5dce7);border-radius:9px;background:var(--surface,#fff);color:var(--text,#172748)}
+
+/* Prevent iOS Safari from auto-zooming into scanner fields on focus. */
+.batch-scanner input:not([type="file"]),.batch-scanner select,.batch-scanner textarea{font-size:16px}
