@@ -10476,6 +10476,23 @@ async function saveCardFromForm(event) {
     }
 
   } catch (error) {
+    const offlineFailure=navigator.onLine===false||/failed to fetch|network request|load failed|connection/i.test(String(error?.message||""));
+    const offlineCatalogId=selectedCatalogCardId;
+    const offlineCatalogCard=offlineCatalogId?getCard(offlineCatalogId):null;
+    if(offlineFailure&&offlineCatalogCard&&typeof OfflineCollectionQueue!=="undefined"){
+      try{
+        const offlineOwner=String(currentUser.id),localId=resolveSupabaseCardId(offlineCatalogId)||offlineCatalogId;
+        await OfflineCollectionQueue.add({
+          id:crypto.randomUUID(),owner:offlineOwner,cardId:offlineCatalogId,
+          data:ownershipData,frontPhotoPath:null,backPhotoPath:null
+        });
+        cacheSavedOwnership({...ownershipData,user_id:offlineOwner,card_id:localId},offlineCatalogId,false);
+        closeAddCardModal();selectedCatalogCardId=null;
+        updateUserInterface();if(typeof renderAllScreens==="function")renderAllScreens();
+        showToast("Saved on this device. It will sync, price, and award XP when you’re back online.","success");
+        return;
+      }catch(queueError){console.warn("Offline catalog add could not be queued",queueError);}
+    }
     console.error(
       "Save card error:",
       error
