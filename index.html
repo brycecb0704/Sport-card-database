@@ -119,6 +119,21 @@
       min-width: 230px;
     }
 
+    .brand-home {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+      min-width: 0;
+    }
+    .brand-menu {
+      flex: 0 0 42px;
+      padding: 0;
+      cursor: pointer;
+    }
+    .brand-menu .studio-icon {width: 22px;height: 22px;stroke: currentColor;fill: none;stroke-width: 2}
     .brand-icon {
       width: 42px;
       height: 42px;
@@ -2257,9 +2272,14 @@
 
       <div class="topbar-inner">
 
-        <button class="brand" type="button" onclick="showScreen('home')" aria-label="Sports Card Database home">
-          <span class="brand-icon">SC</span><span><span class="brand-title">Sports Card<span class="studio-brand-db"> DB</span></span><span class="brand-subtitle">Collector Studio</span></span>
-        </button>
+        <div class="brand">
+          <button class="brand-icon brand-menu" type="button" onclick="openStudioMenu()" aria-label="More navigation options" title="More">
+            <svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+          </button>
+          <button class="brand-home" type="button" onclick="showScreen('home')" aria-label="Sports Card Database home">
+            <span><span class="brand-title">Sports Card<span class="studio-brand-db"> DB</span></span><span class="brand-subtitle">Collector Studio</span></span>
+          </button>
+        </div>
         <form class="top-search" onsubmit="event.preventDefault();performGlobalSearch(document.getElementById('globalSearch').value)">
           <svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="globalSearch" type="search" placeholder="Search cards, players, sets…" aria-label="Search catalog" autocomplete="off">
           <button type="submit" aria-label="Search"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
@@ -2296,7 +2316,7 @@
       <button type="button" data-screen="catalog"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>Catalog</button>
       <button type="button" class="mobile-collector-add" onclick="openAddCardModal()" aria-label="Add a card"><span class="studio-mobile-add-icon"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Add</button>
       <button type="button" data-screen="collection"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg>Collection</button>
-      <button type="button" id="studioMoreNav" onclick="openStudioMenu()"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>More</button>
+      <button type="button" data-screen="community" aria-label="Community"><svg class="studio-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5"/></svg>Community</button>
     </nav>
 
     <!-- APPLICATION BODY -->
