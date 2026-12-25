@@ -12,11 +12,12 @@
   return id;
  }
  const offlineKey=id=>"sports-card-offline-activity:"+id;
+ const isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false;
  function readOfflineQueue(id){
-  try{const rows=JSON.parse(localStorage.getItem(offlineKey(id))||"[]");return Array.isArray(rows)?rows.filter(x=>x&&x.id&&x.day&&Number(x.seconds)>0):[];}catch{return [];}
+  try{if(typeof localStorage==="undefined")return [];const rows=JSON.parse(localStorage.getItem(offlineKey(id))||"[]");return Array.isArray(rows)?rows.filter(x=>x&&x.id&&x.day&&Number(x.seconds)>0):[];}catch{return [];}
  }
  function writeOfflineQueue(){
-  try{localStorage.setItem(offlineKey(owner),JSON.stringify(offlineQueue));return true;}catch{return false;}
+  try{if(typeof localStorage==="undefined")return false;localStorage.setItem(offlineKey(owner),JSON.stringify(offlineQueue));return true;}catch{return false;}
  }
  function queueOfflineSeconds(seconds){
   const day=new Date().toISOString().slice(0,10),last=offlineQueue.findLast?offlineQueue.findLast(x=>x.day===day&&!x.locked):[...offlineQueue].reverse().find(x=>x.day===day&&!x.locked);
@@ -27,17 +28,17 @@
  function captureOfflineTime(){
   const now=Date.now();
   if(!owner||document.visibilityState!=="visible"||now-lastInput>=IDLE){offlineTickAt=now;return;}
-  if(navigator.onLine!==false&&!failedAt){offlineTickAt=now;return;}
+  if(isOnline()&&!failedAt){offlineTickAt=now;return;}
   if(!offlineTickAt){offlineTickAt=now;return;}
   const elapsed=Math.min(35,Math.floor((now-offlineTickAt)/1000));offlineTickAt=now;
   if(elapsed>0){queueOfflineSeconds(elapsed);if(typeof CollectorGame!=="undefined")drawProgress();}
  }
  async function syncOfflineTime(){
   const id=syncOwner();
-  if(!id||navigator.onLine===false||offlineSyncing||Date.now()<offlineRetryAt||!offlineQueue.length)return;
+  if(!id||!isOnline()||offlineSyncing||Date.now()<offlineRetryAt||!offlineQueue.length)return;
   offlineSyncing=true;
   try{
-   while(offlineQueue.length&&navigator.onLine!==false&&user()===id){
+   while(offlineQueue.length&&isOnline()&&user()===id){
     const row=offlineQueue.find(x=>!x.locked)||offlineQueue[0];row.locked=true;writeOfflineQueue();
     const {data,error}=await supabaseClient.rpc("collector_activity_sync_offline",{
      p_day:row.day,p_seconds:row.seconds,p_request_id:row.id
@@ -106,7 +107,7 @@
  async function tick(forceResume=false){
   const u=syncOwner(),age=Date.now()-lastInput;
   captureOfflineTime();
-  if(navigator.onLine!==false&&offlineQueue.length)void syncOfflineTime();
+  if(isOnline()&&offlineQueue.length)void syncOfflineTime();
   if(!u||document.visibilityState!=="visible"){running=false;resume=true;return;}
   const idle=age>=IDLE;
   if(idle&&(!running||resume))return;
@@ -133,7 +134,7 @@
  }
  function interact(){
   const now=Date.now(),wasIdle=now-lastInput>=IDLE;lastInput=now;
-  if(navigator.onLine!==false&&failedAt){failedAt=0;void syncOfflineTime();}
+  if(isOnline()&&failedAt){failedAt=0;void syncOfflineTime();}
   if(wasIdle&&document.visibilityState==="visible"){
    running=false;resume=true;void tick(true);
   }
