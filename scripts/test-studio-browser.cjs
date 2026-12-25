@@ -84,7 +84,7 @@ const stub=`window.supabase={createClient:()=>{
    assert.equal(await page.locator("#studioPriceCoverage").innerText(),"2 / 4 cards priced");
    assert.equal(await page.locator("#studioRecentCards .studio-recent-row").count(),4);
    await page.screenshot({path:"artifacts/home-"+viewport.width+".png",fullPage:true});
-   if(viewport.width<=800){await page.locator("#studioMoreNav").click();assert(await page.locator("#studioMenuModal").isVisible());await page.locator("#studioMenuModal button").filter({hasText:"Players"}).click();}else await page.locator("#navPlayers").click();
+   if(viewport.width<=800){await page.locator(".brand-menu").click();assert(await page.locator("#studioMenuModal").isVisible());await page.locator("#studioMenuModal button").filter({hasText:"Players"}).click();}else await page.locator("#navPlayers").click();
    await checkOverflow("players "+viewport.width);
    // Keep the same input mounted across debounced updates, including trailing spaces.
    const playerSearch=page.locator('#playersResults [data-browse-filter="search"]');
