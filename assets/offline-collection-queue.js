@@ -19,6 +19,7 @@
   if(existing<0)rows.push({...row,queuedAt:Date.now()});else rows[existing]={...rows[existing],...row};
   if(!write(rows))return Promise.reject(Error("This device could not save the offline collection change."));
   if(navigator.onLine===false)status("Offline · changes are saved on this device.");
+  window.dispatchEvent(new Event("offline-collection-change"));
   return Promise.resolve(true);
  }
  function list(owner){return read().filter(row=>!owner||String(row.owner)===String(owner));}
