@@ -107,3 +107,19 @@ html{scroll-padding-top:88px}html,body{font-family:ui-sans-serif,system-ui,-appl
     box-shadow:0 -4px 18px rgba(20,46,105,.08);
   }
 }
+
+
+/* Compact the bottom bar and tighten its control spacing. */
+@media(max-width:800px){
+  .mobile-collector-nav{
+    padding-top:4px;
+    padding-bottom:calc(4px + env(safe-area-inset-bottom));
+  }
+  .mobile-collector-nav button{
+    min-height:44px;gap:2px;padding:2px 1px;font-size:9px;
+  }
+  .mobile-collector-nav button .studio-icon{width:19px;height:19px}
+  .mobile-collector-nav button.mobile-collector-add .studio-mobile-add-icon{
+    width:34px;height:34px;border-radius:10px;
+  }
+}
