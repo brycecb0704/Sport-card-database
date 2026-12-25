@@ -167,8 +167,7 @@ async function autoSyncPending(){
  }catch(error){console.warn("Automatic offline batch sync is waiting",error);}
 }
 window.addEventListener("online",()=>{lastAutoSync=0;void autoSyncPending();});
-window.addEventListener("pageshow",()=>{void autoSyncPending();});
-setInterval(()=>void autoSyncPending(),60000);
+window.addEventListener("pageshow",()=>{setTimeout(()=>void autoSyncPending(),2500);});
 
 async function resumeDraft(id){
  const current=dialog;
@@ -358,7 +357,7 @@ async function pump(){
    }catch(e){
     if(signal.aborted)break;
     item.state="error";item.error=String(e.message||e);
-    if(/failed to fetch|network|load failed|offline|connection/i.test(item.error)){autoSync=true;void persistDraft();}
+    if(/failed to fetch|network|load failed|offline|connection|timeout/i.test(item.error)){autoSync=true;void persistDraft();setTimeout(()=>void autoSyncPending(),60000);}
     if([429,502,503,504].includes(e.status)||/overload|unavailable|time limit|fetch|timeout/i.test(item.error)){
      item.error="Recognition is unavailable after retry. Your captured photos are still here. Retry scans when ready.";
      for(const queued of items)if(queued.state==="pending")queued.state="waiting";
