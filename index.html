@@ -2123,7 +2123,7 @@
   <script src="assets/shared-media.js?v=5"></script>
   <script src="assets/collector-community.js?v=10"></script>
   <script src="assets/collector-activity.js?v=3"></script>
-  <script src="assets/offline-collection-queue.js?v=1"></script>
+  <script src="assets/offline-collection-queue.js?v=2"></script>
   <script src="assets/collector-xp-ceremonies.js?v=1"></script>
   <link rel="stylesheet" href="assets/collector-community.css?v=3">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
@@ -10957,6 +10957,10 @@ async function syncOfflineCollection(){
       if(navigator.onLine===false||String(currentUser?.id||"")!==owner)break;
       try{
         await saveOwnershipRecord(row.cardId,row.data,row.frontPhotoPath||null,row.backPhotoPath||null);
+        const cardForPrice=getCard(row.cardId);
+        if(cardForPrice&&Number(row.data?.quantity)>0&&needsCardPriceRefresh(cardForPrice,true)){
+          void refreshCardPrice(cardForPrice.card_id,false,true).catch(error=>console.warn("Offline collection price refresh is queued for later",error));
+        }
         await OfflineCollectionQueue.remove(row.id);
       }catch(error){
         console.warn("Offline collection entry remains queued",error);
