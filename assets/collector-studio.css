@@ -43,3 +43,6 @@ html{scroll-padding-top:88px}html,body{font-family:ui-sans-serif,system-ui,-appl
 
 /* Dedicated moderation and pricing results. */
 #collectorHelpForm[hidden],#collectorAdminQueue[hidden],.collector-support-intro[hidden]{display:none!important}.review-card-summary{display:grid;gap:5px;padding:12px;background:#eef3ff;border-radius:8px;margin:10px 0}.review-card-summary span{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.collector-rarity-review{display:grid;gap:10px}.collector-rarity-review>label{display:grid;gap:6px}.collector-rarity-review select{width:100%;min-width:0}.collector-rarity-flags{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px;border-radius:8px}.collector-rarity-flags label{display:flex;gap:6px;align-items:center}.collector-review-item strong{overflow-wrap:anywhere}#priceBatchReport .modal{max-width:720px;width:min(100%,720px)}#priceBatchResults .collector-review-item{overflow-wrap:anywhere}
+
+/* iOS Safari zooms the page when focused text fields render below 16px. */
+@media(max-width:800px){input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]),select,textarea{font-size:16px!important}}
