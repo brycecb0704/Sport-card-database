@@ -277,9 +277,7 @@
     try{
       const {data,error}=mode==="time"
        ?await supabaseClient.rpc("collector_activity_time_board",{p_period:timePeriod})
-       :["cards","players"].includes(mode)
-        ?await supabaseClient.rpc("collector_value_leaderboard",{p_mode:mode,p_query:query})
-        :await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:""});
+       :await supabaseClient.rpc("collector_game_leaderboard",{p_mode:mode,p_subject:subject,p_period:mode==="xp"?period:"all",p_query:["cards","players"].includes(mode)?query:""});
       if(error)throw error;
       if(seq!==boardSeq||String(currentUser?.id||"")!==id||document.getElementById("collectorBoardRows")!==el)return;
       if(mode==="time"&&Number.isFinite(Date.parse(data?.server_now)))clockOffset=Date.parse(data.server_now)-Date.now();
