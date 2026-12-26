@@ -13,27 +13,26 @@ const setName=c=>str(c.set_name||c.name);
 const positive=v=>Number.isFinite(Number(v))&&Number(v)>0?Number(v):0;
 const tokens=q=>text(q).split(/\s+/).filter(Boolean);
 const matches=(q,hay)=>tokens(q).every(t=>text(hay).includes(t));
-function canonicalSetLabel(c){
- const raw=text(setName(c));
- const tokens=raw.split(/[^a-z0-9]+/).filter(Boolean);
+function normalizeSetText(value,c){
+ const tokens=text(value).split(/[^a-z0-9]+/).filter(Boolean);
  const redundant=new Set([
   ...text(year(c)).split(/[^a-z0-9]+/).filter(Boolean),
   ...text(brand(c)).split(/[^a-z0-9]+/).filter(Boolean)
  ]);
  const sportWords=text(sport(c)).split(/[^a-z0-9]+/).filter(Boolean);
- // Remove sport words only when other set-name words remain, so a generic
- // "Baseball" label stays distinct from a named series such as "Update Series".
+ // Sport/year/brand words are metadata even when one import repeats them
+ // inside the set or series label (for example "Baseball Update Series").
  const kept=tokens.filter(token=>!redundant.has(token));
  const withoutSport=kept.filter(token=>!sportWords.includes(token));
- const meaningful=withoutSport.length?withoutSport:kept;
- return meaningful.join(" ");
+ return (withoutSport.length?withoutSport:kept).join(" ");
 }
+function canonicalSetLabel(c){return normalizeSetText(setName(c),c);}
+function canonicalSetSeries(c){return series(c)?normalizeSetText(series(c),c):canonicalSetLabel(c);}
 function setIdentity(c){
- // Keep the normalized set name in the key so different products sharing a
- // series label stay separate. Redundant year/brand/sport words are removed
- // from the name so display aliases still map to one checklist.
- const label=canonicalSetLabel(c);
- const parts=[sport(c),year(c),brand(c),label,series(c)||label];
+ // Normalize both the full set label and its series metadata so small naming
+ // differences do not split one checklist into separate sets.
+ const label=canonicalSetLabel(c),seriesLabel=canonicalSetSeries(c)||label;
+ const parts=[sport(c),year(c),brand(c),label,seriesLabel];
  // Do not merge incomplete identities from different sources.
  return parts.every(Boolean)?"set:"+JSON.stringify(parts.map(norm)):"id:"+id(c);
 }
@@ -47,7 +46,7 @@ const baseballTeams=[
  "Cincinnati Reds","Cleveland Guardians","Colorado Rockies","Detroit Tigers","Houston Astros","Kansas City Royals",
  "Los Angeles Angels|Angels","Los Angeles Dodgers|LA Dodgers","Miami Marlins","Milwaukee Brewers","Minnesota Twins",
  "New York Mets","New York Yankees|Yankees","Oakland Athletics","Athletics","Philadelphia Phillies","Pittsburgh Pirates",
- "San Diego Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals","Tampa Bay Rays",
+ "San Diego Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals|Cardinals|St. Louis|St Louis","Tampa Bay Rays",
  "Texas Rangers","Toronto Blue Jays","Washington Nationals","Brooklyn Dodgers","Cleveland Indians",
  "California Angels","Anaheim Angels","Montreal Expos|Montréal Expos","New York Giants","Milwaukee Braves",
  "Florida Marlins","St. Louis Browns|St Louis Browns","Tampa Bay Devil Rays","Philadelphia Athletics",
