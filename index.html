@@ -5915,6 +5915,14 @@ function getCurrentUserOwnershipSummary() {
   // CATALOG
   // ============================================================
 
+  const individualCatalogSportPattern=/\b(?:boxing|mixed martial arts|mma|ufc|tennis|golf|nascar|formula ?1|formula one|motorsport|motocross|wrestling|cycling|swimming|track and field|athletics|gymnastics|skiing|snowboarding|surfing|fishing|skateboarding|bowling|billiards|pool|darts|badminton|table tennis|pickleball|martial arts|figure skating|equestrian|rodeo)\b/i;
+  function updateCatalogTeamFilterVisibility(){
+    const select=document.getElementById("catalogTeam"),sport=clean(document.getElementById("catalogSport")?.value);
+    if(!select)return;
+    const individual=!!sport&&individualCatalogSportPattern.test(sport);
+    select.hidden=individual;
+    if(individual&&select.value){select.value="";catalogFilterSignature="";}
+  }
   function getCatalogFilteredCards() {
     const value=id=>clean(document.getElementById(id)?.value);
     const q=value("catalogSearch"),sport=value("catalogSport"),team=value("catalogTeam"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
@@ -5944,6 +5952,7 @@ function getCurrentUserOwnershipSummary() {
 
   function renderCatalog() {
     populateCatalogFiltersIfNeeded();
+    updateCatalogTeamFilterVisibility();
     const signature=JSON.stringify(["catalogSearch","catalogSport","catalogTeam","catalogYear","catalogSet","catalogBrand","catalogType","catalogOwned","catalogSort"].map(id=>document.getElementById(id)?.value||""));
     if(signature!==catalogFilterSignature){catalogFilterSignature=signature;catalogDisplayLimit=100;}
 
