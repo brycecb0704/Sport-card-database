@@ -45,7 +45,7 @@ const baseballTeams=[
  "Arizona Diamondbacks","Atlanta Braves","Baltimore Orioles","Boston Red Sox","Chicago Cubs","Chicago White Sox",
  "Cincinnati Reds","Cleveland Guardians","Colorado Rockies","Detroit Tigers","Houston Astros","Kansas City Royals",
  "Los Angeles Angels|Angels","Los Angeles Dodgers|LA Dodgers|Dodgers","Miami Marlins","Milwaukee Brewers","Minnesota Twins",
- "New York Mets|Mets","New York Yankees|Yankees","Oakland Athletics","Athletics","Philadelphia Phillies","Pittsburgh Pirates",
+ "New York Mets|Mets","New York Yankees|Yankees","Oakland Athletics|Athletics","Philadelphia Phillies","Pittsburgh Pirates",
  "San Diego Padres|Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals|Cardinals|St. Louis|St Louis","Tampa Bay Rays",
  "Texas Rangers","Toronto Blue Jays","Washington Nationals","Brooklyn Dodgers","Cleveland Indians",
  "California Angels","Anaheim Angels","Montreal Expos|Montréal Expos","New York Giants","Milwaukee Braves",
