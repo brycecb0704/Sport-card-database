@@ -5613,8 +5613,9 @@ function getCurrentUserOwnershipSummary() {
       setSelect.replaceChildren(fragment);
       if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;
     }
+    const teamNamesById=new Map(allTeams.map(t=>[String(t.id),t.name]));
     const canonicalTeams=[...new Set(allCards.map(c=>{
-      const db=getSupabaseCard(c.card_id),reference=allTeams.find(t=>String(t.id)===String(db?.team_id||""))?.name;
+      const db=getSupabaseCard(c.card_id),reference=teamNamesById.get(String(db?.team_id||""));
       return CatalogExplorer.canonicalTeam(reference||c.team,c.sport)||CatalogExplorer.canonicalTeam(c.team,c.sport);
     }).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
     setSelectOptions("catalogTeam",canonicalTeams,"All teams");
@@ -5899,10 +5900,11 @@ function getCurrentUserOwnershipSummary() {
   function getCatalogFilteredCards() {
     const value=id=>clean(document.getElementById(id)?.value);
     const q=value("catalogSearch"),sport=value("catalogSport"),team=value("catalogTeam"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
+    const teamNamesById=new Map(allTeams.map(t=>[String(t.id),t.name]));
     const cards=allCards.filter(card=>{
       if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
       if(team){
-        const db=getSupabaseCard(card.card_id),reference=allTeams.find(t=>String(t.id)===String(db?.team_id||""))?.name;
+        const db=getSupabaseCard(card.card_id),reference=teamNamesById.get(String(db?.team_id||""));
         const canonical=CatalogExplorer.canonicalTeam(reference||card.team,card.sport)||CatalogExplorer.canonicalTeam(card.team,card.sport);
         if(canonical!==team)return false;
       }
