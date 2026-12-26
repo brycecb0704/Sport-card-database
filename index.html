@@ -2118,7 +2118,7 @@
   <link rel="stylesheet" href="assets/collector-game.css?v=8" />
   <script src="assets/collector-game.js?v=33"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=4" />
-  <script src="assets/catalog-explorer.js?v=32"></script>
+  <script src="assets/catalog-explorer.js?v=33"></script>
   <script src="assets/public-catalog-cache.js?v=1"></script>
   <script src="assets/shared-media.js?v=5"></script>
   <script src="assets/collector-community.js?v=11"></script>
@@ -5040,9 +5040,10 @@
       if(db&&set){const merged=mergeReviewedCatalogCard(master,db,set,sportsById.get(String(db.sport_id))?.name);return linkedTeam?{...merged,team:linkedTeam}:merged;}
       return {...master,...(!clean(master.card_number)&&clean(bridge?.card_number)?{card_number:bridge.card_number}:{}),...(linkedTeam?{team:linkedTeam}:{})};
     });
-    allCards = [...reviewedSheetCards, ...supabaseOnlyCards].sort(
-      (a,b)=>catalogNameOrder.compare(clean(a.name),clean(b.name))
-    );
+    allCards = [...reviewedSheetCards, ...supabaseOnlyCards].map(card=>{
+      const linkedTeam=teamsById.get(String(dbCardsByStableId.get(String(card.card_id))?.team_id||""))?.name;
+      return {...card,team:CatalogExplorer.canonicalTeam(linkedTeam,card.sport)||CatalogExplorer.canonicalTeam(card.team,card.sport)||""};
+    }).sort((a,b)=>catalogNameOrder.compare(clean(a.name),clean(b.name)));
 
     allSets = [...sheetSets];
     const knownSetIds = new Set(allSets.map(set => String(set.card_set_id || set.id || "")));
@@ -5601,11 +5602,9 @@ function getCurrentUserOwnershipSummary() {
 
 
   function canonicalCatalogTeam(card,teamNamesById){
-    const db=getSupabaseCard(card.card_id),reference=teamNamesById?.get(String(db?.team_id||""));
-    const candidates=[reference,card.team].filter(Boolean);
-    for(const candidate of candidates){const canonical=CatalogExplorer.canonicalTeam(candidate,card.sport);if(canonical)return canonical;}
-    const readable=candidates.find(value=>!/^\s*#?\d/.test(String(value)));
-    return readable?clean(readable):"";
+    const db=getSupabaseCard(card.card_id),linked=teamNamesById?.get(String(db?.team_id||""));
+    const reference=typeof linked==="string"?linked:linked?.name;
+    return CatalogExplorer.canonicalTeam(reference,card.sport)||CatalogExplorer.canonicalTeam(card.team,card.sport)||"";
   }
   function populateCatalogFiltersIfNeeded(){
     if(catalogFilterSource===allCards&&catalogFilterLength===allCards.length&&catalogFilterSets===allSets)return;
@@ -5621,7 +5620,7 @@ function getCurrentUserOwnershipSummary() {
       if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;
     }
     const teamNamesById=new Map(allTeams.map(t=>[String(t.id),t.name]));
-    const canonicalTeams=[...new Set(allCards.map(c=>canonicalCatalogTeam(c,teamNamesById)).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    const canonicalTeams=[...new Set([...allCards.map(c=>canonicalCatalogTeam(c,teamNamesById)),...allSports.flatMap(s=>CatalogExplorer.teamBaseline(s.name))].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
     setSelectOptions("catalogTeam",canonicalTeams,"All teams");
     setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
     setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
@@ -9800,17 +9799,14 @@ function buildOwnershipData() {
 // ============================================================
 
 async function findOrCreateTeam(name, sportId = null) {
-  const teamName = clean(name);
-  if (!teamName) return null;
-  let query = supabaseClient.from("teams").select("*").ilike("name", teamName).limit(1);
-  query = sportId ? query.eq("sport_id", sportId) : query.is("sport_id", null);
-  const found = await query.maybeSingle();
-  if (found.error) throw found.error;
-  if (found.data) return found.data;
-  // Teams are shared reference data, not user-owned data. Collectors cannot
-  // create shared teams under RLS. Reuse an existing match, otherwise leave
-  // team_id null and retain the readable team name on the card metadata.
-  return null;
+  const sportName=allSports.find(item=>String(item.id)===String(sportId||""))?.name||"";
+  const teamName=CatalogExplorer.canonicalTeam(name,sportName);
+  if(!teamName)return null;
+  let query=supabaseClient.from("teams").select("*").ilike("name",teamName).limit(1);
+  query=sportId?query.eq("sport_id",sportId):query.is("sport_id",null);
+  const found=await query.maybeSingle();
+  if(found.error)throw found.error;
+  return found.data||null;
 }
 
 async function findOrCreatePlayer(name, sportId = null, teamId = null, position = null, weightDivision = null) {
