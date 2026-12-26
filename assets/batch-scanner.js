@@ -480,9 +480,7 @@ async function saveBatchPhotos(card,item){
  if(!sameUser()||!card?.id)throw Error("Session changed before saving card photos.");
  if(!item.blob&&!item.backBlob)return;
  if(typeof uploadCardImage!=="function")throw Error("Card photo storage is unavailable. The photos remain in this pending batch.");
- const {data:existing,error:readError}=await supabaseClient.from("card_ownership").select("front_photo_path,back_photo_path").eq("user_id",session).eq("card_id",card.id).maybeSingle();
- if(readError)throw Error("Could not check saved card photos: "+readError.message);
- if(!existing)throw Error("Card was added, but its collection entry could not be found to attach photos.");
+ const existing=getOwnership(card.id,session)||{};
  const paths={};
  if(item.blob&&!existing.front_photo_path){
   const frontFile=new File([item.blob],"batch-front.jpg",{type:item.blob.type||"image/jpeg"});
@@ -494,8 +492,8 @@ async function saveBatchPhotos(card,item){
  }
  if(Object.keys(paths).length){
   if(!sameUser())throw Error("Session changed while saving card photos.");
-  const {data,error}=await supabaseClient.from("card_ownership").update(paths).eq("user_id",session).eq("card_id",card.id).select("card_id").maybeSingle();
-  if(error||!data)throw Error("Card was added, but its photo links could not be saved: "+(error?.message||"no ownership row returned"));
+  const {error}=await supabaseClient.from("card_ownership").update(paths).eq("user_id",session).eq("card_id",card.id);
+  if(error)throw Error("Card was added, but its photo links could not be saved: "+error.message);
   const ownership=getOwnership(card.id,session);
   if(ownership)Object.assign(ownership,paths);
  }
