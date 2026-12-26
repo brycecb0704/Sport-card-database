@@ -89,7 +89,17 @@ assert.equal(ex.canonicalTeam("Angels","Baseball"),"Los Angeles Angels");
 assert.equal(ex.canonicalTeam("St Louis Cardinals","Baseball"),"St. Louis Cardinals");
 assert.equal(ex.canonicalTeam("Hanshin Tigers","Baseball"),"Hanshin Tigers");
 assert.equal(ex.canonicalTeam("LSU","Baseball"),"LSU Tigers");
-for(const bad of ["AL","NL","Border Collie","Afghan Hound","ACT PASSED","Japan","KellyNew York Giants","#123 GBroakeldyn Dodgers","New York Yankees / Boston Red Sox"])
+for(const [raw,canonical] of [
+ ["#123 GBroakeldyn Dodgers","Los Angeles Dodgers"],
+ ["#158 GrNaedwed York Mets","New York Mets"],
+ ["#220 GSrta. dLeoduis Browns","St. Louis Browns"],
+ ["#260Oakland Athletics","Oakland Athletics"],
+ ["#287 GrNaedwe dYork Yankees","New York Yankees"],
+ ["#401 OGarakdlaendd Athletics","Oakland Athletics"],
+ ["#482 GSRaadne Ddieggo Padres","San Diego Padres"],
+ ["#408a2k IGarnadde Athletics","Oakland Athletics"]
+])assert.equal(ex.canonicalTeam(raw,"Baseball"),canonical,raw);
+for(const bad of ["AL","NL","Border Collie","Afghan Hound","ACT PASSED","Japan","KellyNew York Giants","New York Yankees / Boston Red Sox"])
  assert.equal(ex.canonicalTeam(bad,"Baseball"),"",bad);
 assert.equal(ex.canonicalTeam("New York Yankees","Football"),"");
 const dirty=ex.buildIndex([
