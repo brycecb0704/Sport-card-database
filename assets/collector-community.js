@@ -57,8 +57,7 @@ function avatar(p){return '<span class="community-avatar" aria-hidden="true">'+e
 function options(items,value){return items.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===value?"selected":"")+'>'+esc(l)+'</option>').join("");}
 function canonicalTeamLabel(card,sportName,db,teamNames){
  const reference=teamNames?.get(String(db?.team_id||""))||"";
- const raw=reference||card?.team||"";
- return CatalogExplorer.canonicalTeam(raw,sportName)||raw;
+ return CatalogExplorer.canonicalTeam(reference,sportName)||CatalogExplorer.canonicalTeam(card?.team,sportName)||"";
 }
 // Community totals use active public holdings and shared catalog estimates only.
 function summarizeCommunity(people){
