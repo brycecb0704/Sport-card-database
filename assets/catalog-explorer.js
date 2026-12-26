@@ -90,6 +90,7 @@ for(const [sportName,teams] of Object.entries({baseball:baseballTeams,...otherTe
  teamMaps.set(sportName,map);
 }
 const nonSportLabels=new Set(["Border Collie","Afghan Hound","Affenpinscher","Beagle","Bichon Frise","Black Cocker Spaniel","Colored Bull Terrier","German Shepherd","Giant Schnauzer","Golden Retriever","Miniature Poodle","Shih Tzu","Sussex Spaniel","Wire Fox Terrier"].map(teamKey));
+function teamBaseline(sportName){const map=teamMaps.get(norm(sportName));return map?[...new Set(map.values())].sort((a,b)=>a.localeCompare(b)):[];}
 function canonicalTeam(value,sportName){
  const map=teamMaps.get(norm(sportName));if(!map)return "";
  const key=teamKey(value),exact=map.get(key);if(exact)return exact;
@@ -277,7 +278,7 @@ function mergeCoverage(rows,own,resolve){
  for(const [key,row] of own){const prev=result.get(key);result.set(key,{quantity:(prev?.quantity||0)+positive(row.quantity),possession:"Collection"});}
  return result;
 }
-const pure={mergeCoverage,canonicalTeam,baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
+const pure={mergeCoverage,canonicalTeam,teamBaseline,baseReference,baseNumbers,setIdentity,playerIdentity,type,cardTypes,buildIndex,ownershipIndex,stats,filterCards,matches,variationGroup,breakdown,knownBaseTotal};
 if(typeof module!=="undefined"&&module.exports){module.exports=pure;return;}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>Number(v||0).toLocaleString(),pct=v=>Number(v||0).toFixed(v>=10||v===0?0:1)+"%";
