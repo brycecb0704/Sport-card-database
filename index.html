@@ -2118,7 +2118,7 @@
   <link rel="stylesheet" href="assets/collector-game.css?v=8" />
   <script src="assets/collector-game.js?v=33"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=4" />
-  <script src="assets/catalog-explorer.js?v=31"></script>
+  <script src="assets/catalog-explorer.js?v=32"></script>
   <script src="assets/public-catalog-cache.js?v=1"></script>
   <script src="assets/shared-media.js?v=5"></script>
   <script src="assets/collector-community.js?v=11"></script>
@@ -5613,7 +5613,11 @@ function getCurrentUserOwnershipSummary() {
       setSelect.replaceChildren(fragment);
       if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;
     }
-    setSelectOptions("catalogTeam",uniqueValues(allCards.map(c=>c.team)),"All teams");
+    const canonicalTeams=[...new Set(allCards.map(c=>{
+      const db=getSupabaseCard(c.card_id),reference=allTeams.find(t=>String(t.id)===String(db?.team_id||""))?.name;
+      return CatalogExplorer.canonicalTeam(reference||c.team,c.sport)||CatalogExplorer.canonicalTeam(c.team,c.sport);
+    }).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    setSelectOptions("catalogTeam",canonicalTeams,"All teams");
     setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
     setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
   }
@@ -5897,7 +5901,11 @@ function getCurrentUserOwnershipSummary() {
     const q=value("catalogSearch"),sport=value("catalogSport"),team=value("catalogTeam"),year=value("catalogYear"),set=value("catalogSet"),brand=value("catalogBrand"),kind=value("catalogType"),ownership=value("catalogOwned"),sort=value("catalogSort");
     const cards=allCards.filter(card=>{
       if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
-      if(team&&clean(card.team)!==team)return false;
+      if(team){
+        const db=getSupabaseCard(card.card_id),reference=allTeams.find(t=>String(t.id)===String(db?.team_id||""))?.name;
+        const canonical=CatalogExplorer.canonicalTeam(reference||card.team,card.sport)||CatalogExplorer.canonicalTeam(card.team,card.sport);
+        if(canonical!==team)return false;
+      }
       if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&!CatalogExplorer.cardTypes(card).includes(kind))return false;
       if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
       return !q||CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
