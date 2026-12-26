@@ -357,7 +357,7 @@ async function pump(){
    }catch(e){
     if(signal.aborted)break;
     item.state="error";item.error=String(e.message||e);
-    if(/failed to fetch|failed to send|network|load failed|offline|connection|timeout|edge function|request failed|unavailable/i.test(item.error)){autoSync=true;void persistDraft([item]);setTimeout(()=>void autoSyncPending(),60000);}
+    if(/failed to fetch|failed to send|network|load failed|offline|connection|timeout/i.test(item.error)){autoSync=true;void persistDraft([item]);setTimeout(()=>void autoSyncPending(),60000);}
     if([429,502,503,504].includes(e.status)||/overload|unavailable|time limit|fetch|timeout/i.test(item.error)){
      item.error="Recognition is unavailable after retry. Your captured photos are still here. Retry scans when ready.";
      for(const queued of items)if(queued.state==="pending")queued.state="waiting";
@@ -523,7 +523,7 @@ async function saveAll(){
     }
    }catch(e){
     item.error=String(e.message||e);
-    if(/failed to fetch|failed to send|network|load failed|offline|connection|timeout|edge function|request failed|unavailable/i.test(item.error)){
+    if(/failed to fetch|failed to send|network|load failed|offline|connection|timeout/i.test(item.error)){
      autoSync=true;await persistDraft([item]);setTimeout(()=>void autoSyncPending(),60000);
     }
    }
