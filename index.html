@@ -5604,7 +5604,7 @@ function getCurrentUserOwnershipSummary() {
     const db=getSupabaseCard(card.card_id),reference=teamNamesById?.get(String(db?.team_id||""));
     const candidates=[reference,card.team].filter(Boolean);
     for(const candidate of candidates){const canonical=CatalogExplorer.canonicalTeam(candidate,card.sport);if(canonical)return canonical;}
-    const readable=candidates.find(value=>!/^\\s*#?\\d/.test(String(value)));
+    const readable=candidates.find(value=>!/^\s*#?\d/.test(String(value)));
     return readable?clean(readable):"";
   }
   function populateCatalogFiltersIfNeeded(){
