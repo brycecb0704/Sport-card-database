@@ -55,12 +55,18 @@ function pagination(n){const pages=Math.max(1,Math.ceil(n/size));page=Math.min(p
 const metric=(n,l)=>'<div><strong>'+esc(n)+'</strong><small>'+esc(l)+'</small></div>';
 function avatar(p){return '<span class="community-avatar" aria-hidden="true">'+esc(initials(label(p)))+'</span>';}
 function options(items,value){return items.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===value?"selected":"")+'>'+esc(l)+'</option>').join("");}
+function canonicalTeamLabel(card,sportName,db,teamNames){
+ const reference=teamNames?.get(String(db?.team_id||""))||"";
+ const raw=reference||card?.team||"";
+ return CatalogExplorer.canonicalTeam(raw,sportName)||raw;
+}
 // Community totals use active public holdings and shared catalog estimates only.
 function summarizeCommunity(people){
  if(summaryCache&&summaryCache.people===people&&summaryCache.prices===allPrices&&summaryCache.priceCount===allPrices.length)return summaryCache.data;
  const cards=new Set(),players=new Set(),sets=new Set(),priced=new Set(),values=new Map();
  const sports=new Map(),teams=new Map(),years=new Map(),playerCopies=new Map(),setCopies=new Map();
  const teamNames=new Map(allTeams.map(t=>[String(t.id),t.name]));
+ const setLabels=new Map(CatalogExplorer.catalogSetOptions());
  const totals={copies:0,value:0,graded:0,rookies:0,autos:0,numbered:0,memorabilia:0,inserts:0,sale:0,unknown:0,leaders:[]};
  const add=(map,key,n)=>{if(key)map.set(key,(map.get(key)||0)+n);};
  for(const person of people){
@@ -78,13 +84,12 @@ function summarizeCommunity(people){
    if(db.patch||db.relic)totals.memorabilia+=n;
    if(db.insert_card)totals.inserts+=n;
    add(sports,row.sport,n);
-   const team=c.team||teamNames.get(String(db.team_id||""));
-   add(teams,team,n);
+   add(teams,canonicalTeamLabel(c,row.sport,db,teamNames),n);
    if(c.year_made)add(years,String(c.year_made),n);
    const player=c.player_name||c.name;
    if(player){const key=player+" · "+row.sport;players.add(key);add(playerCopies,key,n);}
    const set=CatalogExplorer.catalogSetKey(c);
-   if(set){sets.add(set);add(setCopies,[c.year_made,c.card_brand,getSetName(c)].filter(Boolean).join(" · ")||set,n);}
+   if(set){sets.add(set);add(setCopies,setLabels.get(set)||set,n);}
    if(!values.has(row.cardId))values.set(row.cardId,num(getDisplayValue(c)));
    const estimate=values.get(row.cardId);
    if(estimate>0){priced.add(row.cardId);value+=estimate*n;totals.value+=estimate*n;}
@@ -119,17 +124,20 @@ function communityStatistics(people,stats){
 }
 function profileStats(p){
  const sports=new Map(),teams=new Map(),players=new Map(),sets=new Map(),years=new Map(),rarities=new Map(),grades=new Map();
+ const teamNames=new Map(allTeams.map(t=>[String(t.id),t.name]));
+ const setLabels=new Map(CatalogExplorer.catalogSetOptions());
  let value=0,priced=0,graded=0,highest=null;
  const add=(map,key,n=1)=>{if(key)map.set(key,(map.get(key)||0)+n);};
  for(const r of p.rows){
   const c=r.card;if(!c)continue;
-  add(sports,r.sport,r.quantity);add(teams,c.team||allTeams.find(t=>String(t.id)===String(getSupabaseCard(r.cardId)?.team_id||""))?.name,r.quantity);add(years,String(c.year_made||""),r.quantity);
+  const db=getSupabaseCard(r.cardId)||c;
+  add(sports,r.sport,r.quantity);add(teams,canonicalTeamLabel(c,r.sport,db,teamNames),r.quantity);add(years,String(c.year_made||""),r.quantity);
   if(c.player_name||c.name)add(players,(c.player_name||c.name)+" · "+r.sport,r.quantity);
-  const set=CatalogExplorer.catalogSetKey(c);if(set)add(sets,[c.year_made,c.card_brand,getSetName(c)].filter(Boolean).join(" · ")||set,r.quantity);
+  const set=CatalogExplorer.catalogSetKey(c);if(set)add(sets,setLabels.get(set)||set,r.quantity);
   if(r.grade||r.grading_company)graded+=r.quantity;
   add(grades,[r.grading_company,r.grade].filter(Boolean).join(" ")||"Ungraded",r.quantity);
   const v=getDisplayValue(c);if(v>0){value+=v*r.quantity;priced++;if(!highest||v>highest.value)highest={name:c.name,value:v};}
-  const db=getSupabaseCard(r.cardId)||c,xp=CollectorGame.rarityXP(db);
+  const xp=CollectorGame.rarityXP(db);
   add(rarities,xp?CollectorGame.rarityLabel(xp):"Pending review",r.quantity);
  }
  const breakdown=(map,title)=>'<details class="community-breakdown"><summary>'+esc(title)+'</summary>'+
