@@ -93,9 +93,11 @@ const nonSportLabels=new Set(["Border Collie","Afghan Hound","Affenpinscher","Be
 function canonicalTeam(value,sportName){
  const map=teamMaps.get(norm(sportName));if(!map)return "";
  const key=teamKey(value),exact=map.get(key);if(exact)return exact;
- // OCR occasionally prepends the card number or corrupts the city while
+ // OCR sometimes prepends a card number and corrupts the city while
  // preserving the team's nickname (for example "#260Oakland Athletics").
- // Match the longest known alias embedded in that text; ties stay unknown.
+ // Restrict embedded-alias matching to those numbered OCR strings so a
+ // player's name like "Kelly New York Giants" is never treated as a team.
+ if(!/^\\d/.test(key))return "";
  const matches=[...map].filter(([alias])=>alias.length>=4&&key.includes(alias)).sort((a,b)=>b[0].length-a[0].length);
  if(!matches.length)return "";
  const longest=matches[0][0].length;
