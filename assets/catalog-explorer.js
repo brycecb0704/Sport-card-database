@@ -97,7 +97,7 @@ function canonicalTeam(value,sportName){
  // preserving the team's nickname (for example "#260Oakland Athletics").
  // Restrict embedded-alias matching to those numbered OCR strings so a
  // player's name like "Kelly New York Giants" is never treated as a team.
- if(!/^\\d/.test(key))return "";
+ if(!/^\d/.test(key))return "";
  const matches=[...map].filter(([alias])=>alias.length>=4&&key.includes(alias)).sort((a,b)=>b[0].length-a[0].length);
  if(!matches.length)return "";
  const longest=matches[0][0].length;
