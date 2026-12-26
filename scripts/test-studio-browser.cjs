@@ -208,8 +208,11 @@ const stub=`window.supabase={createClient:()=>{
    assert(cancelled);
    // An incomplete scan must still be included by the single bulk button.
    await page.evaluate(()=>{
-    const oldInvoke=supabaseClient.functions,oldRpc=supabaseClient.rpc,oldLoad=loadDatabase,oldMedia=SharedMedia.contribute;
-    window.batchCalls=[];window.batchBacks=[];let scanAttempts=0;
+    const oldInvoke=supabaseClient.functions,oldRpc=supabaseClient.rpc,oldLoad=loadDatabase,oldMedia=SharedMedia.contribute,oldUpload=uploadCardImage,oldFrom=supabaseClient.from.bind(supabaseClient);
+    window.batchCalls=[];window.batchBacks=[];window.batchPhotoUploads=[];window.batchPhotoLinks=[];
+    uploadCardImage=async(file,bucket,folder)=>{window.batchPhotoUploads.push([bucket,folder]);return "fixture/"+folder+"/photo.jpg";};
+    supabaseClient.from=table=>table==="card_ownership"?{update:paths=>({eq:()=>({eq:async()=>{window.batchPhotoLinks.push(paths);return {error:null};}})})}:oldFrom(table);
+    let scanAttempts=0;
     supabaseClient.functions={invoke:async(name,options)=>{
      window.batchCalls.push([name,options.body.origin||"identify"]);
      if(name==="identify-card"){
@@ -223,7 +226,7 @@ const stub=`window.supabase={createClient:()=>{
     }};
     supabaseClient.rpc=async(name,args)=>{window.batchCalls.push([name,args.p_quantity]);return {data:{saved:true},error:null};};
     loadDatabase=async()=>{};SharedMedia.contribute=async()=>true;
-    window.restoreBatchFixture=()=>{supabaseClient.functions=oldInvoke;supabaseClient.rpc=oldRpc;loadDatabase=oldLoad;SharedMedia.contribute=oldMedia;allPrices=allPrices.filter(p=>p.card_id!=="00000000-0000-4000-8000-000000009999");allOwnership=allOwnership.filter(o=>o.card_id!=="00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|batch-pending-fixture");ownershipsByCard.delete("00000000-0000-4000-8000-000000009999");ownershipsByCard.delete("batch-pending-fixture");allCards=allCards.filter(c=>c.card_id!=="batch-pending-fixture");allSupabaseCards=allSupabaseCards.filter(c=>c.card_id!=="batch-pending-fixture");cardById.delete("batch-pending-fixture");supabaseCardById.delete("00000000-0000-4000-8000-000000009999");supabaseCardByCatalogId.delete("batch-pending-fixture");};
+    window.restoreBatchFixture=()=>{supabaseClient.functions=oldInvoke;supabaseClient.rpc=oldRpc;loadDatabase=oldLoad;SharedMedia.contribute=oldMedia;uploadCardImage=oldUpload;supabaseClient.from=oldFrom;allPrices=allPrices.filter(p=>p.card_id!=="00000000-0000-4000-8000-000000009999");allOwnership=allOwnership.filter(o=>o.card_id!=="00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|batch-pending-fixture");ownershipsByCard.delete("00000000-0000-4000-8000-000000009999");ownershipsByCard.delete("batch-pending-fixture");allCards=allCards.filter(c=>c.card_id!=="batch-pending-fixture");allSupabaseCards=allSupabaseCards.filter(c=>c.card_id!=="batch-pending-fixture");cardById.delete("batch-pending-fixture");supabaseCardById.delete("00000000-0000-4000-8000-000000009999");supabaseCardByCatalogId.delete("batch-pending-fixture");};
     BatchScanner.open();
    });
    await page.locator("[data-orientation]").click();
@@ -243,6 +246,8 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("[data-save]").click();
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="add_scanned_card_copy"));
    await page.locator(".batch-scanner").waitFor({state:"detached"});
+   assert.deepEqual(await page.evaluate(()=>window.batchPhotoUploads.map(x=>x[1])),["front","back"]);
+   assert.deepEqual(await page.evaluate(()=>Object.keys(window.batchPhotoLinks[0]).sort()),["back_photo_path","front_photo_path"]);
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="refresh-card-price"));
    await page.waitForFunction(()=>allPrices.some(p=>p.card_id==="00000000-0000-4000-8000-000000009999"&&p.estimated_value===12));
    assert.equal(await page.evaluate(()=>window.batchCalls.filter(x=>x[0]==="create-identified-card"&&x[1]==="batch").length),1);
