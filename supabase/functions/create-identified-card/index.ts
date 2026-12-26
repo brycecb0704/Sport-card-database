@@ -176,6 +176,26 @@ const key=(...parts:unknown[])=>parts.map(norm).join("|");
 const uuid=()=>crypto.randomUUID();
 const bool=(v:unknown)=>v===true||/^(yes|true|1|y)$/i.test(String(v??"").trim());
 const printRun=(v:unknown)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>0&&n<=2147483647?n:null;};
+
+const baselineBaseballTeams:string[]=["Arizona Diamondbacks","Atlanta Braves","Baltimore Orioles","Boston Red Sox","Chicago Cubs","Chicago White Sox","Cincinnati Reds","Cleveland Guardians","Colorado Rockies","Detroit Tigers","Houston Astros","Kansas City Royals","Los Angeles Angels|Angels","Los Angeles Dodgers|LA Dodgers|Dodgers","Miami Marlins","Milwaukee Brewers","Minnesota Twins","New York Mets|Mets","New York Yankees|Yankees","Oakland Athletics|Athletics","Philadelphia Phillies","Pittsburgh Pirates","San Diego Padres|Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals|Cardinals|St. Louis|St Louis","Tampa Bay Rays","Texas Rangers","Toronto Blue Jays","Washington Nationals","Brooklyn Dodgers","Cleveland Indians","California Angels","Anaheim Angels","Montreal Expos|Montréal Expos","New York Giants","Milwaukee Braves","Florida Marlins","St. Louis Browns|St Louis Browns|Browns","Tampa Bay Devil Rays","Philadelphia Athletics","Washington Senators","Kansas City Athletics","Homestead Grays","New York Mets","Yomiuri Giants|Tokyo Yomiuri Giants","Hanshin Tigers","Yokohama DeNA BayStars|DeNA BayStars","Hiroshima Toyo Carp|Hiroshima Carp","Tokyo Yakult Swallows|Yakult Swallows","Chunichi Dragons","Fukuoka SoftBank Hawks|SoftBank Hawks","Hokkaido Nippon-Ham Fighters|Nippon-Ham Fighters","Chiba Lotte Marines|Lotte Marines","Tohoku Rakuten Golden Eagles|Rakuten Golden Eagles","Saitama Seibu Lions|Seibu Lions","Orix Buffaloes","Japan National Team|Team Japan","LSU Tigers|LSU|Louisiana State Tigers","Texas Longhorns|Texas","Florida Gators|Florida","Tennessee Volunteers|Tennessee","Vanderbilt Commodores|Vanderbilt","Arkansas Razorbacks|Arkansas","Ole Miss Rebels|Ole Miss","Mississippi State Bulldogs|Mississippi State","Alabama Crimson Tide|Alabama","Auburn Tigers|Auburn","Georgia Bulldogs|Georgia","Kentucky Wildcats|Kentucky","South Carolina Gamecocks|South Carolina","Texas A&M Aggies|Texas A&M","Missouri Tigers|Missouri","Oklahoma Sooners|Oklahoma","Florida State Seminoles|Florida State","Miami Hurricanes|Miami (FL)","Clemson Tigers|Clemson","Virginia Cavaliers|Virginia","North Carolina Tar Heels|North Carolina","Wake Forest Demon Deacons|Wake Forest","Duke Blue Devils|Duke","Georgia Tech Yellow Jackets|Georgia Tech","Louisville Cardinals|Louisville","NC State Wolfpack|NC State","East Carolina Pirates|East Carolina","Stanford Cardinal|Stanford","UCLA Bruins|UCLA","USC Trojans|USC","Oregon Ducks|Oregon","Oregon State Beavers|Oregon State","Arizona Wildcats|Arizona","Arizona State Sun Devils|Arizona State","Cal State Fullerton Titans|Cal State Fullerton","UC Santa Barbara Gauchos|UC Santa Barbara","Texas Tech Red Raiders|Texas Tech","TCU Horned Frogs|TCU","Baylor Bears|Baylor","Oklahoma State Cowboys|Oklahoma State","Nebraska Cornhuskers|Nebraska","Michigan Wolverines|Michigan","Michigan State Spartans|Michigan State","Ohio State Buckeyes|Ohio State","Indiana Hoosiers|Indiana","Illinois Fighting Illini|Illinois","Maryland Terrapins|Maryland","Penn State Nittany Lions|Penn State","Notre Dame Fighting Irish|Notre Dame","Coastal Carolina Chanticleers|Coastal Carolina","Dallas Baptist Patriots|Dallas Baptist","Rice Owls|Rice","Houston Cougars|Houston","Louisiana Ragin' Cajuns|Louisiana","Cal Bears|California Golden Bears"];
+const baselineOtherTeams:Record<string,string[]>={"football":["Dallas Cowboys","Kansas City Chiefs","Philadelphia Eagles","Green Bay Packers","San Francisco 49ers","Buffalo Bills","Chicago Bears","New York Giants","New York Jets","Pittsburgh Steelers","Baltimore Ravens","Cincinnati Bengals","Detroit Lions","Minnesota Vikings","Denver Broncos","Los Angeles Rams","Los Angeles Chargers","Seattle Seahawks","Miami Dolphins","New England Patriots","Tampa Bay Buccaneers","Houston Texans","Atlanta Falcons","New Orleans Saints","Carolina Panthers","Jacksonville Jaguars","Indianapolis Colts","Tennessee Titans","Cleveland Browns","Las Vegas Raiders","Arizona Cardinals","Washington Commanders","New York Jets"],"basketball":["Los Angeles Lakers","Boston Celtics","Chicago Bulls","Golden State Warriors","New York Knicks","Miami Heat","Dallas Mavericks","Denver Nuggets","Philadelphia 76ers","Milwaukee Bucks","Phoenix Suns","San Antonio Spurs","Los Angeles Clippers","Indiana Pacers","Cleveland Cavaliers","Oklahoma City Thunder","Houston Rockets","Orlando Magic","Minnesota Timberwolves","Memphis Grizzlies","Brooklyn Nets","Toronto Raptors","Detroit Pistons","Atlanta Hawks","Charlotte Hornets","Washington Wizards","Portland Trail Blazers","Utah Jazz","Sacramento Kings","New Orleans Pelicans"],"hockey":["Boston Bruins","Chicago Blackhawks","Detroit Red Wings","Toronto Maple Leafs","Montreal Canadiens","New York Rangers","Pittsburgh Penguins","Edmonton Oilers","Colorado Avalanche","Vegas Golden Knights","Tampa Bay Lightning","Dallas Stars","Florida Panthers","Washington Capitals","Carolina Hurricanes","Los Angeles Kings","Vancouver Canucks","Calgary Flames","Ottawa Senators","Winnipeg Jets","Philadelphia Flyers","New Jersey Devils","New York Islanders","St. Louis Blues","Nashville Predators","Seattle Kraken","Minnesota Wild","Buffalo Sabres","Anaheim Ducks","San Jose Sharks","Columbus Blue Jackets","Utah Mammoth"],"soccer":["Manchester United","Manchester City","Liverpool","Arsenal","Chelsea","Tottenham Hotspur|Tottenham","Newcastle United","Aston Villa","Everton","West Ham United","Real Madrid","Barcelona|FC Barcelona","Atletico Madrid","Bayern Munich","Borussia Dortmund","Paris Saint-Germain|PSG","Inter Milan","AC Milan","Juventus","Napoli","Ajax","Benfica","Porto","Celtic","Rangers","Inter Miami CF|Inter Miami","LA Galaxy","Los Angeles FC","Seattle Sounders FC","Japan National Team|Team Japan"]};
+const baselineCollegeTeams=baselineBaseballTeams.slice(baselineBaseballTeams.findIndex(x=>x.startsWith("LSU Tigers")));
+const baselineTeamKey=(v:unknown)=>clean(v,240).normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g,"").replace(/[.'’]/g,"").replace(/[^\p{L}\p{N}&]+/gu," ").trim();
+const baselineTeamMaps=new Map<string,Map<string,string>>();
+for(const [sportName,teams] of Object.entries({baseball:baselineBaseballTeams,...baselineOtherTeams}) as [string,string[]][]){
+ const map=new Map<string,string>();
+ for(const entry of [...teams,...(["football","basketball"].includes(sportName)?baselineCollegeTeams:[])]){const [name,...aliases]=entry.split("|");for(const v of [name,...aliases])map.set(baselineTeamKey(v),name);}
+ baselineTeamMaps.set(sportName,map);
+}
+function canonicalTeam(value:unknown,sportName:unknown){
+ const map=baselineTeamMaps.get(norm(sportName));if(!map)return "";
+ const keyValue=baselineTeamKey(value),exact=map.get(keyValue);if(exact)return exact;
+ if(!/^\d/.test(keyValue))return "";
+ const hits=[...map].filter(([alias])=>alias.length>=4&&keyValue.includes(alias)).sort((a,b)=>b[0].length-a[0].length);
+ if(!hits.length)return "";
+ const longest=hits[0][0].length,names=new Set(hits.filter(([alias])=>alias.length===longest).map(([,name])=>name));
+ return names.size===1?[...names][0]:"";
+}
 const variant=(v:unknown)=>/^(base|base card|regular|standard)$/.test(norm(v))?"":norm(v);
 Deno.serve(async request=>{
   if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
@@ -188,16 +208,16 @@ Deno.serve(async request=>{
   const get=async(path:string)=>{const r=await fetch(url+"/rest/v1/"+path,{headers:adminHeaders});if(!r.ok){const detail=await r.text();console.error("Catalog read failed",path.split("?")[0],r.status,detail.slice(0,400));throw Error("Catalog database read failed (HTTP "+r.status+").");}return await r.json();};
   const post=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"POST",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,status:r.status,rows:r.ok?await r.json():[],detail:r.ok?"":await r.text()};};
   const patch=async(path:string,body:unknown)=>{const r=await fetch(url+"/rest/v1/"+path,{method:"PATCH",headers:{...adminHeaders,Prefer:"return=representation"},body:JSON.stringify(body)});return {ok:r.ok,rows:r.ok?await r.json():[]};};
-  async function resolveCardTeam(value:unknown,sportId:string|null){
-    const name=clean(value,120);
-    if(!sportId||!name||/^(unknown|unconfirmed|uncertain|none|n\/a)$/i.test(name))return null;
-    const escaped=name.replace(/[\\%_]/g, ch=>"\\"+ch);
-    const teamKey=(v:unknown)=>clean(v,120).normalize("NFKC").toLowerCase();
+  async function resolveCardTeam(value:unknown,sportId:string|null,sportName:unknown){
+    const name=canonicalTeam(value,sportName);
+    if(!sportId||!name)return null;
+    const escaped=name.replace(/[\\%_]/g,ch=>"\\"+ch);
     const find=async()=>{
       const rows=await get("teams?sport_id=eq."+encodeURIComponent(sportId)+"&name=ilike."+encodeURIComponent(escaped)+"&select=id,name&limit=100");
-      return rows.find((r:Record<string,unknown>)=>teamKey(r.name)===teamKey(name))?.id??null;
+      return rows.find((r:Record<string,unknown>)=>norm(r.name)===norm(name))?.id??null;
     };
     const found=await find();if(found)return found;
+    // Only names resolved from the sport baseline may enter the shared table.
     const made=await post("teams",{name,sport_id:sportId});
     if(made.ok)return made.rows[0]?.id??null;
     return await find();
@@ -264,7 +284,7 @@ Deno.serve(async request=>{
           setId=await resolveBridgeSet(canonical.set_name,canonical.year_made,canonical.card_brand,canonical.card_series,canonical.sport,sportId,user.id);
         }
         if(!setId){skipped++;continue;}
-        const teamId=existing.team_id||await resolveCardTeam(canonical.team,sportId);
+        const teamId=existing.team_id||await resolveCardTeam(canonical.team,sportId,canonical.sport);
         const needsTrust=!existing.verified&&!existing.game_catalog_trusted;
         if(!needsTrust&&!teamId){skipped++;continue;}
         const changes:Record<string,unknown>={};
@@ -283,8 +303,9 @@ Deno.serve(async request=>{
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return json({error:"Invalid card ID"},422);
       const rows=await get("cards?id=eq."+encodeURIComponent(id)+"&select=id,sport_id,updated_at&limit=1");
       if(!rows[0]?.sport_id)return json({error:"Card needs a sport before setting its team"},422);
-      const team=await resolveCardTeam(payload.card?.team,rows[0].sport_id);
-      if(clean(payload.card?.team)&&!team)return json({error:"Team could not be resolved"},422);
+      const sportRows=await get("sports?id=eq."+encodeURIComponent(rows[0].sport_id)+"&select=name&limit=1");
+      const team=await resolveCardTeam(payload.card?.team,rows[0].sport_id,sportRows[0]?.name||"");
+      if(clean(payload.card?.team)&&!team)return json({error:"Team is not in the approved baseline for this sport"},422);
       const saved=await patch("cards?id=eq."+encodeURIComponent(id)+"&updated_at=eq."+encodeURIComponent(rows[0].updated_at),{team_id:team});
       if(!saved.ok||!saved.rows.length)return json({error:"Card changed or team could not be saved"},409);
       const teams=team?await get("teams?id=eq."+encodeURIComponent(team)+"&select=id,name&limit=1"):[];
@@ -341,7 +362,7 @@ Deno.serve(async request=>{
       }
       const setId=await resolveBridgeSet(set,year,brand,series,sport,sportId,user.id);
       const identity=key("sheets-bridge",catalogId);
-      const teamId=await resolveCardTeam(facts.team||card.team,sportId);
+      const teamId=await resolveCardTeam(facts.team||card.team,sportId,sport);
       const row={card_id:catalogId,name,team_id:teamId,card_number:number||null,year_made:year,card_brand:brand||null,
         sport_id:sportId,card_set_id:setId,card_series:series||null,
         parallel:clean(facts.parallel,80)||null,
@@ -384,7 +405,7 @@ Deno.serve(async request=>{
       Boolean(c.card_set_id&&matchingSetIds.has(String(c.card_set_id)))&&(!run||Number(c.print_run)===run));
     if(exact){
       if(!exact.team_id&&card.team){
-        const teamId=await resolveCardTeam(card.team,sportId);
+        const teamId=await resolveCardTeam(card.team,sportId,sport);
         if(teamId){
           const saved=await patch("cards?id=eq."+encodeURIComponent(exact.id)+"&team_id=is.null&updated_at=eq."+encodeURIComponent(exact.updated_at),{team_id:teamId});
           if(saved.ok&&saved.rows[0])return json({success:true,created:false,card:saved.rows[0]});
@@ -408,7 +429,7 @@ Deno.serve(async request=>{
       }
     }
     if(!setId)return json({error:"Unable to resolve the shared set. Try again."},502);
-    const teamId=await resolveCardTeam(card.team??card.team_name,sportId);
+    const teamId=await resolveCardTeam(card.team??card.team_name,sportId,sport);
     const identity=key("ai-card",name,year,brand,set,series,number,variant(parallel),sport)+(run?"|run-"+run:"");
     const slug="ai-"+identity.replace(/[^a-z0-9]+/g,"-").slice(0,110)+"-"+uuid().slice(0,8);
     const record={card_id:slug,name,team_id:teamId,card_number:number,card_set_id:setId,sport_id:sportId,year_made:year,card_brand:brand,card_series:series,parallel:parallel||null,variant_type:clean(card.variant_type,80)||null,
