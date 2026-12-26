@@ -5600,6 +5600,13 @@ function getCurrentUserOwnershipSummary() {
   }
 
 
+  function canonicalCatalogTeam(card,teamNamesById){
+    const db=getSupabaseCard(card.card_id),reference=teamNamesById?.get(String(db?.team_id||""));
+    const candidates=[reference,card.team].filter(Boolean);
+    for(const candidate of candidates){const canonical=CatalogExplorer.canonicalTeam(candidate,card.sport);if(canonical)return canonical;}
+    const readable=candidates.find(value=>!/^\\s*#?\\d/.test(String(value)));
+    return readable?clean(readable):"";
+  }
   function populateCatalogFiltersIfNeeded(){
     if(catalogFilterSource===allCards&&catalogFilterLength===allCards.length&&catalogFilterSets===allSets)return;
     catalogFilterSource=allCards;catalogFilterLength=allCards.length;catalogFilterSets=allSets;
@@ -5614,10 +5621,7 @@ function getCurrentUserOwnershipSummary() {
       if([...setSelect.options].some(o=>o.value===previous))setSelect.value=previous;
     }
     const teamNamesById=new Map(allTeams.map(t=>[String(t.id),t.name]));
-    const canonicalTeams=[...new Set(allCards.map(c=>{
-      const db=getSupabaseCard(c.card_id),reference=teamNamesById.get(String(db?.team_id||""));
-      return CatalogExplorer.canonicalTeam(reference||c.team,c.sport)||CatalogExplorer.canonicalTeam(c.team,c.sport);
-    }).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    const canonicalTeams=[...new Set(allCards.map(c=>canonicalCatalogTeam(c,teamNamesById)).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
     setSelectOptions("catalogTeam",canonicalTeams,"All teams");
     setSelectOptions("catalogBrand",uniqueValues(allCards.map(c=>c.card_brand)),"All brands");
     setSelectOptions("catalogType",uniqueValues(allCards.flatMap(c=>CatalogExplorer.cardTypes(c))),"All card types");
@@ -5903,11 +5907,7 @@ function getCurrentUserOwnershipSummary() {
     const teamNamesById=new Map(allTeams.map(t=>[String(t.id),t.name]));
     const cards=allCards.filter(card=>{
       if(sport&&clean(card.sport)!==sport||year&&String(card.year_made)!==year||brand&&clean(card.card_brand)!==brand)return false;
-      if(team){
-        const db=getSupabaseCard(card.card_id),reference=teamNamesById.get(String(db?.team_id||""));
-        const canonical=CatalogExplorer.canonicalTeam(reference||card.team,card.sport)||CatalogExplorer.canonicalTeam(card.team,card.sport);
-        if(canonical!==team)return false;
-      }
+      if(team&&canonicalCatalogTeam(card,teamNamesById)!==team)return false;
       if(set&&CatalogExplorer.catalogSetKey(card)!==set||kind&&!CatalogExplorer.cardTypes(card).includes(kind))return false;
       if(ownership==="owned"&&!CatalogExplorer.owns(card)||ownership==="missing"&&CatalogExplorer.owns(card))return false;
       return !q||CatalogExplorer.matches(q,[card.name,card.player_name,card.sport,card.team,card.card_number,card.card_series,card.card_brand,card.parallel,card.year_made,getSetName(card),card.barcode,card.print_run?"/"+card.print_run:""].join(" "));
