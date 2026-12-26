@@ -3600,6 +3600,7 @@
     modal.classList.remove("modal-open");
     modal.classList.add("hidden");
     if(id==="addCardModal")cancelBatchCardReview();
+      if(id==="studioMenuModal")unlockStudioMenuPage();
 
     if (!document.querySelector(".modal-backdrop:not(.hidden)")) {
       document.body.classList.remove("modal-active");
@@ -3617,6 +3618,7 @@
       });
 
     document.body.classList.remove("modal-active");
+    unlockStudioMenuPage();
   }
 
 
@@ -5863,7 +5865,20 @@ function getCurrentUserOwnershipSummary() {
   // HOME
   // ============================================================
 
-  function openStudioMenu(){document.getElementById("studioAdminMenu")?.classList.toggle("hidden",!AdminMode.isActive());openModal("studioMenuModal");}
+  let studioMenuScrollLock=null;
+  function lockStudioMenuPage(){
+    if(studioMenuScrollLock)return;
+    const body=document.body,y=window.scrollY||document.documentElement.scrollTop||0;
+    studioMenuScrollLock={y,position:body.style.position,top:body.style.top,width:body.style.width,overflow:body.style.overflow};
+    body.style.position="fixed";body.style.top="-"+y+"px";body.style.width="100%";body.style.overflow="hidden";
+  }
+  function unlockStudioMenuPage(){
+    if(!studioMenuScrollLock)return;
+    const body=document.body,{y,position,top,width,overflow}=studioMenuScrollLock;
+    studioMenuScrollLock=null;body.style.position=position;body.style.top=top;body.style.width=width;body.style.overflow=overflow;
+    window.scrollTo(0,y);
+  }
+  function openStudioMenu(){document.getElementById("studioAdminMenu")?.classList.toggle("hidden",!AdminMode.isActive());lockStudioMenuPage();openModal("studioMenuModal");}
   function studioNavigate(screen){closeModal("studioMenuModal");showScreen(screen);}
   function setStudioCollectionStatus(status){const select=document.getElementById("collectionPossession");if(select)select.value=status;renderCollection();}
   function studioCardPlaceholder(card){return `<div class="card-placeholder"><div class="studio-card-placeholder" aria-label="Catalog image unavailable"><span class="studio-card-year">${escapeHtml(card.year_made||"CARD")}</span><strong>${escapeHtml(card.name||"Catalog card")}</strong><small>${escapeHtml([card.card_brand,card.card_number?"#"+String(card.card_number).replace(/^#/,""):"",card.parallel].filter(Boolean).join(" · "))}</small><span class="studio-card-no-image">Image unavailable</span></div></div>`;}
