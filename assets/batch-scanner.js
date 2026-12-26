@@ -149,7 +149,7 @@ async function autoSyncPending(){
  if(navigator.onLine===false||!currentUser?.id||autoSyncBusy||typeof BatchDrafts==="undefined")return;
  if(dialog){
   if(!autoSync||!sameUser()||saving||worker)return;
-  for(const item of items)if(!item.saved&&(item.state==="waiting"||item.state==="error"&&/network|fetch|unavailable|timeout|connection/i.test(item.error))){
+  for(const item of items)if(!item.saved&&(item.state==="waiting"||item.state==="error"&&/failed to send|failed to fetch|network|fetch|offline|load failed|timeout|connection/i.test(item.error))){
    item.state="pending";item.error="";item.data=null;item.match=null;item.newCard=false;
   }
   if(items.some(item=>item.state==="pending"))void pump();
