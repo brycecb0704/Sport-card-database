@@ -128,7 +128,7 @@
       <div class="admin-queue-filters"><label>Category<select class="field" id="adminQueueCategory">${categories.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join("")}</select></label><label>Status<select class="field" id="adminQueueStatus"><option value="active">Open &amp; in review</option><option value="open">Open</option><option value="in_review">In review</option><option value="resolved">Resolved</option><option value="rejected">Rejected</option><option value="all">All statuses</option></select></label><label>Find on this page<input class="field" type="search" id="adminQueueSearch" placeholder="Player, request, collector…"></label></div>
       <div class="admin-queue-navigation"><span id="adminQueueCount" aria-live="polite"></span><div><button class="btn" type="button" id="adminQueuePrev">Previous</button><button class="btn" type="button" id="adminQueueNext">Next</button></div></div><div class="collector-review-actions"><button class="btn" type="button" id="adminSelectReviews">Select visible new-card reviews</button><button class="btn btn-primary" type="button" id="adminBulkConfirm">Confirm selected</button><span id="adminBulkResult" role="status"></span></div><div id="adminQueueItems" aria-live="polite"></div></section>
       <section data-admin-section="catalog" hidden><div class="admin-workspace-heading"><div><h3>Catalog tools</h3><p>Find an existing database card, open its profile, or check master catalog eligibility.</p></div><button class="btn" type="button" id="adminOpenCatalog">Open catalog</button></div><label>Search linked catalog cards<input class="field" type="search" id="adminCatalogSearch" placeholder="Player, year, set, card number…"></label><div id="adminCatalogResults"></div>
-      <div class="admin-tool-panel" id="setTotalsAdmin"><h3>Set totals</h3><p>Refresh counts for every database set. Published totals can be recorded with a source.</p><button type="button" class="btn btn-primary" data-refresh-totals>Update all set totals</button><p data-totals-status role="status"></p><form><label>Find set<input class="field" data-set-search type="search" placeholder="Year, brand or set"></label><label>Set<select class="field" required></select></label><label>Published total including variations<input class="field" name="total" type="number" min="1" required></label><label>Source URL<input class="field" name="source" type="url" placeholder="https://" required></label><button class="btn" type="submit">Save published total</button></form></div><div class="admin-tool-panel"><h3>Master catalog reward sync</h3><p>Compare existing Google Sheets bridge records with the master catalog. This does not change ownership.</p><button id="collectorSyncButton" type="button" class="btn btn-primary">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div></section>
+      <div class="admin-tool-panel" id="setTotalsAdmin"><h3>Set totals</h3><p>Refresh counts for every database set. Published totals can be recorded with a source.</p><button type="button" class="btn btn-primary" data-refresh-totals>Update all set totals</button><p data-totals-status role="status"></p><form><label>Find set<input class="field" data-set-search type="search" placeholder="Year, brand or set"></label><label>Set<select class="field" required></select></label><label>Published total including variations<input class="field" name="total" type="number" min="1" required></label><label>Source URL<input class="field" name="source" type="url" placeholder="https://" required></label><button class="btn" type="submit">Save published total</button></form></div><div class="admin-tool-panel" id="adminTeamRepairTool"><h3>Team baseline repair</h3><p>Recheck every catalog card against the team baseline. Clear matches are corrected automatically; uncertain team labels are kept below for review.</p><button id="adminTeamReconcileButton" type="button" class="btn btn-primary">Rescan catalog teams</button><p id="adminTeamReconcileStatus" role="status"></p><div id="adminTeamReconcileQueue"></div></div><div class="admin-tool-panel"><h3>Master catalog reward sync</h3><p>Compare existing Google Sheets bridge records with the master catalog. This does not change ownership.</p><button id="collectorSyncButton" type="button" class="btn btn-primary">Sync master catalog rewards</button><p id="collectorSyncStatus" role="status"></p></div></section>
       <section data-admin-section="users" hidden><div class="admin-workspace-heading"><div><h3>Collectors</h3><p>Current accounts and active inventory totals from the loaded database. Private purchase details are not shown.</p></div></div><p><a href="https://supabase.com/dashboard/project/nsctktkfwrxgerrjkqij/auth/users" target="_blank" rel="noopener noreferrer">Manage invitations and authentication in Supabase</a>. Passwords cannot be viewed.</p><div id="adminCollectorRows"></div></section>
       <section data-admin-section="health" hidden><div class="admin-workspace-heading"><div><h3>Catalog health</h3><p>Diagnostics from the loaded linked catalog and current price records. No automatic changes are made.</p></div></div><div id="adminHealthMetrics" class="admin-workspace-metrics"></div><label>Inspect<select class="field" id="adminHealthFilter"><option value="missing">Missing identity fields</option><option value="failed">No reliable price after lookup</option><option value="unpriced">No saved price attempt</option><option value="duplicate">Possible exact duplicates</option></select></label><div id="adminHealthRows"></div></section>
       <section data-admin-section="activity" hidden><div class="admin-workspace-heading"><div><h3>Admin activity</h3><p>Recent server-recorded moderation and account changes.</p></div><button type="button" class="btn" id="adminRefreshActivity">Refresh</button></div><div id="adminActivityRows"></div></section>
@@ -150,6 +150,7 @@
     byId("adminRefreshWorkspace").onclick=()=>{updateWorkspaceStats();if(workspaceTab==="queue")void loadQueue();};
     byId("adminOpenCatalog").onclick=()=>showScreen("catalog");
     byId("collectorSyncButton").onclick=()=>CollectorGame.syncMaster();
+    byId("adminTeamReconcileButton").onclick=runTeamReconciliation;
     byId("adminCatalogSearch").oninput=renderCatalogTools;
     byId("adminReloadData").onclick=async()=>{if(!admin())return;const button=byId("adminReloadData");button.disabled=true;try{await loadDatabase();if(admin())updateWorkspaceStats();}finally{button.disabled=false;}};
     container.querySelectorAll("[data-admin-tab]").forEach(button=>button.onclick=()=>selectWorkspaceTab(button.dataset.adminTab));
@@ -160,7 +161,7 @@
     workspace().querySelectorAll("[data-admin-tab]").forEach(b=>{const selected=b.dataset.adminTab===tab;b.classList.toggle("active",selected);b.setAttribute("aria-pressed",String(selected));});
     workspace().querySelectorAll("[data-admin-section]").forEach(e=>e.hidden=e.dataset.adminSection!==tab);
     if(tab==="queue")void loadQueue();
-    if(tab==="catalog")renderCatalogTools();
+    if(tab==="catalog")renderCatalogTools();if(tab==="catalog")void loadTeamReconciliationQueue();
     if(tab==="users"||tab==="system")updateWorkspaceStats();
     if(tab==="health")renderHealth();if(tab==="activity")void loadActivity();if(tab==="system")void loadSyncHealth();
   }
@@ -178,6 +179,45 @@
     });
     const warnings=Array.isArray(databaseLoadErrors)?databaseLoadErrors:[];
     byId("adminSystemStatus").innerHTML='<div class="admin-tool-panel"><h3>Database load</h3><p>'+safe(warnings.length?"Some data sources reported errors.":"No errors reported during the last database load.")+'</p>'+warnings.map(e=>'<p><strong>'+safe(e.table)+'</strong> · '+safe(e.message)+'</p>').join("")+'</div><div class="admin-tool-panel"><h3>Shared catalog</h3><p>'+Number(allSupabaseCards.length).toLocaleString()+' linked Supabase card records. Pricing and identification settings remain unchanged.</p></div>';
+  }
+  async function loadTeamReconciliationQueue(){
+    const target=byId("adminTeamReconcileQueue"),user=String(currentUser?.id||"");
+    if(!target||!admin())return;
+    target.textContent="Loading unmatched team labels…";
+    try{
+      const {data,error}=await supabaseClient.from("team_reconciliation_queue")
+        .select("card_id,raw_team_name,status,created_at,cards(name,year_made,card_brand,card_series,card_number,card_id)")
+        .eq("status","pending").order("created_at",{ascending:false}).limit(250);
+      if(error)throw error;
+      if(!target.isConnected||!admin()||String(currentUser.id)!==user)return;
+      target.innerHTML=(data||[]).length
+        ? "<h4>Needs review · "+data.length+(data.length===250?"+":"")+" cards</h4>"+data.map(row=>'<div class="admin-directory-row"><div><strong>'+safe(row.cards?.name||"Catalog card")+'</strong><small>'+safe([row.cards?.year_made,row.cards?.card_brand,row.cards?.card_series,row.cards?.card_number?"#"+row.cards.card_number:"",row.raw_team_name].filter(Boolean).join(" · "))+'</small></div></div>').join("")
+        : "<p>No unmatched team labels are waiting for review.</p>";
+    }catch(error){
+      if(target.isConnected&&admin())target.textContent="Could not load the review list. Apply migrations 036 and 037, then retry.";
+      console.error("Team reconciliation queue unavailable",error);
+    }
+  }
+  let teamReconcileBusy=false;
+  async function runTeamReconciliation(){
+    const button=byId("adminTeamReconcileButton"),status=byId("adminTeamReconcileStatus"),user=String(currentUser?.id||"");
+    if(!admin()||teamReconcileBusy)return;
+    if(!confirm("Recheck all catalog team links? Known matches will be corrected. Unmatched labels will be saved for review and detached from the team link."))return;
+    teamReconcileBusy=true;button.disabled=true;status.textContent="Checking catalog cards…";
+    try{
+      const {data,error}=await supabaseClient.rpc("admin_reconcile_catalog_teams");
+      if(error)throw error;
+      if(!admin()||String(currentUser.id)!==user)return;
+      status.textContent="Checked "+Number(data?.scanned||0).toLocaleString()+" cards · corrected "+Number(data?.corrected||0).toLocaleString()+" team links · "+Number(data?.unmatched||0).toLocaleString()+" unmatched labels kept for review.";
+      notify("Catalog team rescan complete.","success");
+      await loadDatabase();
+      if(admin()){updateWorkspaceStats();renderCatalogTools();await loadTeamReconciliationQueue();}
+    }catch(error){
+      if(admin()&&String(currentUser.id)===user){
+        status.textContent="Rescan failed. Apply migrations 036 and 037, then retry.";
+        notify("Team rescan failed: "+String(error?.message||error),"error");
+      }
+    }finally{teamReconcileBusy=false;if(button?.isConnected)button.disabled=false;}
   }
   function renderCatalogTools(){
     const target=byId("adminCatalogResults");if(!target||!admin())return;
