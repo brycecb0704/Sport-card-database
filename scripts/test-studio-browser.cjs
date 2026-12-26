@@ -210,8 +210,10 @@ const stub=`window.supabase={createClient:()=>{
    await page.evaluate(()=>{
     const oldInvoke=supabaseClient.functions,oldRpc=supabaseClient.rpc,oldLoad=loadDatabase,oldMedia=SharedMedia.contribute,oldUpload=uploadCardImage,oldFrom=supabaseClient.from.bind(supabaseClient);
     window.batchCalls=[];window.batchBacks=[];window.batchPhotoUploads=[];window.batchPhotoLinks=[];
-    uploadCardImage=async(file,bucket,folder)=>{window.batchPhotoUploads.push([bucket,folder]);return "fixture/"+folder+"/photo.jpg";};
-    supabaseClient.from=table=>table==="card_ownership"?{update:paths=>({eq:()=>({eq:async()=>{window.batchPhotoLinks.push(paths);return {error:null};}})})}:oldFrom(table);
+    window.installBatchPhotoMocks=()=>{
+     uploadCardImage=async(file,bucket,folder)=>{window.batchPhotoUploads.push([bucket,folder]);return "fixture/"+folder+"/photo.jpg";};
+     supabaseClient.from=table=>table==="card_ownership"?{update:paths=>({eq:()=>({eq:async()=>{window.batchPhotoLinks.push(paths);return {error:null};}})})}:oldFrom(table);
+    };
     let scanAttempts=0;
     supabaseClient.functions={invoke:async(name,options)=>{
      window.batchCalls.push([name,options.body.origin||"identify"]);
@@ -243,6 +245,7 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("[data-retry-all]:visible").waitFor();
    await page.locator("[data-retry-all]").click();
    await page.locator("[data-save]:enabled").waitFor();
+   await page.evaluate(()=>window.installBatchPhotoMocks());
    await page.locator("[data-save]").click();
    await page.waitForFunction(()=>window.batchCalls.some(x=>x[0]==="add_scanned_card_copy"));
    await page.locator(".batch-scanner").waitFor({state:"detached"});
