@@ -357,7 +357,7 @@ async function pump(){
    }catch(e){
     if(signal.aborted)break;
     item.state="error";item.error=String(e.message||e);
-    if(/failed to fetch|network|load failed|offline|connection|timeout/i.test(item.error)){autoSync=true;void persistDraft();setTimeout(()=>void autoSyncPending(),60000);}
+    if(/failed to fetch|failed to send|network|load failed|offline|connection|timeout|edge function|request failed|unavailable/i.test(item.error)){autoSync=true;void persistDraft([item]);setTimeout(()=>void autoSyncPending(),60000);}
     if([429,502,503,504].includes(e.status)||/overload|unavailable|time limit|fetch|timeout/i.test(item.error)){
      item.error="Recognition is unavailable after retry. Your captured photos are still here. Retry scans when ready.";
      for(const queued of items)if(queued.state==="pending")queued.state="waiting";
@@ -435,7 +435,7 @@ function fillReview(){
  const saved=items.filter(x=>x.saved).length;
  const retryCount=items.filter(x=>!x.saved&&["error","waiting","unresolved"].includes(x.state)).length;
  const waiting=items.filter(x=>!x.saved&&x.state==="pending").length;
- message(pending&&worker?"Identifying "+pending+" card(s)…":saved+" added · "+readyCount+" ready to add"+(retryCount||waiting?" · Scans need retry":""));
+ message(pending&&worker?"Identifying "+pending+" card(s)…":saved+" added · "+readyCount+" ready to add"+(retryCount||waiting?" · Scans need retry · Photos kept in this device's pending batch":""));
  const button=$("[data-save]");button.textContent=saving?"Adding cards…":"Add all "+readyCount+" card"+(readyCount===1?"":"s")+" to collection";
  const retryButton=$("[data-retry-all]");retryButton.hidden=!retryCount;retryButton.disabled=saving||!!worker;
  button.disabled=saving||!!worker||!!pending||!readyCount;
@@ -476,6 +476,30 @@ function returnToOrigin(){
  if(previousScreen&&typeof activeScreen!=="undefined"&&activeScreen!==previousScreen)showScreen(previousScreen);
  requestAnimationFrame(()=>window.scrollTo(0,previousScroll));
 }
+async function saveBatchPhotos(card,item){
+ if(!sameUser()||!card?.id)throw Error("Session changed before saving card photos.");
+ if(!item.blob&&!item.backBlob)return;
+ if(typeof uploadCardImage!=="function")throw Error("Card photo storage is unavailable. The photos remain in this pending batch.");
+ const {data:existing,error:readError}=await supabaseClient.from("card_ownership").select("front_photo_path,back_photo_path").eq("user_id",session).eq("card_id",card.id).maybeSingle();
+ if(readError)throw Error("Could not check saved card photos: "+readError.message);
+ if(!existing)throw Error("Card was added, but its collection entry could not be found to attach photos.");
+ const paths={};
+ if(item.blob&&!existing.front_photo_path){
+  const frontFile=new File([item.blob],"batch-front.jpg",{type:item.blob.type||"image/jpeg"});
+  paths.front_photo_path=await uploadCardImage(frontFile,"card-photos","front");
+ }
+ if(item.backBlob&&!existing.back_photo_path){
+  const backFile=new File([item.backBlob],"batch-back.jpg",{type:item.backBlob.type||"image/jpeg"});
+  paths.back_photo_path=await uploadCardImage(backFile,"card-photos","back");
+ }
+ if(Object.keys(paths).length){
+  if(!sameUser())throw Error("Session changed while saving card photos.");
+  const {data,error}=await supabaseClient.from("card_ownership").update(paths).eq("user_id",session).eq("card_id",card.id).select("card_id").maybeSingle();
+  if(error||!data)throw Error("Card was added, but its photo links could not be saved: "+(error?.message||"no ownership row returned"));
+  const ownership=getOwnership(card.id,session);
+  if(ownership)Object.assign(ownership,paths);
+ }
+}
 async function saveAll(){
  if(saving||worker||!sameUser())return;
  const selected=items.filter(ready);if(!selected.length)return;
@@ -487,7 +511,10 @@ async function saveAll(){
    try{
     const card=await resolveBatchCard(item);
     if(!sameUser())throw Error("Session changed.");
-    const receipt=await saveBatchOwnership(card.id,item);item.saved=true;item.error="";void persistDraft();
+    const receipt=await saveBatchOwnership(card.id,item);
+    await saveBatchPhotos(card,item);
+    item.saved=true;item.error="";item.imageNote="";
+    await persistDraft([item]);
     item.priceCardId=String(card.card_id);item.priceUuid=String(card.id);
     queueBatchPricing([item],session);
     const previous=getOwnership(card.id,session)||{};
@@ -496,7 +523,12 @@ async function saveAll(){
      const front=new File([item.blob],"front.jpg",{type:"image/jpeg"});
      void SharedMedia.contribute({card_id:card.id},card.card_id,session,{front,share:true}).catch(()=>{item.imageNote="Card saved; front image could not be saved.";});
     }
-   }catch(e){item.error=String(e.message||e);}
+   }catch(e){
+    item.error=String(e.message||e);
+    if(/failed to fetch|failed to send|network|load failed|offline|connection|timeout|edge function|request failed|unavailable/i.test(item.error)){
+     autoSync=true;await persistDraft([item]);setTimeout(()=>void autoSyncPending(),60000);
+    }
+   }
   }
  }finally{
   saving=false;fillReview();
