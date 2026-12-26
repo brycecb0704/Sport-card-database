@@ -44,12 +44,12 @@ function cardSetIdentity(c){
 const baseballTeams=[
  "Arizona Diamondbacks","Atlanta Braves","Baltimore Orioles","Boston Red Sox","Chicago Cubs","Chicago White Sox",
  "Cincinnati Reds","Cleveland Guardians","Colorado Rockies","Detroit Tigers","Houston Astros","Kansas City Royals",
- "Los Angeles Angels|Angels","Los Angeles Dodgers|LA Dodgers","Miami Marlins","Milwaukee Brewers","Minnesota Twins",
- "New York Mets","New York Yankees|Yankees","Oakland Athletics","Athletics","Philadelphia Phillies","Pittsburgh Pirates",
- "San Diego Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals|Cardinals|St. Louis|St Louis","Tampa Bay Rays",
+ "Los Angeles Angels|Angels","Los Angeles Dodgers|LA Dodgers|Dodgers","Miami Marlins","Milwaukee Brewers","Minnesota Twins",
+ "New York Mets|Mets","New York Yankees|Yankees","Oakland Athletics","Athletics","Philadelphia Phillies","Pittsburgh Pirates",
+ "San Diego Padres|Padres","San Francisco Giants","Seattle Mariners","St. Louis Cardinals|St Louis Cardinals|Cardinals|St. Louis|St Louis","Tampa Bay Rays",
  "Texas Rangers","Toronto Blue Jays","Washington Nationals","Brooklyn Dodgers","Cleveland Indians",
  "California Angels","Anaheim Angels","Montreal Expos|Montréal Expos","New York Giants","Milwaukee Braves",
- "Florida Marlins","St. Louis Browns|St Louis Browns","Tampa Bay Devil Rays","Philadelphia Athletics",
+ "Florida Marlins","St. Louis Browns|St Louis Browns|Browns","Tampa Bay Devil Rays","Philadelphia Athletics",
  "Washington Senators","Kansas City Athletics","Homestead Grays","New York Mets",
  "Yomiuri Giants|Tokyo Yomiuri Giants","Hanshin Tigers","Yokohama DeNA BayStars|DeNA BayStars",
  "Hiroshima Toyo Carp|Hiroshima Carp","Tokyo Yakult Swallows|Yakult Swallows","Chunichi Dragons",
@@ -91,7 +91,16 @@ for(const [sportName,teams] of Object.entries({baseball:baseballTeams,...otherTe
 }
 const nonSportLabels=new Set(["Border Collie","Afghan Hound","Affenpinscher","Beagle","Bichon Frise","Black Cocker Spaniel","Colored Bull Terrier","German Shepherd","Giant Schnauzer","Golden Retriever","Miniature Poodle","Shih Tzu","Sussex Spaniel","Wire Fox Terrier"].map(teamKey));
 function canonicalTeam(value,sportName){
- return teamMaps.get(norm(sportName))?.get(teamKey(value))||"";
+ const map=teamMaps.get(norm(sportName));if(!map)return "";
+ const key=teamKey(value),exact=map.get(key);if(exact)return exact;
+ // OCR occasionally prepends the card number or corrupts the city while
+ // preserving the team's nickname (for example "#260Oakland Athletics").
+ // Match the longest known alias embedded in that text; ties stay unknown.
+ const matches=[...map].filter(([alias])=>alias.length>=4&&key.includes(alias)).sort((a,b)=>b[0].length-a[0].length);
+ if(!matches.length)return "";
+ const longest=matches[0][0].length;
+ const names=new Set(matches.filter(([alias])=>alias.length===longest).map(([,name])=>name));
+ return names.size===1?[...names][0]:"";
 }
 function subjectName(c){
  // A blank explicit Sheets player_name denotes a non-player/checklist card.
