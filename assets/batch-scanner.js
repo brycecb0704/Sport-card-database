@@ -11,7 +11,7 @@ function cardCrop(w,h,landscape=false){
  const width=Math.min(w,h*ratio)*.88,height=width/ratio;
  return {x:(w-width)/2,y:(h-height)/2,width,height};
 }
-// Map the on-screen guide through object-fit: cover to the camera image.
+// Map the visible preview through object-fit: cover to the camera image.
 function visibleCardCrop(w,h,viewport,guide){
  if(!w||!h||!viewport.width||!viewport.height||!guide.width||!guide.height)return null;
  const scale=Math.max(viewport.width/w,viewport.height/h);
@@ -22,17 +22,17 @@ function visibleCardCrop(w,h,viewport,guide){
  const bottom=Math.min(h,(guide.top-viewport.top+guide.height+oy)/scale);
  return right>x&&bottom>y?{x,y,width:right-x,height:bottom-y}:null;
 }
-// Look for four long edges in a tiny copy of the guide. Favor the outside
+// Look for four long edges in a small copy of the preview. Favor the outside
 // of each edge band so printed borders don't replace the card's corners.
 function findCardBounds(pixels,w,h){
  function edge(vertical,reverse){
   const size=vertical?w:h,span=vertical?h:w;
   const stride=vertical?4:w*4,across=vertical?w*4:4;
   let best=0,offset=null;
-  for(let d=2;d<size*.33;d++){
+  for(let d=2;d<size*.43;d++){
    const base=(reverse?size-1-d:d)*stride;
    let score=0,hits=0,total=0;
-   for(let j=Math.floor(span*.22);j<span*.78;j++){
+   for(let j=Math.floor(span*.37);j<span*.63;j++){
     const i=base+j*across,a=i-2*stride,b=i+2*stride;
     const delta=(Math.abs(pixels[a]-pixels[b])+Math.abs(pixels[a+1]-pixels[b+1])+Math.abs(pixels[a+2]-pixels[b+2]))/3;
     score+=Math.min(65,delta);hits+=delta>23;total++;
@@ -46,15 +46,19 @@ function findCardBounds(pixels,w,h){
  const left=edge(true,false),right=edge(true,true),top=edge(false,false),bottom=edge(false,true);
  if([left,right,top,bottom].includes(null))return null;
  const width=1-left-right,height=1-top-bottom;
- if(Math.min(width,height)<.48||Math.abs(width/height-1)>.115)return null;
+ const ratio=width*w/(height*h);
+ if(Math.min(width,height)<.22||Math.max(width,height)<.48||
+    Math.abs(Math.max(ratio,1/ratio)-1.4)>.15)return null;
  // Allow a little tilt and preserve a margin on all four sides.
- const x=Math.max(0,left-.045),y=Math.max(0,top-.045);
- return {x,y,width:Math.min(1,1-right+.045)-x,height:Math.min(1,1-bottom+.045)-y};
+ const pad=.05*Math.min(width*w,height*h);
+ const x=Math.max(0,left-pad/w),y=Math.max(0,top-pad/h);
+ return {x,y,width:Math.min(1,1-right+pad/w)-x,height:Math.min(1,1-bottom+pad/h)-y};
 }
 
 let framing=null;
 function setupFraming(video,track){
- const guide=$(".batch-guide"),outline=$("[data-frame]"),toggle=$("[data-auto-frame]");
+ let lockedOn=false;
+ const toggle=$("[data-auto-frame]");
  const slider=$("[data-zoom]"),readout=$("[data-magnification]");
  const sample=document.createElement("canvas"),ctx=sample.getContext("2d",{willReadFrequently:true});
  let automatic=true,previous=null,timer,closed=false,changing=false;
@@ -65,7 +69,7 @@ function setupFraming(video,track){
  }catch{}
  const initial=hardware;
  function clear(){
-  previous=null;outline.hidden=true;guide.classList.remove("has-frame");
+  previous=null;lockedOn=false;
   const label=automatic?"Auto frame":"Manual";
   if(toggle.textContent!==label)toggle.textContent=label;
  }
@@ -73,8 +77,9 @@ function setupFraming(video,track){
   if(!automatic||closed||changing||video.readyState<2||document.hidden||!ctx)return null;
   const r=cropRect(video);
   if(!r||r.width<100||r.height<100)return null;
-  const w=landscape?196:140,h=landscape?140:196;
-  if(sample.width!==w){sample.width=w;sample.height=h;}
+  const scale=256/Math.max(r.width,r.height);
+  const w=Math.round(r.width*scale),h=Math.round(r.height*scale);
+  if(sample.width!==w||sample.height!==h){sample.width=w;sample.height=h;}
   ctx.drawImage(video,r.x,r.y,r.width,r.height,0,0,w,h);
   const bounds=findCardBounds(ctx.getImageData(0,0,w,h).data,w,h);
   if(!bounds)return null;
@@ -90,9 +95,7 @@ function setupFraming(video,track){
    const next=measure(),locked=stable(previous,next);
    if(!locked){clear();previous=next;return;}
    previous=next;
-   const b=next.bounds;
-   Object.assign(outline.style,{left:b.x*100+"%",top:b.y*100+"%",width:b.width*100+"%",height:b.height*100+"%"});
-   outline.hidden=false;guide.classList.add("has-frame");
+   lockedOn=true;
    if(toggle.textContent!=="Framed")toggle.textContent="Framed";
   }catch{clear();}
  }
@@ -126,7 +129,7 @@ function setupFraming(video,track){
  $("[data-lens]").hidden=false;
  timer=setInterval(scan,180);
  return {clear,stop(){closed=true;clearInterval(timer);},crop(){
-  if(!outline.hidden){
+  if(lockedOn){
    try{const next=measure();if(stable(previous,next))return next;}catch{}
   }
   return cropRect(video);
@@ -156,7 +159,7 @@ if(typeof module!=="undefined"&&module.exports){module.exports={difference,creat
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let originScreen=null,originScroll=0,backgroundLock=null;
-let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false,landscape=false;
+let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false;
 let draftId="",draftStorageFailed=false,draftWarningShown=false,closeRequested=false,autoSync=false,autoSyncBusy=false,lastAutoSync=0;
 function draftRow(item){return {id:item.id,blob:item.blob,backBlob:item.backBlob||null,name:item.name,quantity:item.quantity||1,data:item.data||null,imageNote:item.imageNote||""};}
 function persistDraft(changed=[]){
@@ -213,7 +216,7 @@ async function open(pendingOnly=false){
  if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
  if(dialog)return;
  originScreen=typeof activeScreen!=="undefined"?activeScreen:null;originScroll=window.scrollY||0;
- session=String(currentUser.id);items=[];screen="drafts";saving=false;worker=null;lastCapture=null;pendingFront=null;captureBusy=false;landscape=false;
+ session=String(currentUser.id);items=[];screen="drafts";saving=false;worker=null;lastCapture=null;pendingFront=null;captureBusy=false;
  draftId="";draftStorageFailed=false;draftWarningShown=false;closeRequested=false;autoSync=false;controller=new AbortController();
  dialog=document.createElement("dialog");dialog.className="batch-scanner";
  const current=dialog;
@@ -296,14 +299,14 @@ async function resumeDraft(id){
 }
 function renderCapture(){
  screen="capture";dialog.classList.add("batch-fullscreen");
- dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Save and close batch scanner" title="Save and close batch scanner">×</button><div><h2>Batch scanner</h2><p>Pending photos save on this device.</p></div></header>'+
- '<div class="batch-capture"><div class="batch-step-bar"><strong data-step>Front · 1 of 2</strong><button type="button" data-orientation aria-pressed="false">Rotate guide</button></div>'+
- '<div class="batch-view" data-orientation-view="portrait"><video autoplay playsinline muted></video><div class="batch-guide" aria-hidden="true"><div data-frame hidden></div></div><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div></div>'+
- '<div data-lens hidden><button type="button" data-auto-frame aria-label="Automatic card framing" aria-pressed="true">Auto frame</button><input data-zoom type="range" min="1" max="4" step="0.1" value="1" aria-label="Camera zoom"><output data-magnification>1.0×</output></div>'+
- '<div class="batch-capture-strip"><div data-last></div><div class="batch-capture-info"><strong data-count></strong><p data-message role="status" aria-live="polite"></p></div></div>'+
+ dialog.innerHTML='<div class="batch-capture">'+
+ '<div class="batch-view"><video autoplay playsinline muted></video><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div>'+
+ '<div class="batch-floating-top"><button type="button" data-close aria-label="Save and close batch scanner">×</button><strong data-step>Front</strong><div data-last></div><strong data-count></strong></div>'+
+ '<p data-message role="status" aria-live="polite"></p>'+
+ '<div data-lens hidden><button type="button" data-auto-frame aria-label="Automatic card framing" aria-pressed="true">Auto frame</button><input data-zoom type="range" min="1" max="4" step="0.1" value="1" aria-label="Camera zoom"><output data-magnification>1.0×</output></div></div>'+
  '<div class="batch-pair-actions" data-pair-actions hidden><button type="button" data-retake-front>Retake front</button><button type="button" data-skip-back>Use front only</button></div></div>'+
  '<footer class="batch-capture-controls"><label class="batch-upload"><span data-upload-label>Photos</span><input type="file" data-files accept="image/*" multiple></label><div class="batch-shutter-group"><button type="button" class="batch-shutter" data-shutter disabled aria-label="Capture front"><span></span></button><small data-shutter-label>Capture front</small></div><button type="button" class="batch-primary" data-done disabled>Done</button></footer>';
- $("[data-orientation]").onclick=()=>{if(captureBusy)return;landscape=!landscape;positionGuide();};
+
  $("[data-close]").onclick=close;
  $("[data-done]").onclick=()=>{if(captureBusy)return;if(pendingFront)finishPair();stopCamera();renderReview();void pump();};
  $("[data-shutter]").onclick=()=>void capture();
@@ -330,7 +333,7 @@ function renderCapture(){
   }catch{if(dialog===current)message("Could not open the photo. Try a JPG or PNG.");}
   finally{if(dialog===current){captureBusy=false;updateCapture();if(closeRequested)close();}}
  };
- positionGuide();updateCapture();
+ updateCapture();
 }
 function discardFront(save=true){
  if(pendingFront)release(pendingFront.url);
@@ -347,10 +350,10 @@ function finishPair(backBlob=null){
 function updateCapture(){
  if(screen!=="capture"||!dialog)return;
  const paired=!!pendingFront;
- $("[data-count]").textContent=paired?"Front captured · flip card":items.length+" card"+(items.length===1?"":"s")+" captured";
+ $("[data-count]").textContent=paired?"Flip card":items.length+" card"+(items.length===1?"":"s");
  $("[data-done]").disabled=captureBusy||(!items.length&&!paired);
  $("[data-shutter]").setAttribute("aria-label",paired?"Capture back":"Capture front");
- $("[data-step]").textContent=paired?"Back · 2 of 2":"Front · 1 of 2";
+ $("[data-step]").textContent=paired?"Back":"Front";
  $("[data-shutter-label]").textContent=paired?"Capture back":"Capture front";
  $("[data-upload-label]").textContent=paired?"Back photo":"Photos";
  $("[data-files]").multiple=!paired;
@@ -358,8 +361,8 @@ function updateCapture(){
  const last=$("[data-last]"),preview=pendingFront||lastCapture;
  last.innerHTML=preview?'<img src="'+esc(preview.url)+'" alt="'+(paired?"Captured front":"Last captured card")+'">':"";
  const pending=items.filter(x=>x.state==="pending"||x.state==="reading").length;
- if(paired)message("Flip the card and capture its back.");
- else message(pending?"Identifying "+pending+" card(s)…":"Align the card inside the guide.");
+ if(paired)message("");
+ else message(pending?"Identifying "+pending+" card(s)…":"");
 }
 async function startCamera(){
  if(starting)return;const current=dialog;
@@ -370,15 +373,16 @@ async function startCamera(){
   if(dialog!==current||screen!=="capture"){incoming.getTracks().forEach(t=>t.stop());return;}
   stream=incoming;const v=$("video");v.srcObject=stream;await v.play();
   if(dialog!==current||screen!=="capture")return;
-  positionGuide();framing=setupFraming(v,incoming.getVideoTracks?.()[0]);cameraHelp("");$("[data-shutter]").disabled=false;
+  framing=setupFraming(v,incoming.getVideoTracks?.()[0]);cameraHelp("");$("[data-shutter]").disabled=false;
  }catch(e){if(dialog===current){stopCamera();cameraHelp("Camera access unavailable. Use Photos or retry.");
    const help=$("[data-camera-help]");if(help)help.onclick=()=>void startCamera();}}
  finally{starting=false;}
 }
 function cameraHelp(text){const el=$("[data-camera-help]");if(el){el.textContent=text;el.hidden=!text;}}
 function cropRect(v){
- const guide=$(".batch-guide"),rect=v.getBoundingClientRect();
- return (guide&&visibleCardCrop(v.videoWidth,v.videoHeight,rect,guide.getBoundingClientRect()))||cardCrop(v.videoWidth,v.videoHeight,landscape);
+ const view=v.closest(".batch-view").getBoundingClientRect();
+ return visibleCardCrop(v.videoWidth,v.videoHeight,v.getBoundingClientRect(),view)||
+  {x:0,y:0,width:v.videoWidth,height:v.videoHeight};
 }
 async function capture(){
  const v=$("video");if(captureBusy||!v?.videoWidth||items.length>=MAX)return;
@@ -415,12 +419,7 @@ async function normalize(file){
 function blobFrom(canvas,quality=.86){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("Capture failed.")),"image/jpeg",quality));}
 
 function label(c){return [c.name,c.year_made,getSetName(c)||c.set_name,c.card_number?"#"+c.card_number:"",c.parallel].filter(Boolean).join(" · ");}
-function positionGuide(){
- framing?.clear();
- const view=$("[data-orientation-view]"),toggle=$("[data-orientation]");
- if(view)view.dataset.orientationView=landscape?"landscape":"portrait";
- if(toggle){toggle.setAttribute("aria-pressed",String(landscape));toggle.textContent=landscape?"Use portrait":"Rotate guide";}
-}
+
 
 async function pump(){
  if(worker||!dialog)return worker;
