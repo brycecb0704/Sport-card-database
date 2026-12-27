@@ -188,8 +188,3 @@
 }
 .batch-floating-top [data-rotate-guide]{flex:none}
 .batch-floating-top [data-rotate-guide][aria-pressed="true"]{color:#95fac7;border-color:#95fac7}
-
-/* Keep status labels clear of card corners, including landscape scans. */
-.batch-tile .batch-tile-image{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:5px;padding:6px;height:190px}
-.batch-tile .batch-tile-image span{position:static;justify-self:center}
-@media(max-width:540px){.batch-tile .batch-tile-image{height:155px}}
