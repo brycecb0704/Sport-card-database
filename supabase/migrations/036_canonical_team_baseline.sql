@@ -81,6 +81,14 @@ on conflict (name) do nothing;
 insert into public.team_baseline(sport_id,alias_name,alias_key,canonical_name)
 select s.id, v.alias_name, public.team_baseline_key(v.alias_name), v.canonical_name
 from (values
+  ('baseball', 'Rockies', 'Colorado Rockies'),
+  ('baseball', 'Blue Jays', 'Toronto Blue Jays'),
+  ('baseball', 'St. L. Cardinals', 'St. Louis Cardinals'),
+  ('football', 'Syracuse Orange', 'Syracuse Orange'),
+  ('football', 'Syracuse', 'Syracuse Orange'),
+  ('football', 'Wyoming Cowboys', 'Wyoming Cowboys'),
+  ('football', 'University of Wyoming', 'Wyoming Cowboys'),
+  ('basketball', 'Indiana University', 'Indiana Hoosiers'),
   ('baseball', 'Arizona Diamondbacks', 'Arizona Diamondbacks'),
   ('baseball', 'Atlanta Braves', 'Atlanta Braves'),
   ('baseball', 'Baltimore Orioles', 'Baltimore Orioles'),
@@ -631,6 +639,11 @@ select distinct b.canonical_name,b.sport_id,true
 from public.team_baseline b
 on conflict (sport_id,name) do update set active=true;
 
+-- On installations with 037, leave live links alone. The admin rescan
+-- already handles them. Only replay pending, detached cards below.
+do $initial_cleanup$
+begin
+if to_regprocedure('public.admin_reconcile_catalog_teams()') is null then
 -- Keep original unmatched labels in a private admin queue, then detach them
 -- from cards so incorrect affiliations stop leaking into user collections.
 insert into public.team_reconciliation_queue(card_id,previous_team_id,raw_team_name,sport_id,original_card_updated_at)
@@ -675,5 +688,79 @@ where exists (select 1 from public.team_reconciliation_queue q where q.previous_
     select 1 from public.team_baseline b
     where b.sport_id=t.sport_id and b.canonical_name=t.name
   );
+
+end if;
+end;
+$initial_cleanup$;
+
+-- Recover the detached records from the December review. A city alone
+-- cannot identify a franchise. Never register these cities as global aliases.
+-- A shared rule covers multiple sets with the same player/year/source.
+with reviewed(sport,player,card_year,label,team) as (
+  values
+    ('baseball', 'Paul Skenes', '2025', 'Pittsburgh', 'Pittsburgh Pirates'),
+    ('baseball', 'Vinny Castilla', '1994', 'Rockies', 'Colorado Rockies'),
+    ('baseball', 'Trevor Story', '2022', 'Colorado', 'Colorado Rockies'),
+    ('baseball', 'Carlos Delgado', '1994', 'Blue Jays', 'Toronto Blue Jays'),
+    ('baseball', 'Mike Trout', '2022', 'Los Angeles', 'Los Angeles Angels'),
+    ('baseball', 'Mike Trout', '2021', 'Los Angeles', 'Los Angeles Angels'),
+    ('baseball', 'Khris Davis', '2019', 'Oakland', 'Oakland Athletics'),
+    ('baseball', 'Roman Anthony', '2026', 'Boston', 'Boston Red Sox'),
+    ('baseball', 'Roman Anthony', '2025', 'Boston', 'Boston Red Sox'),
+    ('baseball', 'Bo Bichette', '2021', 'Blue Jays', 'Toronto Blue Jays'),
+    ('baseball', 'Kris Bryant', '2019', 'Chicago', 'Chicago Cubs'),
+    ('baseball', 'Kazuma Okamoto', '2026', 'Toronto', 'Toronto Blue Jays'),
+    ('baseball', 'Nate Pearson', '2021', 'Blue Jays', 'Toronto Blue Jays'),
+    ('baseball', 'Chipper Jones', '2026', 'Atlanta', 'Atlanta Braves'),
+    ('baseball', 'Andrew Fischer', '2026', 'Milwaukee', 'Milwaukee Brewers'),
+    ('baseball', 'Jacob Misiorowski', '2025', 'Milwaukee', 'Milwaukee Brewers'),
+    ('baseball', 'Cade Horton', '2025', 'Chicago', 'Chicago Cubs'),
+    ('baseball', 'Travis Bazzana', '2026', 'Cleveland', 'Cleveland Guardians'),
+    ('baseball', 'Chase DeLauter', '2026', 'Cleveland', 'Cleveland Guardians'),
+    ('baseball', 'Noble Meyer', '2025', 'Miami', 'Miami Marlins'),
+    ('football', 'Steve Angeli', '2025', 'Syracuse', 'Syracuse Orange'),
+    ('football', 'Michael Mayer', '2023', 'Raiders', 'Las Vegas Raiders'),
+    ('football', 'Jalen Tolbert', '2022', 'Cowboys', 'Dallas Cowboys'),
+    ('basketball', 'Trayce Jackson-Davis', '2023', 'Indiana University', 'Indiana Hoosiers'),
+    ('football', 'Josh Allen', '2023', 'University of Wyoming', 'Wyoming Cowboys'),
+    ('basketball', 'Trayce Jackson-Davis', '2024', 'San Francisco', 'Golden State Warriors'),
+    ('baseball', 'Jackson Ferris', '2026', 'Los Angeles', 'Los Angeles Dodgers'),
+    ('baseball', 'Gil Hodges', '2026', 'Brooklyn', 'Brooklyn Dodgers'),
+    ('baseball', 'Ryan Clifford', '2026', 'New York', 'New York Mets'),
+    ('baseball', 'Joe Mack', '2026', 'Miami', 'Miami Marlins'),
+    ('baseball', 'Dylan Beavers', '2026', 'Baltimore', 'Baltimore Orioles'),
+    ('baseball', 'Travis Sykora', '2026', 'Washington', 'Washington Nationals'),
+    ('baseball', 'Nolan McLean', '2026', 'New York', 'New York Mets'),
+    ('baseball', 'Drew Thorpe', '2026', 'Chicago', 'Chicago White Sox'),
+    ('baseball', 'Kristian Campbell', '2026', 'Boston', 'Boston Red Sox'),
+    ('baseball', 'Jesus Made', '2026', 'Milwaukee', 'Milwaukee Brewers'),
+    ('baseball', 'Eli Willits', '2026', 'Washington', 'Washington Nationals'),
+    ('baseball', 'Hye-Seong Kim', '2026', 'Los Angeles', 'Los Angeles Dodgers'),
+    ('baseball', 'Keibert Ruiz', '2021', 'Los Angeles', 'Los Angeles Dodgers'),
+    ('baseball', 'David Price', '2007', 'Tampa Bay', 'Tampa Bay Devil Rays'),
+    ('baseball', 'Bob Gibson', '1988', 'Cards', 'St. Louis Cardinals'),
+    ('baseball', 'Stan Musial', '1988', 'St. L. Cardinals', 'St. Louis Cardinals')
+), repaired as (
+  update public.cards c set team_id=t.id
+  from public.team_reconciliation_queue q
+  join public.sports s on s.id=q.sport_id
+  join reviewed r on r.sport=lower(s.name)
+    and public.team_baseline_key(q.raw_team_name)=public.team_baseline_key(r.label)
+  join public.teams t on t.sport_id=s.id and t.name=r.team and t.active
+  where q.status='pending' and c.id=q.card_id and c.sport_id=q.sport_id
+    and c.team_id is null and c.year_made::text=r.card_year
+    and public.team_baseline_key(c.name)=public.team_baseline_key(r.player)
+  returning c.id
+), closed as (
+  update public.team_reconciliation_queue q
+  set status='resolved', resolved_at=now()
+  from repaired where q.card_id=repaired.id
+  returning q.card_id
+)
+-- The statement snapshot still includes the pending rows just closed.
+select count(*) as restored_team_links,
+  (select count(*) from public.team_reconciliation_queue where status='pending')
+    - count(*) as remaining_unmatched
+from closed;
 
 commit;
