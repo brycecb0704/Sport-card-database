@@ -549,6 +549,89 @@ function renderReview(){
  $("[data-save]").onclick=()=>void saveAll();
  fillReview();
 }
+// Review photos can predate live framing. Evaluate complete rectangles
+// so a desk seam or an interior stripe can't win as an isolated edge.
+function thumbnailBounds(pixels,w,h){
+ function candidates(vertical,reverse){
+  const size=vertical?w:h,span=vertical?h:w;
+  const stride=vertical?4:w*4,across=vertical?w*4:4;
+  const edges=[];
+  for(let d=2;d<size*.46;d++){
+   const pos=reverse?size-1-d:d;
+   let score=0;
+   const strengths=new Float32Array(span);
+   for(let j=0;j<span;j++){
+    const i=pos*stride+j*across,a=i-2*stride,b=i+2*stride;
+    const delta=(Math.abs(pixels[a]-pixels[b])+Math.abs(pixels[a+1]-pixels[b+1])+Math.abs(pixels[a+2]-pixels[b+2]))/3;
+    strengths[j]=Math.min(1,delta/38);
+    if(j>=span*.36&&j<span*.64)score+=strengths[j];
+   }
+   if(score>span*.055)edges.push({pos,score,strengths});
+  }
+  const selected=[];
+  for(const edge of edges.sort((a,b)=>b.score-a.score)){
+   if(selected.every(e=>Math.abs(e.pos-edge.pos)>4))selected.push(edge);
+   if(selected.length===10)break;
+  }
+  return selected;
+ }
+ function coverage(edge,a,b){
+  let sum=0;
+  for(let j=a;j<b;j++)sum+=edge.strengths[j];
+  return sum/(b-a);
+ }
+ const left=candidates(true,false),right=candidates(true,true);
+ const top=candidates(false,false),bottom=candidates(false,true);
+ let best=0,result=null;
+ for(const l of left)for(const r of right)for(const t of top)for(const b of bottom){
+  const width=r.pos-l.pos,height=b.pos-t.pos;
+  const size=Math.max(width/w,height/h);
+  if(size<.44||Math.min(width/w,height/h)<.17)continue;
+  const error=Math.abs(Math.max(width/height,height/width)-1.4);
+  if(error>.16)continue;
+  const sides=[coverage(l,t.pos,b.pos),coverage(r,t.pos,b.pos),
+   coverage(t,l.pos,r.pos),coverage(b,l.pos,r.pos)];
+  const mean=sides.reduce((sum,n)=>sum+n,0)/4;
+  if(Math.min(...sides)<.27||mean<.57)continue;
+  const score=mean+Math.sqrt(width*height/(w*h))*.5-error*1.1;
+  if(score>best){
+   best=score;
+   // Include the boundary pixels lost during downsampling.
+   const pad=Math.max(1,Math.round(Math.min(width,height)*.012));
+   const x=Math.max(0,l.pos-pad),y=Math.max(0,t.pos-pad);
+   result={x:x/w,y:y/h,width:(Math.min(w,r.pos+pad+1)-x)/w,height:(Math.min(h,b.pos+pad+1)-y)/h};
+  }
+ }
+ return result;
+}
+
+const thumbnailCache=new WeakMap();
+function frameThumbnail(item,img){
+ if(thumbnailCache.has(item.blob))return;
+ function render(){
+  if(!img.isConnected||!img.naturalWidth)return;
+  try{
+   const canvas=document.createElement("canvas");
+   const width=img.naturalWidth,height=img.naturalHeight;
+   const scale=Math.min(1,320/Math.max(width,height));
+   const w=canvas.width=Math.round(width*scale),h=canvas.height=Math.round(height*scale);
+   const ctx=canvas.getContext("2d");
+   ctx.drawImage(img,0,0,w,h);
+   const box=thumbnailBounds(ctx.getImageData(0,0,w,h).data,w,h);
+   thumbnailCache.set(item.blob,null);
+   if(!box)return;
+   const sw=width*box.width,sh=height*box.height;
+   const outputScale=Math.min(1,480/Math.max(sw,sh));
+   canvas.width=Math.round(sw*outputScale);canvas.height=Math.round(sh*outputScale);
+   ctx.drawImage(img,width*box.x,height*box.y,sw,sh,0,0,canvas.width,canvas.height);
+   const preview=canvas.toDataURL("image/jpeg",.92);
+   thumbnailCache.set(item.blob,preview);
+   img.src=preview;
+  }catch{ /* Keep the original preview when decoding is unavailable. */ }
+ }
+ if(img.complete)render();else img.addEventListener("load",render,{once:true});
+}
+
 function fillReview(){
  const list=$("[data-list]");if(!list)return;
  const pending=items.filter(x=>x.state==="pending"||x.state==="reading").length;
@@ -564,7 +647,7 @@ function fillReview(){
  list.innerHTML=items.map((item,i)=>{
   const d=item.data||{},title=d.name||"Card "+(i+1);
   const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):item.match?"Exact match":item.newCard?"New card":"Needs another scan";
-  return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
+  return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(thumbnailCache.get(item.blob)||item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
   '<div class="batch-tile-body"><strong>'+esc(title)+'</strong>'+
   (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
   (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':!item.saved&&ready(item)?'':"")+
@@ -579,6 +662,7 @@ function fillReview(){
  }).join("");
  for(const row of list.querySelectorAll("[data-i]")){
   const item=items[Number(row.dataset.i)];
+  frameThumbnail(item,row.querySelector(".batch-tile-image img"));
   const qty=row.querySelector("[data-qty]");if(qty)qty.onchange=()=>{item.quantity=Math.max(1,Math.min(100,Math.floor(Number(qty.value)||1)));qty.value=item.quantity;void persistDraft([item]);};
   const remove=row.querySelector("[data-remove]");if(remove)remove.onclick=()=>{if(saving||item.state==="reading")return;release(item.url);items.splice(items.indexOf(item),1);void persistDraft();fillReview();};
   const retry=row.querySelector("[data-retry]");if(retry)retry.onclick=()=>{if(saving||item.state==="reading")return;item.state="pending";item.match=null;item.newCard=false;item.error="";fillReview();void pump();};
