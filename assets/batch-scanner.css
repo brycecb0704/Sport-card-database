@@ -176,3 +176,15 @@
  width:min(95%,430px);border-radius:24px;background:#0b1426cc;padding:4px 14px 4px 5px
 }
 .batch-fullscreen .batch-view [data-auto-frame]{border-radius:20px}
+
+/* Manual mode uses this same rectangle for live alignment and capture. */
+.batch-view [data-manual-guide]{
+ position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+ width:min(90cqw,calc(max(30cqh,100cqh - 124px) * 5 / 7));aspect-ratio:5/7;
+ border:2px solid #72f2ad;border-radius:9px;pointer-events:none
+}
+.batch-view [data-manual-guide].wide{
+ width:min(90cqw,calc(max(30cqh,100cqh - 124px) * 7 / 5));aspect-ratio:7/5
+}
+.batch-floating-top [data-rotate-guide]{flex:none}
+.batch-floating-top [data-rotate-guide][aria-pressed="true"]{color:#95fac7;border-color:#95fac7}
