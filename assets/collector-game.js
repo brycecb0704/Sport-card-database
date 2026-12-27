@@ -101,7 +101,7 @@
       if(!rows.length)return "";
       return `<details class="game-achievement-group" ${i===0?"open":""}><summary>${html(label)} · ${rows.filter(a=>a.completed).length}/${rows.length} unlocked</summary><div class="game-missions">${rows.map(card).join("")}</div></details>`;
     }).join("");
-    return `<section class="game-panel" id="collectorCommunityAchievements"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY</span><h3>Community achievements</h3></div><span>${earned} / ${items.length} unlocked</span></div>
+    return `<section class="game-panel" id="collectorCommunityAchievements"><div class="game-section-title"><div><h3>Community achievements</h3></div><span>${earned} / ${items.length} unlocked</span></div>
       <p class="game-help">Earn XP once per achievement. Community-wide milestones require at least one card in your collection or for sale.</p>${sections}</section>`;
   }
   function newGamePanels(){
@@ -111,13 +111,13 @@
     const achievements=Array.isArray(state.achievements)?state.achievements:[];
     const earned=achievements.filter(a=>a.completed).length;
     const awards=Array.isArray(state.contest_awards)?state.contest_awards:[];
-    return `<section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">DAILY CHALLENGES</span><h3>Today's challenges</h3></div><span>Refreshes ${html(resetLabel)}</span></div><div class="game-missions">${state.daily_challenges.map(challengeCard).join("")}</div><p class="game-help">Challenges rotate daily at midnight UTC. Only eligible rewards earned today count.</p></section>
-    <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">COLLECTOR COMPETITIONS</span><h3>Top collector awards</h3></div><span class="game-stars">★ ${num(state.stars)} stars</span></div>
+    return `<section class="game-panel"><div class="game-section-title"><div><h3>Today's challenges</h3></div><span>Refreshes ${html(resetLabel)}</span></div><div class="game-missions">${state.daily_challenges.map(challengeCard).join("")}</div><p class="game-help">Challenges rotate daily at midnight UTC. Only eligible rewards earned today count.</p></section>
+    <section class="game-panel"><div class="game-section-title"><div><h3>Top collector awards</h3></div><span class="game-stars">★ ${num(state.stars)} stars</span></div>
     <div class="game-prize-grid"><div><strong>Daily</strong><span>★ 1 star · +50 XP</span></div><div><strong>Weekly</strong><span>★ 3 stars · +150 XP</span></div><div><strong>Monthly</strong><span>★ 5 stars · +400 XP</span></div></div>
     <p class="game-help">Top card and copy XP wins when each UTC period ends. Tied leaders each win. Bonus XP does not count toward the competition.</p>
     <label class="game-contest-label">Competition <select class="field" id="collectorContestKind">${[["day","Today"],["week","This week"],["month","This month"]].map(([k,l])=>'<option value="'+k+'" '+(contestKind===k?"selected":"")+'>'+l+'</option>').join("")}</select></label><div id="collectorContestRows" aria-live="polite"></div>
     ${awards.length?'<details class="game-award-history"><summary>Recent trophies</summary>'+awards.map(a=>'<div class="game-reward-row"><strong>'+html(a.kind)+' champion</strong><span>★ '+num(a.stars)+' · +'+num(a.xp)+' XP</span></div>').join("")+'</details>':""}</section>
-    <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">COLLECTOR ACHIEVEMENTS</span><h3>Achievements</h3></div><span>${earned} / ${achievements.length} unlocked</span></div><div class="game-missions">${achievements.map(challengeCard).join("")}</div></section>`;
+    <section class="game-panel"><div class="game-section-title"><div><h3>Achievements</h3></div><span>${earned} / ${achievements.length} unlocked</span></div><div class="game-missions">${achievements.map(challengeCard).join("")}</div></section>`;
   }
   function bindContest(){
     const select=document.getElementById("collectorContestKind");
@@ -162,7 +162,7 @@
       ${typeof CollectorXpGoals!=="undefined"?CollectorXpGoals.panel():""}
       ${communityAchievementPanel()}
       ${newGamePanels()}
-      <section class="game-panel"><div class="game-section-title"><div><span class="game-kicker">WEEKLY MISSIONS</span><h3>This week’s challenges</h3></div><span>Resets ${html(resetLabel)} · ${num(state.weekly_current_bonus)} bonus XP</span></div><div class="game-missions">${missionCards}</div></section>
+      <section class="game-panel"><div class="game-section-title"><div><h3>This week’s challenges</h3></div><span>Resets ${html(resetLabel)} · ${num(state.weekly_current_bonus)} bonus XP</span></div><div class="game-missions">${missionCards}</div></section>
       <section class="game-panel"><div class="game-section-title"><h3>Collection milestones</h3><span>Earn bonus XP by collecting unique cards</span></div><div class="game-achievements">${badges}</div></section>
       <section class="game-panel"><div class="game-section-title"><h3>Recent rewards</h3></div>${recent||'<div class="game-empty">Your first eligible card unlocks your first reward.</div>'}</section>`;
   }
@@ -233,7 +233,7 @@
   function renderLeaderboard(){
     const el=document.getElementById("leaderboardResults");if(!el)return;
     el.innerHTML=`<div class="game-view-tabs" role="group" aria-label="Game Center view"><button type="button" data-game-view="progress">My progress</button><button type="button" data-game-view="rankings">Leaderboards</button></div><div id="collectorGameProgress" aria-live="polite">${fullMarkup()}</div>
-      <section id="collectorRankingPanel" class="game-panel game-rank-panel"><div class="game-section-title"><div><span class="game-kicker">COMMUNITY COMPETITION</span><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
+      <section id="collectorRankingPanel" class="game-panel game-rank-panel"><div class="game-section-title"><div><h3>Leaderboards</h3></div><button type="button" class="btn" id="collectorBoardRefresh">↻ Refresh</button></div>
       ${countdownMarkup()}
       <div class="game-board-tabs" role="group" aria-label="Leaderboard type">${modes.map(m=>'<button type="button" data-game-mode="'+m[0]+'">'+html(m[1])+'</button>').join("")}</div>
       <div class="game-board-context"><button type="button" id="collectorBoardBack" class="btn hidden">← Back</button><div><h4 id="collectorBoardTitle"></h4><p id="collectorBoardDescription"></p></div><label id="collectorPeriodLabel">Period <select class="field" id="collectorPeriod"><option value="all">All-time</option><option value="week">This week</option><option value="month">This month</option></select></label></div>
