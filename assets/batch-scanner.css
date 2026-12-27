@@ -14,7 +14,6 @@
 .batch-capture{overflow:auto;min-height:0;background:#111827;color:white;padding:12px}
 .batch-view{position:relative;width:100%;max-width:500px;margin:auto;background:#182334;border-radius:12px;overflow:hidden;min-height:120px}
 .batch-view video{display:block;width:100%;height:auto;min-height:120px}
-.batch-guide{position:absolute;left:14%;top:6%;width:72%;height:88%;border:2px solid #72f2ad;border-radius:9px;box-shadow:0 0 0 999px #0005;pointer-events:none}
 .batch-camera-help{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;background:#182334;color:white;cursor:pointer}
 .batch-camera-help[hidden]{display:none}
 .batch-flash{position:absolute;inset:0;background:white;opacity:0;pointer-events:none}
@@ -66,7 +65,6 @@
 .batch-scanner .batch-view{width:min(100%,37dvh,390px);max-width:none;min-height:0;aspect-ratio:5/7;flex:none;margin:0 auto;border:1px solid #46556b}
 .batch-scanner .batch-view[data-orientation-view="landscape"]{width:min(100%,72dvh,520px);aspect-ratio:7/5}
 .batch-scanner .batch-view video{position:absolute;inset:0;width:100%;height:100%;min-height:0;object-fit:cover}
-.batch-scanner .batch-guide{left:6%;top:6%;width:88%;height:88%;box-shadow:0 0 0 999px #0005;border-radius:8px}
 .batch-scanner .batch-capture-strip{min-height:38px;margin:0;gap:10px}
 .batch-capture-strip [data-last]:empty{display:none}
 .batch-capture-strip img{width:34px;height:46px;display:block}
@@ -118,13 +116,6 @@
  aspect-ratio:auto;margin:0;border:0;border-radius:0;container-type:size
 }
 .batch-fullscreen .batch-view video{object-fit:cover}
-.batch-scanner.batch-fullscreen .batch-guide{
- left:50%;top:50%;transform:translate(-50%,-50%);height:auto;
- width:min(88cqw,calc(88cqh * 5 / 7));aspect-ratio:5/7
-}
-.batch-scanner.batch-fullscreen .batch-view[data-orientation-view="landscape"] .batch-guide{
- width:min(88cqw,calc(88cqh * 7 / 5));aspect-ratio:7/5
-}
 .batch-fullscreen .batch-capture-strip{
  max-width:none;flex:none;padding:6px 12px;background:#111827
 }
@@ -155,10 +146,33 @@
 .batch-fullscreen [data-auto-frame][aria-pressed="true"]{color:#95fac7;background:#103932;border-color:#398469}
 .batch-fullscreen input[data-zoom]{flex:1;min-width:0;width:0;margin:0;padding:0;height:38px;accent-color:#72f2ad;touch-action:none}
 .batch-fullscreen [data-magnification]{font-variant-numeric:tabular-nums;min-width:42px;text-align:right}
-.batch-scanner.batch-fullscreen .batch-guide.has-frame{border-color:#ffffff60;box-shadow:none}
-.batch-fullscreen [data-frame]{position:absolute;box-sizing:border-box;border:2px solid #72f2ad;border-radius:7px;box-shadow:0 0 0 999px #0006}
+
 @media(max-height:500px){
  .batch-fullscreen .batch-header p,.batch-fullscreen .batch-capture-info p{display:none}
  .batch-scanner.batch-fullscreen .batch-capture{overflow-y:auto}
- .batch-scanner.batch-fullscreen .batch-view[data-orientation-view]{min-height:145px}
+ .batch-scanner.batch-fullscreen .batch-view{min-height:150px}
 }
+
+/* Keep camera tools over the video without reserving preview height. */
+.batch-fullscreen .batch-floating-top{
+ position:absolute;inset:max(8px,env(safe-area-inset-top)) 12px auto;
+ display:flex;align-items:center;gap:8px;color:white;pointer-events:none
+}
+.batch-fullscreen .batch-floating-top button{
+ pointer-events:auto;color:white;background:#0b1426cc;border:1px solid #ffffff55;
+ border-radius:50%;width:44px;height:44px;font-size:25px;padding:0
+}
+.batch-floating-top strong{padding:7px 12px;border-radius:20px;background:#0b1426cc;font-size:14px}
+.batch-floating-top [data-step]{background:#2245cf;margin-right:auto}
+.batch-floating-top [data-last]:empty{display:none}
+.batch-floating-top img{display:block;width:30px;height:40px;object-fit:cover;border:1px solid white;border-radius:5px}
+.batch-fullscreen .batch-view [data-message]{
+ position:absolute;bottom:68px;left:50%;transform:translateX(-50%);width:max-content;
+ max-width:95%;text-align:center;background:#0b1426da;color:white;font-size:13px;border-radius:14px;padding:5px 10px
+}
+.batch-view [data-message]:empty{display:none}
+.batch-fullscreen .batch-view [data-lens]:not([hidden]){
+ position:absolute;bottom:10px;left:50%;transform:translateX(-50%);
+ width:min(95%,430px);border-radius:24px;background:#0b1426cc;padding:4px 14px 4px 5px
+}
+.batch-fullscreen .batch-view [data-auto-frame]{border-radius:20px}
