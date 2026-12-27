@@ -184,6 +184,7 @@ function setupFraming(video,track){
  };
  toggle.onclick=()=>{
   automatic=!automatic;guide.hidden=rotate.hidden=automatic;
+  toggle.textContent=automatic?"Auto frame":"Manual";
   toggle.setAttribute("aria-pressed",String(automatic));clear();
  };
  $("[data-lens]").hidden=false;
@@ -216,6 +217,7 @@ function createGate(){
 if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop,visibleCardCrop,findCardBounds};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let singleCapture=null;
 let originScreen=null,originScroll=0,backgroundLock=null;
 let dialog=null,stream=null,items=[],session="",screen="capture",worker=null,saving=false,starting=false,controller=null,urls=new Set(),lastCapture=null,pendingFront=null,captureBusy=false;
 let draftId="",draftStorageFailed=false,draftWarningShown=false,closeRequested=false,autoSync=false,autoSyncBusy=false,lastAutoSync=0;
@@ -268,9 +270,9 @@ function close(){
  if(saving){message("Saving cards. Please wait.");return;}
  void persistDraft();
  controller?.abort();stopCamera();for(const u of urls)URL.revokeObjectURL(u);urls.clear();
- dialog?.close();dialog?.remove();dialog=null;unlockBackground();items=[];worker=null;lastCapture=null;pendingFront=null;captureBusy=false;draftId="";autoSync=false;
+ dialog?.close();dialog?.remove();dialog=null;singleCapture=null;unlockBackground();items=[];worker=null;lastCapture=null;pendingFront=null;captureBusy=false;draftId="";autoSync=false;
 }
-async function open(pendingOnly=false){
+async function open(pendingOnly=false,onPair=null){
  if(!currentUser?.id){showToast("Sign in to scan cards.","error");return;}
  if(dialog)return;
  originScreen=typeof activeScreen!=="undefined"?activeScreen:null;originScroll=window.scrollY||0;
@@ -280,6 +282,11 @@ async function open(pendingOnly=false){
  const current=dialog;
  document.body.appendChild(dialog);lockBackground();dialog.showModal();
  dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
+ if(onPair){
+  singleCapture=onPair;
+  dialog.addEventListener("keydown",e=>{if(e.key==="Escape")e.stopPropagation();});
+  renderCapture();void startCamera();return;
+ }
  dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close">×</button><div><h2>Pending batches</h2><p>Loading saved photos…</p></div></header>';
  $("[data-close]").onclick=close;
  let drafts=[];
@@ -367,7 +374,10 @@ function renderCapture(){
  '<footer class="batch-capture-controls"><label class="batch-upload"><span data-upload-label>Photos</span><input type="file" data-files accept="image/*" multiple></label><div class="batch-shutter-group"><button type="button" class="batch-shutter" data-shutter disabled aria-label="Capture front"><span></span></button><small data-shutter-label>Capture front</small></div><button type="button" class="batch-primary" data-done disabled>Done</button></footer>';
 
  $("[data-close]").onclick=close;
- $("[data-done]").onclick=()=>{if(captureBusy)return;if(pendingFront)finishPair();stopCamera();renderReview();void pump();};
+ if(singleCapture){
+  $("[data-close]").setAttribute("aria-label","Close card camera");
+  $("[data-done]").style.visibility="hidden";
+ }else $("[data-done]").onclick=()=>{if(captureBusy)return;if(pendingFront)finishPair();stopCamera();renderReview();void pump();};
  $("[data-shutter]").onclick=()=>void capture();
  $("[data-retake-front]").onclick=()=>{if(captureBusy)return;discardFront();updateCapture();};
  $("[data-skip-back]").onclick=()=>{if(captureBusy)return;finishPair();};
@@ -404,18 +414,28 @@ function stageFront(blob,name){
 }
 function finishPair(backBlob=null){
  if(!pendingFront)return;
- const front=pendingFront;discardFront(false);add(front.blob,front.name,backBlob,front.id);updateCapture();
+ const front=pendingFront;
+ if(singleCapture){
+  const deliver=singleCapture;
+  captureBusy=false;
+  if(!closeRequested&&sameUser()){
+   try{deliver(front.blob,backBlob);}
+   catch{message("Could not attach photos. Try uploading instead.");return;}
+  }
+  close();return;
+ }
+ discardFront(false);add(front.blob,front.name,backBlob,front.id);updateCapture();
 }
 function updateCapture(){
  if(screen!=="capture"||!dialog)return;
  const paired=!!pendingFront;
- $("[data-count]").textContent=paired?"Flip card":items.length+" card"+(items.length===1?"":"s");
+ $("[data-count]").textContent=paired?"Flip card":singleCapture?"1 of 2":items.length+" card"+(items.length===1?"":"s");
  $("[data-done]").disabled=captureBusy||(!items.length&&!paired);
  $("[data-shutter]").setAttribute("aria-label",paired?"Capture back":"Capture front");
  $("[data-step]").textContent=paired?"Back":"Front";
  $("[data-shutter-label]").textContent=paired?"Capture back":"Capture front";
  $("[data-upload-label]").textContent=paired?"Back photo":"Photos";
- $("[data-files]").multiple=!paired;
+ $("[data-files]").multiple=!paired&&!singleCapture;
  $("[data-pair-actions]").hidden=!paired;
  const last=$("[data-last]"),preview=pendingFront||lastCapture;
  last.innerHTML=preview?'<img src="'+esc(preview.url)+'" alt="'+(paired?"Captured front":"Last captured card")+'">':"";
@@ -424,9 +444,9 @@ function updateCapture(){
  else message(pending?"Identifying "+pending+" card(s)…":"");
 }
 async function startCamera(){
- if(starting)return;const current=dialog;
+ if(starting===dialog)return;const current=dialog;
  if(!navigator.mediaDevices?.getUserMedia){cameraHelp("Camera unavailable. Use Photos to upload.");return;}
- starting=true;
+ starting=current;
  try{
   const incoming=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:1440}},audio:false});
   if(dialog!==current||screen!=="capture"){incoming.getTracks().forEach(t=>t.stop());return;}
@@ -435,7 +455,7 @@ async function startCamera(){
   framing=setupFraming(v,incoming.getVideoTracks?.()[0]);cameraHelp("");$("[data-shutter]").disabled=false;
  }catch(e){if(dialog===current){stopCamera();cameraHelp("Camera access unavailable. Use Photos or retry.");
    const help=$("[data-camera-help]");if(help)help.onclick=()=>void startCamera();}}
- finally{starting=false;}
+ finally{if(starting===current)starting=false;}
 }
 function cameraHelp(text){const el=$("[data-camera-help]");if(el){el.textContent=text;el.hidden=!text;}}
 function cropRect(v,area=v.closest(".batch-view")){
@@ -834,5 +854,5 @@ async function saveBatchOwnership(cardId,item){
  return inserted.data;
 }
 
-root.BatchScanner={open,openPending:()=>open(true),close};
+root.BatchScanner={open,openSingle:onPair=>open(false,onPair),openPending:()=>open(true),close};
 })(globalThis);
