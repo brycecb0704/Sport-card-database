@@ -2157,6 +2157,31 @@
  #addCardModal #addCardChoiceMode .simple-add-option{grid-column:1/-1;min-height:54px;padding:12px 14px}
 }
 </style>
+<style>
+@media(max-width:800px){
+  @supports selector(nav:has(button.active)) {
+    .mobile-collector-nav button.active::after{content:none}
+    .mobile-collector-nav::after{
+      content:"";position:absolute;grid-column:1/2;grid-row:1/2;left:0;bottom:4px;
+      width:100%;height:3px;pointer-events:none;opacity:0;
+      background:linear-gradient(#244bdd,#244bdd) center/13px 100% no-repeat;
+      transform:translateX(var(--tab-position,0%));
+    }
+    .mobile-collector-nav:has(button.active)::after{opacity:1}
+    .mobile-collector-nav:has([data-screen="collection"].active){--tab-position:100%}
+    .mobile-collector-nav:has([data-screen="community"].active){--tab-position:300%}
+    .mobile-collector-nav:has([data-screen="leaderboard"].active){--tab-position:400%}
+  }
+}
+@media(max-width:800px) and (prefers-reduced-motion:no-preference){
+  .mobile-collector-nav::after{transition:transform 230ms cubic-bezier(.22,1,.36,1),opacity 120ms}
+  .mobile-collector-nav button{transition:color 160ms}
+  .mobile-collector-nav .studio-mobile-add-icon{transition:transform 130ms}
+  .mobile-collector-nav button:active .studio-mobile-add-icon{transform:scale(.93)}
+  #addCardModal.modal-open>.modal{animation:openAddSheet 190ms cubic-bezier(.22,1,.36,1)}
+}
+@keyframes openAddSheet{from{opacity:.55;transform:translateY(16px)}}
+</style>
 </head>
 
 <body>
@@ -5421,9 +5446,12 @@ function getCurrentUserOwnershipSummary() {
   // NAVIGATION
   // ============================================================
 
+  let tabEntrance=null;
   function showScreen(screenName) {
     if(screenName==="admin"&&!AdminMode.isActive())screenName="home";
-    const changed=activeScreen!==screenName;
+    const previousScreen=activeScreen;
+    const changed=previousScreen!==screenName;
+    if(changed)tabEntrance?.cancel();
     if(changed)window.scrollTo(0,0);
     activeScreen =
       screenName;
@@ -5496,6 +5524,16 @@ function getCurrentUserOwnershipSummary() {
 
     try {
       renderScreen(screenName);
+      if(changed && screen.animate && window.matchMedia("(max-width:800px) and (prefers-reduced-motion:no-preference)").matches){
+        const tabs=Array.from(document.querySelectorAll(".mobile-collector-nav [data-screen]"),b=>b.dataset.screen);
+        const from=tabs.indexOf(previousScreen),to=tabs.indexOf(screenName);
+        if(from>=0 && to>=0){
+          tabEntrance=screen.animate([
+            {opacity:.55,transform:"translateX("+(to>from?14:-14)+"px)"},
+            {opacity:1,transform:"translateX(0)"}
+          ],{duration:200,easing:"cubic-bezier(.22,1,.36,1)"});
+        }
+      }
     } catch (error) {
       console.error(
         "Error rendering screen:",
