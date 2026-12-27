@@ -6716,6 +6716,7 @@ function getCurrentUserOwnershipSummary() {
             ${AdminMode.isActive()?'<button type="button" class="btn" id="adminEditSharedPrice">Edit shared price</button><button type="button" class="btn" id="adminEditCardTeam">Edit team</button>':""}
             ${selectedOwnership&&!clean(card.card_number)?'<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(card.card_id)))+')">Re-identify card</button>':""}
           </div>
+          ${AdminMode.isActive() ? `
           <div class="detail-section studio-pricing-section"><div class="studio-section-head"><div><h3>Pricing evidence</h3><p>Estimates only.</p></div><button type="button" class="btn btn-secondary" onclick="refreshCardPrice(${escapeHtml(JSON.stringify(String(card.card_id)))}, true)">${price?"Refresh price":"Get price"}</button></div>
 
             ${
@@ -6814,7 +6815,7 @@ function getCurrentUserOwnershipSummary() {
             }
 
           </div>
-
+          ` : ""}
 
           <div class="detail-section detail-identity"><h3>Card information</h3><div class="detail-fields">
             ${buildCardDetailFields(card)}
