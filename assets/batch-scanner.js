@@ -295,7 +295,7 @@ function beginDraft(){
 }
 function renderDrafts(drafts){
  screen="drafts";dialog.classList.remove("batch-fullscreen");
- dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close pending batches">×</button><div><h2>Pending batches</h2><p>Saved on this device. Nothing is added to your collection yet.</p></div></header>'+
+ dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close pending batches">×</button><div><h2>Pending batches</h2><p>Saved on this device until added.</p></div></header>'+
  '<div class="batch-review">'+(drafts.length?drafts.map(d=>'<div class="batch-draft-row"><div><strong>'+d.count+' captured card'+(d.count===1?"":"s")+'</strong><small>'+esc(new Date(d.updatedAt).toLocaleString())+'</small></div><button type="button" data-resume="'+esc(d.id)+'">Resume</button><button type="button" data-discard="'+esc(d.id)+'">Discard</button></div>').join(""):'<p>No pending batches on this device.</p>')+'</div>'+
  '<footer class="batch-review-controls"><button type="button" class="batch-primary" data-new>Start new batch</button></footer>';
  $("[data-close]").onclick=close;$("[data-new]").onclick=beginDraft;
@@ -590,7 +590,7 @@ function refresh(){
 function ready(item){return !item.saved&&item.state==="review"&&!!(item.match||item.newCard);}
 function renderReview(){
  screen="review";dialog.classList.remove("batch-fullscreen");stopCamera();
- dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close scanned cards" title="Close scanned cards">×</button><div><h2>Scanned cards</h2><p>Existing matches and new cards are handled automatically.</p></div></header>'+
+ dialog.innerHTML='<header class="batch-header"><button type="button" data-close aria-label="Close scanned cards" title="Close scanned cards">×</button><div><h2>Scanned cards</h2></div></header>'+
  '<div class="batch-review"><div data-message role="status" aria-live="polite"></div><div class="batch-grid" data-list></div></div>'+
  '<footer class="batch-review-controls"><button type="button" data-more>Add more photos</button><button type="button" data-retry-all hidden>Retry scans</button><button type="button" class="batch-primary" data-save> </button></footer>';
  $("[data-close]").onclick=close;
