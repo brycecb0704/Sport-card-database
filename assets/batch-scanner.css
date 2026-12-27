@@ -145,3 +145,20 @@
 /* Keep swipe scrolling inside the scanner instead of chaining to the page underneath. */
 .batch-scanner .batch-review,.batch-scanner .batch-capture{flex:1 1 auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 .batch-scanner[open]{overscroll-behavior:none}
+
+.batch-fullscreen [data-lens]:not([hidden]){
+ display:flex;align-items:center;gap:12px;padding:4px 12px;flex:none;background:#111827;color:white
+}
+.batch-fullscreen [data-auto-frame]{
+ width:102px;min-height:38px;padding:4px;background:#253247;border:1px solid #53647b;color:white;font-size:14px;border-radius:12px
+}
+.batch-fullscreen [data-auto-frame][aria-pressed="true"]{color:#95fac7;background:#103932;border-color:#398469}
+.batch-fullscreen input[data-zoom]{flex:1;min-width:0;width:0;margin:0;padding:0;height:38px;accent-color:#72f2ad;touch-action:none}
+.batch-fullscreen [data-magnification]{font-variant-numeric:tabular-nums;min-width:42px;text-align:right}
+.batch-scanner.batch-fullscreen .batch-guide.has-frame{border-color:#ffffff60;box-shadow:none}
+.batch-fullscreen [data-frame]{position:absolute;box-sizing:border-box;border:2px solid #72f2ad;border-radius:7px;box-shadow:0 0 0 999px #0006}
+@media(max-height:500px){
+ .batch-fullscreen .batch-header p,.batch-fullscreen .batch-capture-info p{display:none}
+ .batch-scanner.batch-fullscreen .batch-capture{overflow-y:auto}
+ .batch-scanner.batch-fullscreen .batch-view[data-orientation-view]{min-height:145px}
+}
