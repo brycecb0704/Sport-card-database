@@ -787,6 +787,16 @@
        MODALS
        ========================= */
 
+    /* Follow visible sheets, including nested dialogs and alternate close paths. */
+    html:has(.modal-backdrop:not(.hidden)),
+    body:has(.modal-backdrop:not(.hidden)) {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    .modal-backdrop, .modal-backdrop .modal, .modal-backdrop .modal-body {
+      overscroll-behavior: contain;
+    }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -3639,6 +3649,25 @@ button, a, [role="button"], summary, label, input:is([type="button"],[type="subm
   // ============================================================
   // MODALS
   // ============================================================
+
+  // On iOS, keep swipes on the dimmed area or a scroll boundary local to the sheet.
+  for (const sheet of document.querySelectorAll(".modal-backdrop")) {
+    let lastY = 0;
+    sheet.addEventListener("touchstart", e => {
+      lastY = e.touches[0].clientY;
+    }, {passive:true});
+    sheet.addEventListener("touchmove", e => {
+      if (!e.cancelable || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY, dy = y - lastY;
+      lastY = y;
+      if (!dy) return;
+      for (let el = e.target; el && el !== sheet; el = el.parentElement) {
+        if (el.scrollHeight <= el.clientHeight || !/^(auto|scroll)$/.test(getComputedStyle(el).overflowY)) continue;
+        if (dy > 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 0.5) return;
+      }
+      e.preventDefault();
+    }, {passive:false});
+  }
 
   function openModal(id) {
     const modal = document.getElementById(id);
