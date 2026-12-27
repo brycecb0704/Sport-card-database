@@ -59,6 +59,11 @@ let framing=null;
 function setupFraming(video,track){
  let lockedOn=false;
  const toggle=$("[data-auto-frame]");
+ const guide=$("[data-manual-guide]"),rotate=$("[data-rotate-guide]");
+ rotate.onclick=()=>{
+  const wide=guide.classList.toggle("wide");
+  rotate.setAttribute("aria-pressed",String(wide));
+ };
  const slider=$("[data-zoom]"),readout=$("[data-magnification]");
  const sample=document.createElement("canvas"),ctx=sample.getContext("2d",{willReadFrequently:true});
  let automatic=true,previous=null,timer,closed=false,changing=false;
@@ -124,11 +129,13 @@ function setupFraming(video,track){
   requested=Number(slider.value);readout.textContent=requested.toFixed(1)+"×";void zoom();
  };
  toggle.onclick=()=>{
-  automatic=!automatic;toggle.setAttribute("aria-pressed",String(automatic));clear();
+  automatic=!automatic;guide.hidden=rotate.hidden=automatic;
+  toggle.setAttribute("aria-pressed",String(automatic));clear();
  };
  $("[data-lens]").hidden=false;
  timer=setInterval(scan,180);
  return {clear,stop(){closed=true;clearInterval(timer);},crop(){
+  if(!automatic)return cropRect(video,guide);
   if(lockedOn){
    try{const next=measure();if(stable(previous,next))return next;}catch{}
   }
@@ -301,7 +308,8 @@ function renderCapture(){
  screen="capture";dialog.classList.add("batch-fullscreen");
  dialog.innerHTML='<div class="batch-capture">'+
  '<div class="batch-view"><video autoplay playsinline muted></video><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div>'+
- '<div class="batch-floating-top"><button type="button" data-close aria-label="Save and close batch scanner">×</button><strong data-step>Front</strong><div data-last></div><strong data-count></strong></div>'+
+ '<div data-manual-guide hidden aria-hidden="true"></div>'+
+ '<div class="batch-floating-top"><button type="button" data-close aria-label="Save and close batch scanner">×</button><strong data-step>Front</strong><button type="button" data-rotate-guide aria-label="Rotate guide" title="Rotate guide" aria-pressed="false" hidden>↻</button><div data-last></div><strong data-count></strong></div>'+
  '<p data-message role="status" aria-live="polite"></p>'+
  '<div data-lens hidden><button type="button" data-auto-frame aria-label="Automatic card framing" aria-pressed="true">Auto frame</button><input data-zoom type="range" min="1" max="4" step="0.1" value="1" aria-label="Camera zoom"><output data-magnification>1.0×</output></div></div>'+
  '<div class="batch-pair-actions" data-pair-actions hidden><button type="button" data-retake-front>Retake front</button><button type="button" data-skip-back>Use front only</button></div></div>'+
@@ -379,8 +387,8 @@ async function startCamera(){
  finally{starting=false;}
 }
 function cameraHelp(text){const el=$("[data-camera-help]");if(el){el.textContent=text;el.hidden=!text;}}
-function cropRect(v){
- const view=v.closest(".batch-view").getBoundingClientRect();
+function cropRect(v,area=v.closest(".batch-view")){
+ const view=area.getBoundingClientRect();
  return visibleCardCrop(v.videoWidth,v.videoHeight,v.getBoundingClientRect(),view)||
   {x:0,y:0,width:v.videoWidth,height:v.videoHeight};
 }
