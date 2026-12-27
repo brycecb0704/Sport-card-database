@@ -2129,7 +2129,7 @@
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/batch-drafts.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=31"></script>
+  <script src="assets/batch-scanner.js?v=32"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=8" />
@@ -3109,7 +3109,7 @@ button, a, [role="button"], summary, label, input:is([type="button"],[type="subm
                 <div class="simple-add-option-title">Batch scanner</div>
               </button>
 
-              <button type="button" class="simple-add-option" onclick="showAddCardMode('photo')">
+              <button type="button" class="simple-add-option" onclick="openSingleCardCamera()">
                 <div class="simple-add-option-icon">📷</div>
                 <div class="simple-add-option-title">Scan with AI</div>
                 
@@ -3136,21 +3136,16 @@ button, a, [role="button"], summary, label, input:is([type="button"],[type="subm
             </button>
 
             <div class="simple-add-photo-box" style="margin-top:14px;">
-              <div class="collector-scan-frame" aria-hidden="true"><span>▣</span></div>
-              <strong>Step 1 · Photograph the front</strong>
-              <div style="font-size:12px;color:var(--muted);margin:6px 0 14px;">
-                Keep the entire card in frame, with even lighting and minimal glare.
-              </div>
-
+              <button type="button" class="btn" onclick="openSingleCardCamera()">Scan again</button>
+              <label class="form-label" for="addCardPhoto" style="display:block;margin-top:12px;">Front</label>
               <input
                 id="addCardPhoto"
                 class="field"
                 type="file"
                 accept="image/*"
-                capture="environment"
                 onchange="previewAddCardPhoto(event)">
 
-              <label class="form-label" for="addCardBackPhoto" style="display:block;margin-top:12px;">Step 2 · Back of card (optional)</label>
+              <label class="form-label" for="addCardBackPhoto" style="display:block;margin-top:12px;">Back (optional)</label>
               <input
                 id="addCardBackPhoto"
                 class="field"
@@ -8227,6 +8222,7 @@ function resetAddCardForm() {
 
   if (form) {
     form.reset();
+    previewAddCardPhoto({target:document.getElementById("addCardPhoto")});
   }
 
   const ids = [
@@ -8419,12 +8415,31 @@ function showAddCardMode(mode) {
   }
 }
 
+function openSingleCardCamera(){
+  if(document.getElementById("identifyNewCardButton").disabled)return;
+  showAddCardMode("photo");
+  if(!window.BatchScanner?.openSingle)return; // Keep file uploads available on older cached builds.
+  BatchScanner.openSingle((front,back)=>{
+    const files=(blob,side)=>{
+      const transfer=new DataTransfer();
+      if(blob)transfer.items.add(new File([blob],side+".jpg",{type:blob.type||"image/jpeg"}));
+      return transfer.files;
+    };
+    const input=document.getElementById("addCardPhoto");
+    const frontFiles=files(front,"front"),backFiles=files(back,"back");
+    document.getElementById("addCardBackPhoto").files=backFiles;
+    input.files=frontFiles;
+    previewAddCardPhoto({target:input});
+  });
+}
+
 function previewAddCardPhoto(event) {
   const file = event?.target?.files?.[0];
   if(file!==identifiedFrontFile&&latestAIIdentification)clearAIIdentificationReview();
   const preview = document.getElementById("addCardPhotoPreview");
   const status = document.getElementById("addCardPhotoStatus");
 
+  if(preview?.src?.startsWith("blob:"))URL.revokeObjectURL(preview.src);
   if (!file) {
     if (preview) {
       preview.src = "";
@@ -8440,7 +8455,7 @@ function previewAddCardPhoto(event) {
   }
 
   if (status) {
-    status.textContent = file.name;
+    status.textContent = "";
   }
 }
 
@@ -8940,7 +8955,7 @@ function searchAddCardManual() {
         <div class="empty-icon">🔎</div>
         <h3>No catalog match yet</h3>
         <p>Scan the card or check outside sources.</p>
-        <button type="button" class="btn btn-primary" onclick="showAddCardMode('photo')">Identify with a photo</button>
+        <button type="button" class="btn btn-primary" onclick="openSingleCardCamera()">Identify with a photo</button>
         <a class="btn btn-secondary" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q=${encodeURIComponent(search + " sports trading card")}">Search the web ↗</a>
         <details class="manual-new-card">
           <summary>Add a missing card manually</summary>
