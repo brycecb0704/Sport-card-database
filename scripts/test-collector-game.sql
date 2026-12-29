@@ -235,7 +235,7 @@ end $$;
 \ir test-xp-ceremonies.sql
 \ir test-activity-leaderboard.sql
 \ir ../supabase/migrations/038_xp_leaderboard.sql
-do $
+do $$
 declare
  u uuid:='00000000-0000-0000-0000-000000000001';
  other_id uuid:='38000000-0000-0000-0000-000000000001';
@@ -257,6 +257,6 @@ begin
   if period_name<>'all' and exists(select 1 from jsonb_array_elements(board) r where r->>'key'=u::text and (r->>'score')::bigint>=home)
    then raise exception 'Previous bonus leaked into %',period_name;end if;
  end loop;
-end $;
+end $$;
 rollback;
 \echo Collector database tests passed.
