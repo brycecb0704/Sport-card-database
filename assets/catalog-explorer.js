@@ -54,7 +54,7 @@ const baseballTeams=[
  "Yomiuri Giants|Tokyo Yomiuri Giants","Hanshin Tigers","Yokohama DeNA BayStars|DeNA BayStars",
  "Hiroshima Toyo Carp|Hiroshima Carp","Tokyo Yakult Swallows|Yakult Swallows","Chunichi Dragons",
  "Fukuoka SoftBank Hawks|SoftBank Hawks","Hokkaido Nippon-Ham Fighters|Nippon-Ham Fighters",
- "Chiba Lotte Marines|Lotte Marines","Tohoku Rakuten Golden Eagles|Rakuten Golden Eagles",
+ "Chiba Lotte Marines|Lotte Marines|千葉ロッテマリーンズ","Tohoku Rakuten Golden Eagles|Rakuten Golden Eagles",
  "Saitama Seibu Lions|Seibu Lions","Orix Buffaloes","Japan National Team|Team Japan",
  "LSU Tigers|LSU|Louisiana State Tigers","Texas Longhorns|Texas","Florida Gators|Florida",
  "Tennessee Volunteers|Tennessee","Vanderbilt Commodores|Vanderbilt","Arkansas Razorbacks|Arkansas",
@@ -82,7 +82,7 @@ const otherTeams={
  soccer:["Manchester United","Manchester City","Liverpool","Arsenal","Chelsea","Tottenham Hotspur|Tottenham","Newcastle United","Aston Villa","Everton","West Ham United","Real Madrid","Barcelona|FC Barcelona","Atletico Madrid","Bayern Munich","Borussia Dortmund","Paris Saint-Germain|PSG","Inter Milan","AC Milan","Juventus","Napoli","Ajax","Benfica","Porto","Celtic","Rangers","Inter Miami CF|Inter Miami","LA Galaxy","Los Angeles FC","Seattle Sounders FC","Japan National Team|Team Japan"]
 };
 const collegeTeams=baseballTeams.slice(baseballTeams.findIndex(x=>x.startsWith("LSU Tigers")));
-const teamKey=v=>text(v).replace(/[.'’]/g,"").replace(/[^a-z0-9&]+/g," ").trim();
+const teamKey=v=>text(v).replace(/[.'’]/g,"").replace(/[^\p{L}\p{N}&]+/gu," ").trim();
 const teamMaps=new Map();
 for(const [sportName,teams] of Object.entries({baseball:baseballTeams,...otherTeams})){
  const map=new Map();

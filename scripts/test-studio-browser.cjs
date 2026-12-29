@@ -81,7 +81,8 @@ const stub=`window.supabase={createClient:()=>{
    await checkOverflow("home "+viewport.width);
    assert.equal(await page.locator("#statCollectionValue").innerText(),"$25.00");
    assert.equal(await page.locator("#statMyCards").innerText(),"4");
-   assert.equal(await page.locator("#studioPriceCoverage").innerText(),"2 / 4 cards priced");
+   assert.equal(await page.locator("#studioPriceCoverage").innerText(),"2 of 4 cards priced");
+   assert.equal(await page.locator("#studioCoveragePercent").innerText(),"50%");
    assert.equal(await page.locator("#studioRecentCards .studio-recent-row").count(),4);
    await page.screenshot({path:"artifacts/home-"+viewport.width+".png",fullPage:true});
    if(viewport.width<=800){await page.locator(".brand-menu").click();assert(await page.locator("#studioMenuModal").isVisible());await page.locator("#studioMenuModal button").filter({hasText:"Players"}).click();}else await page.locator("#navPlayers").click();
@@ -110,7 +111,7 @@ const stub=`window.supabase={createClient:()=>{
    await page.locator("#catalogFilterPanel").evaluate(panel=>panel.open=true);
    await page.locator("#catalogTeam").selectOption("LSU Tigers");
    assert.equal(await page.locator("#catalogResults .card-tile").count(),1);
-   await page.locator("#catalogTeam").selectOption("千葉ロッテマリーンズ");
+   await page.locator("#catalogTeam").selectOption("Chiba Lotte Marines");
    assert.equal(await page.locator("#catalogResults .card-tile").count(),1);
    await page.locator("#catalogTeam").selectOption("");
    if(viewport.width<=800)await page.locator("#catalogFilterPanel").evaluate(panel=>panel.open=false);
@@ -231,10 +232,9 @@ const stub=`window.supabase={createClient:()=>{
     window.restoreBatchFixture=()=>{supabaseClient.functions=oldInvoke;supabaseClient.rpc=oldRpc;loadDatabase=oldLoad;SharedMedia.contribute=oldMedia;uploadCardImage=oldUpload;supabaseClient.from=oldFrom;allPrices=allPrices.filter(p=>p.card_id!=="00000000-0000-4000-8000-000000009999");allOwnership=allOwnership.filter(o=>o.card_id!=="00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|00000000-0000-4000-8000-000000009999");ownershipByUserCard.delete(String(currentUser.id)+"|batch-pending-fixture");ownershipsByCard.delete("00000000-0000-4000-8000-000000009999");ownershipsByCard.delete("batch-pending-fixture");allCards=allCards.filter(c=>c.card_id!=="batch-pending-fixture");allSupabaseCards=allSupabaseCards.filter(c=>c.card_id!=="batch-pending-fixture");cardById.delete("batch-pending-fixture");supabaseCardById.delete("00000000-0000-4000-8000-000000009999");supabaseCardByCatalogId.delete("batch-pending-fixture");};
     BatchScanner.open();
    });
-   await page.locator("[data-orientation]").click();
-   assert.equal(await page.locator("[data-orientation-view]").getAttribute("data-orientation-view"),"landscape");
-   await page.locator("[data-orientation]").click();
-   assert.equal(await page.locator("[data-step]").innerText(),"Front · 1 of 2");
+   // Manual rotation is exercised with a live simulated camera in test-batch-drafts.
+   assert(await page.locator("[data-rotate-guide]").isHidden());
+   assert.equal(await page.locator("[data-step]").innerText(),"Front");
    await page.locator("[data-files]").setInputFiles({name:"scan.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
    await page.locator("[data-skip-back]:visible").waitFor();
    await page.locator("[data-files]").setInputFiles({name:"back.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64")});
