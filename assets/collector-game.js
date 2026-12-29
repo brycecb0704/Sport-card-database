@@ -52,7 +52,7 @@
   const modes=[["xp","XP"],["time","Active time"],["collection","Unique cards"],["copies","Copies"],["cards","Top cards"],["players","Top players"]];
   const boardInfo={
     time:["Active time","Tracked visible use, with a five-minute inactivity allowance. Periods reset at midnight UTC.","active time"],
-    xp:["Competitive XP","Eligible cards, additional copies and milestone rewards. Weekly and monthly windows use UTC.","XP"],
+    xp:["Competitive XP","All XP earned in the selected period, including copies, challenges, achievements, active time and contest awards. Weeks and months use UTC.","XP"],
     collection:["Largest collections","All distinct cards currently owned or listed for sale, including cards under review.","cards"],
     copies:["Most copies","All currently owned copies, including duplicates and cards under review.","copies"],
     cards:["Most valuable cards","Ranked by the current catalog estimate for one copy; details show community ownership.","estimated value per card"],

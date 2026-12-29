@@ -234,5 +234,29 @@ end $$;
 \ir test-collector-activity.sql
 \ir test-xp-ceremonies.sql
 \ir test-activity-leaderboard.sql
+\ir ../supabase/migrations/038_xp_leaderboard.sql
+do $
+declare
+ u uuid:='00000000-0000-0000-0000-000000000001';
+ other_id uuid:='38000000-0000-0000-0000-000000000001';
+ home bigint; board jsonb; actual bigint; period_name text;
+begin
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ insert into public.profiles(id,username) values(other_id,'BonusOnly');
+ insert into public.collector_bonus_awards(user_id,award_key,kind,xp,earned_at) values
+ (u,'test:prior','achievement',9400,now()-interval '45 days'),
+ (other_id,'test:current','achievement',75,now());
+ home:=(public.collector_game_state()->>'xp')::bigint;
+ board:=public.collector_game_leaderboard('xp','','all');
+ select (r->>'score')::bigint into actual from jsonb_array_elements(board) r where r->>'is_me'='true';
+ if actual is distinct from home or home<9400 then raise exception 'Home % vs board %',home,actual;end if;
+ foreach period_name in array array['all','week','month'] loop
+  board:=public.collector_game_leaderboard('xp','',period_name);
+  if not exists(select 1 from jsonb_array_elements(board) r where r->>'key'=other_id::text and (r->>'score')::bigint=75)
+   then raise exception 'Missing bonus-only collector in %',period_name;end if;
+  if period_name<>'all' and exists(select 1 from jsonb_array_elements(board) r where r->>'key'=u::text and (r->>'score')::bigint>=home)
+   then raise exception 'Previous bonus leaked into %',period_name;end if;
+ end loop;
+end $;
 rollback;
 \echo Collector database tests passed.
