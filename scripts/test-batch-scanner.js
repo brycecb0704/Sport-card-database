@@ -33,7 +33,10 @@ async function testSave(){
 }
 testSave().catch(e=>{console.error(e);process.exitCode=1;});
 
-assert(!source.includes("setInterval("),"Camera must only capture on shutter press.");
+// Framing samples the preview on a timer. Only the shutter may invoke capture.
+const shutter='$(\"[data-shutter]\").onclick=()=>void capture();';
+assert(source.includes(shutter));
+assert(!/\bcapture\b(?=\s*[(,)])/.test(source.replace(shutter,"").replace("async function capture()","")),"Unexpected automatic capture.");
 assert(source.includes('data-shutter')&&source.includes('data-done'));
 assert(source.includes("void pump()"),"Scans should start automatically after capture.");
 assert(!source.includes("Include in bulk add"),"All resolved cards are included automatically.");
@@ -111,7 +114,7 @@ console.log("Post-save navigation and pricing checks passed.");
 
 const pairSource=source.slice(source.indexOf("function discardFront("),source.indexOf("function updateCapture("));
 const paired=[];
-const pairContext=vm.createContext({crypto:{randomUUID:()=>"draft-id"},persistDraft:async()=>{},pendingFront:null,release:()=>{},urlFor:()=> "blob:front",updateCapture:()=>{},add:(...args)=>paired.push(args),items:[],MAX:50,message:()=>{}});
+const pairContext=vm.createContext({crypto:{randomUUID:()=>"draft-id"},persistDraft:async()=>{},singleCapture:null,pendingFront:null,release:()=>{},urlFor:()=> "blob:front",updateCapture:()=>{},add:(...args)=>paired.push(args),items:[],MAX:50,message:()=>{}});
 vm.runInContext(pairSource,pairContext);
 pairContext.stageFront("front","front.jpg");
 pairContext.finishPair("back");
@@ -128,9 +131,9 @@ for(const [w,h] of [[1920,1080],[1080,1920],[1000,1000]])for(const landscape of 
 }
 console.log("Centered portrait and landscape capture checks passed.");
 
-const captureHeader=source.match(/<header class="batch-header">[\s\S]*?Batch scanner[\s\S]*?<\/header>/)?.[0];
-assert(captureHeader && captureHeader.indexOf("data-close")<captureHeader.indexOf("<h2>"),"Close must be on the left of the scanner title, away from Rotate guide.");
-assert(source.includes('class="batch-step-bar"')&&source.includes('data-orientation'),'Rotate guide remains available.');
+const controls=source.match(/<div class="batch-floating-top">.*?<strong data-count>/)?.[0];
+assert(controls && controls.includes("data-close") && controls.indexOf("data-close")<controls.indexOf("data-rotate-guide"),"Close precedes rotate in the floating controls.");
+assert(source.includes('rotate.onclick=')&&source.includes('guide.classList.toggle("wide")'),'Rotate guide remains available.');
 
 const {visibleCardCrop}=require("../assets/batch-scanner.js");
 assert.deepEqual(visibleCardCrop(1000,1000,{left:0,top:0,width:500,height:500},{left:100,top:50,width:300,height:400}),{x:200,y:100,width:600,height:800});

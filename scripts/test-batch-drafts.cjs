@@ -17,11 +17,28 @@ async function install(page){
  const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{})});
  try{
   const page=await browser.newPage();await page.goto("http://127.0.0.1:"+server.address().port);await install(page);
+  // Hold a steady card through several framing samples. No shutter press yet.
+  await page.evaluate(()=>{
+   const canvas=document.createElement("canvas");canvas.width=600;canvas.height=800;
+   const ctx=canvas.getContext("2d");ctx.fillStyle="black";ctx.fillRect(0,0,600,800);
+   ctx.fillStyle="white";ctx.fillRect(100,120,400,560);
+   navigator.mediaDevices.getUserMedia=async()=>{
+    const stream=canvas.captureStream(10);
+    ctx.fillRect(100,120,400,560);
+    return stream;
+   };
+  });
+  await page.addStyleTag({content:".batch-view{width:300px;height:400px;position:relative}.batch-view video{width:100%;height:100%}[data-manual-guide]:not([hidden]){width:100px;height:140px}"});
   await page.evaluate(()=>BatchScanner.open());
-  await page.locator("dialog [data-files]").waitFor();
+  await page.locator("dialog [data-auto-frame]").filter({hasText:"Framed"}).waitFor({timeout:5000});
+  assert.equal(await page.locator("dialog [data-shutter]").getAttribute("aria-label"),"Capture front");
+  assert.equal(await page.evaluate(async()=>(await BatchDrafts.list("test-user")).length),0);
+  await page.locator("dialog [data-auto-frame]").click();
+  await page.locator("dialog [data-rotate-guide]").click();
+  assert(await page.locator("dialog [data-manual-guide].wide").isVisible());
   const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=50;c.height=70;c.getContext("2d").fillRect(0,0,50,70);return c.toDataURL("image/png").split(",")[1];});
   await page.locator("dialog [data-files]").setInputFiles({name:"front.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
-  await page.getByText("Front captured · flip card").waitFor();
+  await page.locator('dialog [data-shutter][aria-label="Capture back"]').waitFor();
   await page.waitForFunction(async()=>((await BatchDrafts.list("test-user"))[0]?.count||0)===1);
   await page.locator("dialog [data-close]").click();
   assert.equal(await page.evaluate(()=>collectionWrites),0);
