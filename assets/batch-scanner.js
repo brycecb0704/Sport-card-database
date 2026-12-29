@@ -86,7 +86,7 @@ function autoCropCapture(source){
  const w=sample.width=Math.round(W*scale),h=sample.height=Math.round(H*scale);
  const ctx=sample.getContext("2d",{willReadFrequently:true});
  let best=null;
- for(const degrees of [0,-3,3,-6,6,-9,9]){
+ for(const degrees of [0,-3,3,-6,6,-9,9,-13,13,-17,17,-21,21,-25,25,-29,29,-33,33,-37,37,-41,41,-45,45]){
   const angle=degrees*Math.PI/180;
   ctx.clearRect(0,0,w,h);ctx.save();ctx.translate(w/2,h/2);ctx.rotate(angle);
   ctx.drawImage(source,-w/2,-h/2,w,h);ctx.restore();
@@ -100,13 +100,85 @@ function autoCropCapture(source){
   }));
   if(!inside)continue;
   if(!best||box.score>best.score+.04)best={...box,angle};
-  if(!degrees&&box.score>1.12)break;
+  if(box.score>1.12)break;
  }
  if(!best)return null;
+
+ // The coarse rectangle can lock onto the printed border. Fit the outer
+ // edges independently at higher resolution, including small camera tilts.
+ const k=Math.min(1,720/Math.max(W,H));
+ const side=Math.ceil(Math.hypot(W,H)*k)+8,mid=side/2;
+ sample.width=sample.height=side;
+ ctx.translate(mid,mid);ctx.rotate(best.angle);ctx.scale(k,k);
+ ctx.drawImage(source,-W/2,-H/2);
+ const pixels=ctx.getImageData(0,0,side,side).data;
+ const bw=best.width*W*k,bh=best.height*H*k;
+ const cx=mid+(best.x+best.width/2-.5)*W*k,cy=mid+(best.y+best.height/2-.5)*H*k;
+
+ // Search from outside in. Reward a continuous edge over isolated detail.
+ function fit(vertical,sign){
+  const span=vertical?bh:bw,depth=vertical?bw:bh;
+  const origin=vertical?cx:cy,along=vertical?cy:cx;
+  const stride=vertical?4:side*4;
+  let winner=null;
+  const radius=Math.ceil(depth*.115);
+  for(let offset=radius;offset>=-radius;offset--){
+   const base=origin+sign*(depth/2+offset);
+   for(let tilt=-.12;tilt<=.121;tilt+=.005){
+    let score=0,hits=0;
+    for(let j=0;j<60;j++){
+     const d=(j-29.5)*span*.015;
+     const a=Math.floor(base+tilt*d),b=Math.floor(along+d);
+     if(a<2||a>=side-2||b<0||b>=side)continue;
+     const i=4*(vertical?b*side+a:a*side+b);
+     const lo=i-2*stride,hi=i+2*stride;
+     if(!pixels[lo+3]||!pixels[hi+3])continue;
+     const contrast=(Math.abs(pixels[lo]-pixels[hi])+Math.abs(pixels[lo+1]-pixels[hi+1])+Math.abs(pixels[lo+2]-pixels[hi+2]))/3;
+     if(contrast>22)hits++;
+     score+=Math.min(1,contrast/55);
+    }
+    if(hits<42||score<29)continue;
+    const rank=score/60+offset/depth*2.8;
+    if(!winner||rank>winner.rank)winner={rank,tilt,base:base-origin};
+   }
+  }
+  return winner;
+ }
+ const l=fit(true,-1),r=fit(true,1),t=fit(false,-1),b=fit(false,1);
+ if(!l||!r||!t||!b)return null;
+ const angles=[-l.tilt,-r.tilt,t.tilt,b.tilt].map(Math.atan);
+ if(Math.max(...angles)-Math.min(...angles)>.13)return null;
+ const correction=-angles.reduce((sum,n)=>sum+n,0)/4;
+ const angle=best.angle+correction;
+ const cos=Math.cos(correction),sin=Math.sin(correction);
+ const xs=[],ys=[];
+ for(const v of [l,r])for(const u of [t,b]){
+  const x=(v.base+v.tilt*u.base)/(1-v.tilt*u.tilt);
+  const y=u.base+u.tilt*x;
+  const dx=(cx+x-mid)/k,dy=(cy+y-mid)/k;
+  xs.push(dx*cos-dy*sin);ys.push(dx*sin+dy*cos);
+ }
+ // Enclose all four transformed corners, even with mild perspective.
+ const pad=Math.max(3,Math.min(bw,bh)*.012)/k;
+ const left=Math.floor(Math.min(...xs)-pad),right=Math.ceil(Math.max(...xs)+pad);
+ const top=Math.floor(Math.min(...ys)-pad),bottom=Math.ceil(Math.max(...ys)+pad);
+ const ratio=(right-left)/(bottom-top);
+ if(Math.abs(Math.max(ratio,1/ratio)-1.4)>.16)return null;
+ const c=Math.cos(angle),s=Math.sin(angle);
+ for(const x of [left,right])for(const y of [top,bottom]){
+  if(Math.abs(x*c+y*s)>W/2||Math.abs(y*c-x*s)>H/2)return null;
+ }
+ // An inner border can look like the edge if the card runs off screen.
+ // Require room to see the background beyond each side's midpoint.
+ const mx=(left+right)/2,my=(top+bottom)/2;
+ const clearance=Math.min(right-left,bottom-top)*.055;
+ for(const [x,y] of [[left,my],[right,my],[mx,top],[mx,bottom]]){
+  if(Math.abs(x*c+y*s)+clearance>W/2||Math.abs(y*c-x*s)+clearance>H/2)return null;
+ }
  const output=document.createElement("canvas");
- output.width=Math.round(best.width*W);output.height=Math.round(best.height*H);
+ output.width=right-left;output.height=bottom-top;
  const out=output.getContext("2d");
- out.translate((.5-best.x)*W,(.5-best.y)*H);out.rotate(best.angle);
+ out.translate(-left,-top);out.rotate(angle);
  out.drawImage(source,-W/2,-H/2);
  return output;
 }
