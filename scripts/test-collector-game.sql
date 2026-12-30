@@ -234,5 +234,63 @@ end $$;
 \ir test-collector-activity.sql
 \ir test-xp-ceremonies.sql
 \ir test-activity-leaderboard.sql
+\ir ../supabase/migrations/038_xp_leaderboard.sql
+do $$
+declare
+ u uuid:='00000000-0000-0000-0000-000000000001';
+ other_id uuid:='38000000-0000-0000-0000-000000000001';
+ home bigint; board jsonb; actual bigint; period_name text;
+begin
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ insert into public.profiles(id,username) values(other_id,'BonusOnly');
+ insert into public.collector_bonus_awards(user_id,award_key,kind,xp,earned_at) values
+ (u,'test:prior','achievement',9400,now()-interval '45 days'),
+ (other_id,'test:current','achievement',75,now());
+ home:=(public.collector_game_state()->>'xp')::bigint;
+ board:=public.collector_game_leaderboard('xp','','all');
+ select (r->>'score')::bigint into actual from jsonb_array_elements(board) r where r->>'is_me'='true';
+ if actual is distinct from home or home<9400 then raise exception 'Home % vs board %',home,actual;end if;
+ foreach period_name in array array['all','week','month'] loop
+  board:=public.collector_game_leaderboard('xp','',period_name);
+  if not exists(select 1 from jsonb_array_elements(board) r where r->>'key'=other_id::text and (r->>'score')::bigint=75)
+   then raise exception 'Missing bonus-only collector in %',period_name;end if;
+  if period_name<>'all' and exists(select 1 from jsonb_array_elements(board) r where r->>'key'=u::text and (r->>'score')::bigint>=home)
+   then raise exception 'Previous bonus leaked into %',period_name;end if;
+ end loop;
+end $$;
+-- A single bulk addition must cross every applicable threshold.
+insert into public.profiles(id,username) values('39000000-0000-0000-0000-000000000001','CopyCollector');
+insert into public.card_ownership(user_id,card_id,quantity,possession)
+ values('39000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',588,'Collection');
+\ir ../supabase/migrations/039_full_copy_rewards.sql
+do $$
+declare
+ u uuid:='39000000-0000-0000-0000-000000000001';
+ st jsonb; pub jsonb; m jsonb; b jsonb; rate integer;
+begin
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ select xp into strict rate from public.collector_card_rewards where user_id=u;
+ st:=public.collector_game_state();
+ pub:=public.collector_public_progress(u);
+ m:=public.collector_event_metrics(u);
+ if (st->>'earned_count')::int is distinct from 588 or (st->>'weekly_count')::int<>588 or
+    (st->>'milestone_xp')::int<>2775 or (st->>'weekly_bonus')::int<60 or
+    (pub->>'rewarded_unique')::int<>1 or (pub->>'rewarded_extra_copies')::int<>587 or
+    pub->>'xp' is distinct from st->>'xp' or (m->>'cards')::int<>588 or
+    (m->>'base_xp')::int<>588*rate or (m->>'players')::int<>1 then
+    raise exception 'Quantity mismatch %, %, %',st,pub,m;end if;
+ if not exists(select 1 from public.collector_bonus_awards where user_id=u and award_key='achievement:300')
+ then raise exception 'Achievement missing';end if;
+ select value into strict b from jsonb_array_elements(public.collector_game_leaderboard('xp','','all'))
+ where value->>'is_me'='true';
+ if b->>'detail' is distinct from '588 rewarded copies' or b->>'score' is distinct from st->>'xp'
+ then raise exception 'Ranking mismatch %',b;end if;
+ update public.card_ownership set quantity=1 where user_id=u;
+ update public.card_ownership set quantity=588 where user_id=u;
+ if public.collector_game_state()->>'xp' is distinct from st->>'xp' then raise exception 'Re-add paid twice';end if;
+ update public.card_ownership set quantity=589 where user_id=u;
+ if public.collector_game_state()->>'earned_count' is distinct from '589' then raise exception 'New duplicate missing';end if;
+ if has_function_privilege('authenticated','public.collector_reward_events(uuid)','EXECUTE') then raise exception 'Raw history exposed';end if;
+end $$;
 rollback;
 \echo Collector database tests passed.
