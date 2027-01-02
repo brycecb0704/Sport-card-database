@@ -27,13 +27,15 @@
   const periods=Array.isArray(state.periods)?state.periods:[],p=periods.find(x=>x.period===tab)||periods[0];
   if(!p)return;
   const goals=Array.isArray(p.goals)?p.goals:[],count=goals.filter(g=>g.unlocked).length;
+  const legacy=goals.some(g=>g.metric==="card_xp");
+  const score=legacy?p.qualifying_xp:p.total_xp;
   el.innerHTML='<div class="game-section-title"><div><span class="game-kicker">XP CEREMONIES</span><h3>XP by period</h3></div></div>'+
-   totals(periods)+'<p class="muted">Totals include all XP. Card goals count card and copy XP only. Active-use goals count tracked foreground time. Bonuses do not unlock further goals.</p>'+
+   totals(periods)+'<p class="muted">'+(legacy?"These medals still count only card and copy XP.":"XP medals count all XP earned in the selected period, including bonuses.")+' Time medals count active use.</p>'+
    '<div class="xp-period-tabs" role="group" aria-label="XP goal period">'+periods.map(x=>'<button type="button" class="btn '+(x.period===p.period?"btn-primary":"")+'" data-xp-tab="'+esc(x.period)+'" aria-pressed="'+(x.period===p.period)+'">'+esc(labels[x.period])+'</button>').join("")+'</div>'+
-   '<p class="muted">'+count+' / '+goals.length+' medals unlocked · '+num(p.qualifying_xp)+' card XP · '+duration(p.active_seconds)+' active'+(p.ends_on?' · Resets '+esc(p.ends_on)+' UTC':' · Never resets')+'</p>'+
+   '<p class="muted">'+count+' / '+goals.length+' medals unlocked · '+num(score)+(legacy?' card XP':' XP')+' · '+duration(p.active_seconds)+' active'+(p.ends_on?' · Resets '+esc(p.ends_on)+' UTC':' · Never resets')+'</p>'+
    '<div class="game-missions">'+goals.map(g=>{
-    const timed=g.metric==="seconds",target=Math.max(1,Number(g.target)||1),progress=g.unlocked?target:Math.min(target,Number(timed?p.active_seconds:p.qualifying_xp)||0);
-    const format=v=>timed?duration(v):num(v)+" XP";
+    const timed=g.metric==="seconds",target=Math.max(1,Number(g.target)||1),progress=g.unlocked?target:Math.min(target,Number(timed?p.active_seconds:score)||0);
+    const format=v=>timed?duration(v):num(v)+(legacy?" card XP":" XP");
     return '<div class="game-mission '+(g.unlocked?"game-complete":"")+'"><div><strong>'+esc(g.title)+'</strong><span>'+esc(g.ceremony)+'</span></div><strong>+'+num(g.xp)+' XP</strong><progress class="game-xp-bar" max="'+target+'" value="'+progress+'" aria-label="'+esc(g.title)+' progress"></progress><span>'+(g.unlocked?"Medal unlocked":format(progress)+" / "+format(target))+'</span></div>';
    }).join("")+'</div>'+
    (state.pending?.length?'<button class="btn btn-primary xp-ceremony-open" type="button" data-xp-ceremony>View award ceremony</button>':"");

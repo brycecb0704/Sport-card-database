@@ -234,5 +234,29 @@ end $$;
 \ir test-collector-activity.sql
 \ir test-xp-ceremonies.sql
 \ir test-activity-leaderboard.sql
+insert into public.profiles(id,username) values('00000000-0000-0000-0000-000000000097','TotalGoalTester');
+insert into public.collector_bonus_awards(user_id,award_key,kind,xp,earned_at)
+ values('00000000-0000-0000-0000-000000000097','fixture','achievement',25340,now()-interval '90 days');
+\ir ../supabase/migrations/040_total_xp_goals.sql
+do $$
+declare u uuid:='00000000-0000-0000-0000-000000000097'; s jsonb; p jsonb; home jsonb;
+begin
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ if (select count(*) from public.collector_bonus_awards where user_id=u and award_key like 'xpgoal:lifetime:%:l25000' and xp=750)<>1
+ then raise exception 'Hall of Fame backfill missing'; end if;
+ perform public.collector_game_state();
+ s:=public.collector_xp_goal_status();
+ home:=public.collector_game_state();
+ for p in select value from jsonb_array_elements(s->'periods') loop
+  if p->'qualifying_xp' is distinct from p->'total_xp' or
+   (p->>'period'='lifetime' and p->'total_xp' is distinct from home->'xp') or
+   (p->>'period'='day' and (p->>'total_xp')::bigint>=25340)
+  then raise exception 'XP totals disagree % %',p,home->'xp'; end if;
+  if exists(select from jsonb_array_elements(p->'goals') g where
+   (g->>'unlocked')::boolean is distinct from (g->>'metric'='total_xp' and (g->>'target')::bigint<=(p->>'total_xp')::bigint))
+  then raise exception 'Wrong unlock %',p; end if;
+ end loop;
+ if public.collector_grant_xp_goals(u)<>0 then raise exception 'Repeated medal payout'; end if;
+end $$;
 rollback;
 \echo Collector database tests passed.
