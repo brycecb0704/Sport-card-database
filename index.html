@@ -7615,9 +7615,10 @@ function getCurrentUserOwnershipSummary() {
       getCard(cardId);
 
     if (!card || !currentUser) {
-      return;
+      return showToast(card ? "Please log in first." : "Card details unavailable. Refresh data and try again.", "error");
     }
 
+    const ownerId=currentUser.id;
     try {
       const resolvedCardId =
         await resolveOwnershipCardId(card.card_id);
@@ -7626,10 +7627,11 @@ function getCurrentUserOwnershipSummary() {
         await supabaseClient
           .from("card_ownership")
           .select("*")
-          .eq("user_id", currentUser.id)
+          .eq("user_id", ownerId)
           .eq("card_id", resolvedCardId)
           .maybeSingle();
 
+      if(currentUser?.id!==ownerId)return;
       if (ownershipQuery.error) {
         throw ownershipQuery.error;
       }
@@ -7647,6 +7649,7 @@ function getCurrentUserOwnershipSummary() {
         return;
       }
 
+      closeModal("priceBatchReport");
       selectedCard =
         card;
 
@@ -7820,6 +7823,14 @@ function getCurrentUserOwnershipSummary() {
       notes.value =
         ownership?.notes || "";
     }
+    for(const [id,key] of [["ownershipSoldPrice","sold_price"],["ownershipSoldDate","sold_date"],
+      ["ownershipTradedWith","traded_with"],["ownershipTradeDate","trade_date"]]){
+      const field=document.getElementById(id);
+      if(field)field.value=ownership?.[key]??"";
+    }
+    const modal=document.getElementById("ownershipModal");
+    if(modal)modal.dataset.activity=ownership?.possession||"Collection";
+    updateOwnershipActionFields();
 
   }
 
@@ -8579,6 +8590,26 @@ function searchCatalogFromAI() {
   document.getElementById("addCardManualResults")?.scrollIntoView?.({behavior:"smooth",block:"nearest"});
 }
 
+// Register both keys before rendering or saving. A UUID lookup alone can
+// return a temporary display object that is absent from the catalog index.
+function cacheIdentifiedCard(created,details){
+  if(!created?.id || !created.card_id)throw Error("Missing catalog identifier. Refresh and try again.");
+  const key=String(created.card_id);
+  supabaseCardById.set(String(created.id),created);
+  supabaseCardByCatalogId.set(key,created);
+  const index=allSupabaseCards.findIndex(c=>c.id===created.id);
+  if(index<0)allSupabaseCards.push(created);else allSupabaseCards[index]=created;
+  const known=cardById.get(key);
+  if(known)return known;
+  const card={...created,card_id:key,sport:resolveCardSport(created,created)||details.sport,
+    team:details.team,player_name:created.name,set_name:details.set_name,card_series:created.card_series||details.set_name};
+  cardById.set(key,card);
+  if(allCards!==allSupabaseCards)allCards.push(card);
+  CatalogExplorer.invalidate();
+  populateAllFilters();
+  return card;
+}
+
 // The Add button is the confirmation; moderation never delays ownership.
 async function createIdentifiedCard() {
   const data = latestAIIdentification;
@@ -8628,13 +8659,7 @@ async function createIdentifiedCard() {
     const created = result.data.card;
     createdRecord=created;
     if(String(currentUser?.id)!==ownerId)throw Error("Session changed. Sign in again.");
-    // Use the authoritative returned record. No full master download before ownership entry.
-    supabaseCardById.set(String(created.id),created);
-    supabaseCardByCatalogId.set(String(created.card_id),created);
-    if(!allSupabaseCards.some(c=>c.id===created.id))allSupabaseCards.push(created);
-    let card=getCard(created.card_id)||getCard(created.id);
-    if(!card){card={...created,card_id:String(created.card_id),sport:resolveCardSport(created,created)||sport,team:value("team","Team","team_name","Team Name"),player_name:created.name,set_name:set,card_series:created.card_series||value("card_series","series")||set};allCards.push(card);cardById.set(card.card_id,card);CatalogExplorer.invalidate();populateAllFilters();}
-    if (!card) throw new Error("Card created, but it has not loaded yet. Refresh the page and search again.");
+    const card=cacheIdentifiedCard(created,{sport,team:value("team","Team","team_name","Team Name"),set_name:set});
     if(button)button.textContent="Saving your copy…";
     const ownership=await saveIdentifiedOwnership(created,ownerId);
     void saveScanPhotos(ownership,created.card_id,ownerId,scanPhotos);
@@ -11570,6 +11595,13 @@ let priceBatchRunning=false;
 function recordPriceAttempt(cardId,status,message,price=null,httpStatus=null){
   priceAttemptResults.set(String(resolveCatalogCardId(cardId)||cardId),{status,message:String(message||""),price,httpStatus});
 }
+function priceReportActions(id){
+  const card=getCard(id);
+  if(!currentUser || !card || !getOwnership(id,currentUser.id))return "";
+  const arg=escapeHtml(JSON.stringify(String(id)));
+  return '<button type="button" class="btn btn-primary" onclick="openEditOwnership('+arg+')">Edit my card</button>'+
+    (!clean(card.card_number)?' <button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+arg+')">Re-identify this card</button>':'');
+}
 function showPriceBatchReport(rows,remaining,busy){
   let modal=document.getElementById("priceBatchReport");
   if(!modal){
@@ -11578,13 +11610,13 @@ function showPriceBatchReport(rows,remaining,busy){
     document.body.appendChild(modal);
   }
   const summary=rows.filter(r=>r.status==="priced").length;
-  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:busy?"Searching…":"Not searched"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p>'+(!clean(getCard(r.id)?.card_number)&&getOwnership(r.id,currentUser?.id)?'<button type="button" class="btn btn-primary" onclick="beginCatalogRepair('+escapeHtml(JSON.stringify(String(r.id)))+')">Re-identify this card</button>':'')+'</article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another refresh for the remaining cards.</p>':"");
+  document.getElementById("priceBatchResults").innerHTML='<p><strong>'+summary+' of '+rows.length+' cards priced</strong> · '+(busy?"In progress":"Finished")+'</p>'+rows.map(r=>'<article class="collector-review-item"><strong>'+escapeHtml(r.name)+'</strong><p>'+escapeHtml(r.identity)+'</p><strong>'+escapeHtml(({priced:"Price found",review:"Card details need correction",no_match:"No reliable match",error:"Request failed",pending:busy?"Searching…":"Not searched"})[r.status]||r.status)+'</strong><p>'+escapeHtml(r.message||"")+'</p>'+priceReportActions(r.id)+'</article>').join("")+(remaining?'<p>'+remaining+' additional selected cards. Run another refresh for the remaining cards.</p>':"");
   if(!busy)showToast(summary+" of "+rows.length+" cards priced. See the detailed results.",summary?"success":"info");
 }
 async function runPriceBatch(ids,remaining=0,paceRequests=false,missingOnly=false){
   if(priceBatchRunning)return showToast("A price refresh is already running.","info");
   priceBatchRunning=true;const owner=String(currentUser?.id||"");
-  const rows=ids.map(id=>{const c=getCard(id)||{};return {id,name:c.name||id,identity:[c.year_made,c.card_brand,getSetName(c),c.card_number?"#"+c.card_number:"Number unavailable",c.parallel].filter(Boolean).join(" · "),status:"pending",message:"Not searched yet"};});
+  const rows=ids.map(id=>{const c=getCard(id)||{};return {id,name:c.name||"Card details unavailable",identity:[c.year_made,c.card_brand,getSetName(c),c.card_number?"#"+c.card_number:"Number unavailable",c.parallel].filter(Boolean).join(" · "),status:"pending",message:"Not searched yet"};});
   showPriceBatchReport(rows,remaining,true);openModal("priceBatchReport");
   try{
     let consecutiveErrors=0;
@@ -11598,6 +11630,7 @@ async function runPriceBatch(ids,remaining=0,paceRequests=false,missingOnly=fals
       const result=priceAttemptResults.get(String(resolveCatalogCardId(row.id)||row.id));
       Object.assign(row,result||{status:ok?"priced":"error",message:ok?"Price saved":"No response from the pricing function."});
       const current=getCard(row.id);
+      if(current)row.name=current.name||row.name;
       if(current)row.identity=[current.year_made,current.card_brand,getSetName(current),current.card_number?"#"+current.card_number:"Number unavailable",current.parallel].filter(Boolean).join(" · ");
       showPriceBatchReport(rows,remaining,true);
       consecutiveErrors=row.status==="error"?consecutiveErrors+1:0;

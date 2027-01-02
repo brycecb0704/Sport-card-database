@@ -334,6 +334,37 @@ const stub=`window.supabase={createClient:()=>{
    await page.screenshot({path:"artifacts/admin-"+viewport.width+".png",fullPage:true});
    await page.evaluate(()=>{AdminMode.isActive=()=>false;resetCollectorAdminWorkspace();showScreen("admin");});
    assert(!(await page.locator("#screen-admin").isVisible()),"Non-admin cannot navigate to admin workspace");
+   // A just-created promo must work by UUID and catalog key without a reload.
+   await page.evaluate(()=>{
+    const promo={id:"00000000-0000-4000-8000-000000000555",card_id:"ai-ai-card-test-promo",name:"Albert Pujols",year_made:2006,card_number:"NNO",card_brand:"Christian Family Day",sport_id:"baseball"};
+    allSupabaseCards=[...allSupabaseCards];
+    cacheIdentifiedCard(promo,{sport:"Baseball",team:"St. Louis Cardinals",set_name:"Christian Family Day"});
+    if(getCard(promo.id)!==getCard(promo.card_id))throw Error("Catalog key not registered");
+    const owned={user_id:currentUser.id,card_id:promo.id,quantity:2,notes:"Original note",possession:"Collection"};
+    cacheSavedOwnership(owned,promo.card_id,false);
+    const oldFrom=supabaseClient.from;
+    supabaseClient.from=table=>table!=="card_ownership"?oldFrom(table):{
+      select(){return this},eq(key,value){if(value!==owned[key])throw Error("Wrong owner/card");return this},
+      maybeSingle:async()=>({data:owned,error:null}),
+      upsert(data){window.savedPromo=data;Object.assign(owned,data);return this}
+    };
+    CollectorGame.refresh=async()=>{};
+    window.refreshCardPrice=async()=>true;
+    closeAllModals();
+    showPriceBatchReport([{id:promo.card_id,name:getCard(promo.card_id).name,identity:"NNO",status:"pending"}],0,true);
+    openModal("priceBatchReport");
+   });
+   assert.equal(await page.locator("#priceBatchResults button").count(),1);
+   await page.locator("#priceBatchResults button").filter({hasText:"Edit my card"}).click();
+   await page.locator("#ownershipModal").waitFor({state:"visible"});
+   assert(!(await page.locator("#priceBatchReport").isVisible()));
+   assert.equal(await page.locator("#ownershipCardName").innerText(),"Albert Pujols");
+   assert.equal(await page.locator("#ownershipQuantity").inputValue(),"2");
+   await page.locator("#ownershipQuantity").fill("3");
+   await page.locator("#ownershipForm button[type=submit]").click();
+   await page.waitForFunction(()=>window.savedPromo?.quantity===3);
+   assert.equal(await page.evaluate(()=>window.savedPromo.card_id),"00000000-0000-4000-8000-000000000555");
+   assert.equal(await page.evaluate(()=>window.savedPromo.notes),"Original note");
    assert.deepEqual(errors,[],"Unexpected browser error at "+viewport.width);
    await page.close();console.log("PASS: rendered screens, navigation, filters, ownership/price dashboard and overflow at "+viewport.width+"px");
   }
