@@ -354,8 +354,10 @@ const stub=`window.supabase={createClient:()=>{
     showPriceBatchReport([{id:promo.card_id,name:getCard(promo.card_id).name,identity:"NNO",status:"pending"}],0,true);
     openModal("priceBatchReport");
    });
-   assert.equal(await page.locator("#priceBatchResults button").count(),1);
-   await page.locator("#priceBatchResults button").filter({hasText:"Edit my card"}).click();
+   assert.equal(await page.locator("#priceBatchResults button").count(),0);
+   await page.locator("#priceBatchReport .modal-close").click();
+   await page.evaluate(()=>openCardDetail("ai-ai-card-test-promo"));
+   await page.locator("#cardDetailModal button").filter({hasText:"Edit my card"}).click();
    await page.locator("#ownershipModal").waitFor({state:"visible"});
    assert(!(await page.locator("#priceBatchReport").isVisible()));
    assert.equal(await page.locator("#ownershipCardName").innerText(),"Albert Pujols");

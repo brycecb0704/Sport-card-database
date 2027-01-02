@@ -11597,10 +11597,9 @@ function recordPriceAttempt(cardId,status,message,price=null,httpStatus=null){
 }
 function priceReportActions(id){
   const card=getCard(id);
-  if(!currentUser || !card || !getOwnership(id,currentUser.id))return "";
+  if(!currentUser || !card || clean(card.card_number) || !getOwnership(id,currentUser.id))return "";
   const arg=escapeHtml(JSON.stringify(String(id)));
-  return '<button type="button" class="btn btn-primary" onclick="openEditOwnership('+arg+')">Edit my card</button>'+
-    (!clean(card.card_number)?' <button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+arg+')">Re-identify this card</button>':'');
+  return '<button type="button" class="btn btn-secondary" onclick="beginCatalogRepair('+arg+')">Re-identify this card</button>';
 }
 function showPriceBatchReport(rows,remaining,busy){
   let modal=document.getElementById("priceBatchReport");
