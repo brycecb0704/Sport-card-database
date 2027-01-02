@@ -24,7 +24,7 @@ function visibleCardCrop(w,h,viewport,guide){
 }
 // Evaluate complete rectangles
 // so a desk seam or an interior stripe can't win as an isolated edge.
-function findCardBounds(pixels,w,h){
+function findCardBounds(pixels,w,h,live=false){
  function candidates(vertical,reverse){
   const size=vertical?w:h,span=vertical?h:w;
   const stride=vertical?4:w*4,across=vertical?w*4:4;
@@ -35,8 +35,15 @@ function findCardBounds(pixels,w,h){
    const strengths=new Float32Array(span);
    for(let j=0;j<span;j++){
     const i=pos*stride+j*across,a=i-2*stride,b=i+2*stride;
+    if(live&&(!pixels[a+3]||!pixels[b+3]))continue;
     const delta=(Math.abs(pixels[a]-pixels[b])+Math.abs(pixels[a+1]-pixels[b+1])+Math.abs(pixels[a+2]-pixels[b+2]))/3;
-    strengths[j]=Math.min(1,delta/38);
+    if(live){
+     // Suppress busy backgrounds: a boundary should show more contrast
+     // across the edge than along its outside surface.
+     const outer=reverse?b:a,near=outer+(reverse?-stride:stride);
+     const noise=(Math.abs(pixels[outer]-pixels[near])+Math.abs(pixels[outer+1]-pixels[near+1])+Math.abs(pixels[outer+2]-pixels[near+2]))/3;
+     strengths[j]=Math.min(1,Math.max(0,(delta-5-noise)/23));
+    }else strengths[j]=Math.min(1,delta/38);
     if(j>=span*.36&&j<span*.64)score+=strengths[j];
    }
    if(score>span*.055)edges.push({pos,score,strengths});
@@ -44,7 +51,7 @@ function findCardBounds(pixels,w,h){
   const selected=[];
   for(const edge of edges.sort((a,b)=>b.score-a.score)){
    if(selected.every(e=>Math.abs(e.pos-edge.pos)>4))selected.push(edge);
-   if(selected.length===10)break;
+   if(selected.length===(live?7:10))break;
   }
   return selected;
  }
@@ -55,13 +62,13 @@ function findCardBounds(pixels,w,h){
  }
  const left=candidates(true,false),right=candidates(true,true);
  const top=candidates(false,false),bottom=candidates(false,true);
- let best=.92,result=null;
+ let best=live ? .86:.92,result=null;
  for(const l of left)for(const r of right)for(const t of top)for(const b of bottom){
   const width=r.pos-l.pos,height=b.pos-t.pos;
   const size=Math.max(width/w,height/h);
-  if(size<.44||Math.min(width/w,height/h)<.17)continue;
+  if(size<(live ? .36:.44)||Math.min(width/w,height/h)<.17)continue;
   const error=Math.abs(Math.max(width/height,height/width)-1.4);
-  if(error>.16)continue;
+  if(error>(live ? .20:.16))continue;
   const sides=[coverage(l,t.pos,b.pos),coverage(r,t.pos,b.pos),
    coverage(t,l.pos,r.pos),coverage(b,l.pos,r.pos)];
   const mean=sides.reduce((sum,n)=>sum+n,0)/4;
@@ -80,13 +87,13 @@ function findCardBounds(pixels,w,h){
 
 // Work from the actual shutter frame, even when the live indicator
 // hasn't locked. Only the small detection sample is downscaled.
-function autoCropCapture(source){
+function autoCropCapture(source,hint=0){
  const W=source.width,H=source.height;
  const sample=document.createElement("canvas"),scale=Math.min(1,320/Math.max(W,H));
  const w=sample.width=Math.round(W*scale),h=sample.height=Math.round(H*scale);
  const ctx=sample.getContext("2d",{willReadFrequently:true});
  let best=null;
- for(const degrees of [0,-3,3,-6,6,-9,9,-13,13,-17,17,-21,21,-25,25,-29,29,-33,33,-37,37,-41,41,-45,45]){
+ for(const degrees of new Set([-hint*180/Math.PI,0,-3,3,-6,6,-9,9,-13,13,-17,17,-21,21,-25,25,-29,29,-33,33,-37,37,-41,41,-45,45])){
   const angle=degrees*Math.PI/180;
   ctx.clearRect(0,0,w,h);ctx.save();ctx.translate(w/2,h/2);ctx.rotate(angle);
   ctx.drawImage(source,-w/2,-h/2,w,h);ctx.restore();
@@ -183,6 +190,65 @@ function autoCropCapture(source){
  return output;
 }
 
+// Rotate a small, already-read preview. Never request a second video
+// readback for another angle, and ignore pixels outside the camera view.
+function previewBounds(pixels,w,h,angle,scratch){
+ const c=Math.cos(angle),s=Math.sin(angle);
+ if(angle){
+  scratch.fill(0);
+  for(let y=0;y<h;y++){
+   let u=w/2-c*w/2-s*(y-h/2),v=h/2-s*w/2+c*(y-h/2);
+   for(let x=0;x<w;x++,u+=c,v+=s){
+    const a=Math.round(u),b=Math.round(v);
+    if(a<0||b<0||a>=w||b>=h)continue;
+    const i=(y*w+x)*4,j=(b*w+a)*4;
+    scratch[i]=pixels[j];scratch[i+1]=pixels[j+1];scratch[i+2]=pixels[j+2];scratch[i+3]=255;
+   }
+  }
+ }
+ const box=findCardBounds(angle?scratch:pixels,w,h,true);
+ if(!box)return null;
+ const dx=(box.x+box.width/2-.5)*w,dy=(box.y+box.height/2-.5)*h;
+ const x=.5+(dx*c-dy*s)/w,y=.5+(dy*c+dx*s)/h;
+ const horizontal=(Math.abs(c)*box.width+Math.abs(s)*box.height*h/w)/2;
+ const vertical=(Math.abs(s)*box.width*w/h+Math.abs(c)*box.height)/2;
+ if(x<horizontal||x>1-horizontal||y<vertical||y>1-vertical)return null;
+ return {x,y,width:box.width,height:box.height,angle,score:box.score};
+}
+
+// Search common tilts first, then spread larger rotations over later ticks.
+// Tracking the preceding angle keeps the steady-state cost low.
+function previewTracker(){
+ const angles=[0,-4,4,-8,8,-12,12,-16,16,-20,20,-24,24,-28,28,-32,32,-36,36,-40,40,-44,44].map(n=>n*Math.PI/180);
+ let cursor=0,last=null,scratch=null,misses=0;
+ function reset(){cursor=0;last=null;misses=0;}
+ function update(pixels,w,h){
+  if(!scratch||scratch.length!==pixels.length){scratch=new Uint8ClampedArray(pixels.length);reset();}
+  let best=last&&previewBounds(pixels,w,h,last.angle,scratch);
+  if(!best||best.score<1.12){
+   for(let i=0;i<5;i++){
+    const angle=angles[cursor];cursor=(cursor+1)%angles.length;
+    if(last&&last.angle===angle)continue;
+    const candidate=previewBounds(pixels,w,h,angle,scratch);
+    if(candidate&&(!best||candidate.score>best.score+.025))best=candidate;
+    if(best&&best.score>1.16)break;
+   }
+  }
+  if(!best){
+   if(last&&++misses<=2)return last;
+   last=null;return null;
+  }
+  misses=0;
+  const close=last&&Math.abs(last.angle-best.angle)<.16&&
+   ["x","y","width","height"].every(k=>Math.abs(last[k]-best[k])<.065);
+  if(close)for(const k of ["x","y","width","height","angle"])best[k]=last[k]*.35+best[k]*.65;
+  best.locked=!!close||best.score>=1.16;
+  last=best;
+  return last;
+ }
+ return {reset,update,get angle(){return last?.locked&&!misses?last.angle:0;}};
+}
+
 let framing=null;
 function setupFraming(video,track){
  const toggle=$("[data-auto-frame]");
@@ -193,7 +259,8 @@ function setupFraming(video,track){
  };
  const slider=$("[data-zoom]"),readout=$("[data-magnification]");
  const sample=document.createElement("canvas"),ctx=sample.getContext("2d",{willReadFrequently:true});
- let automatic=true,previous=null,timer,closed=false,changing=false;
+ const tracker=previewTracker(),outline=$("[data-auto-outline]");
+ let automatic=true,timer,closed=false,changing=false;
  let requested=1,hardware=1,zoomCap;
  try{
   zoomCap=track?.getCapabilities?.().zoom;
@@ -201,7 +268,7 @@ function setupFraming(video,track){
  }catch{}
  const initial=hardware;
  function clear(){
-  previous=null;
+  tracker.reset();outline.hidden=true;
   const label=automatic?"Auto frame":"Manual";
   if(toggle.textContent!==label)toggle.textContent=label;
  }
@@ -209,25 +276,24 @@ function setupFraming(video,track){
   if(!automatic||closed||changing||video.readyState<2||document.hidden||!ctx)return null;
   const r=cropRect(video);
   if(!r||r.width<100||r.height<100)return null;
-  const scale=256/Math.max(r.width,r.height);
+  const scale=160/Math.max(r.width,r.height);
   const w=Math.round(r.width*scale),h=Math.round(r.height*scale);
   if(sample.width!==w||sample.height!==h){sample.width=w;sample.height=h;}
   ctx.drawImage(video,r.x,r.y,r.width,r.height,0,0,w,h);
-  const bounds=findCardBounds(ctx.getImageData(0,0,w,h).data,w,h);
-  if(!bounds)return null;
-  return {x:r.x+bounds.x*r.width,y:r.y+bounds.y*r.height,
-   width:r.width*bounds.width,height:r.height*bounds.height,bounds};
- }
- function stable(a,b){
-  return a&&b&&["x","y","width","height"].every(k=>Math.abs(a.bounds[k]-b.bounds[k])<.035);
+  return tracker.update(ctx.getImageData(0,0,w,h).data,w,h);
  }
  function scan(){
-  if(!automatic||closed||document.hidden)return;
+  if(!automatic||closed||changing||document.hidden)return;
   try{
-   const next=measure(),locked=stable(previous,next);
-   if(!locked){clear();previous=next;return;}
-   previous=next;
-   if(toggle.textContent!=="Framed")toggle.textContent="Framed";
+   const box=measure();
+   const label=box?.locked?"Framed":"Auto frame";
+   if(toggle.textContent!==label)toggle.textContent=label;
+   outline.hidden=!box;
+   if(!box)return;
+   outline.classList.toggle("locked",box.locked);
+   Object.assign(outline.style,{left:box.x*100+"%",top:box.y*100+"%",
+    width:box.width*100+"%",height:box.height*100+"%",
+    transform:"translate(-50%, -50%) rotate("+box.angle+"rad)"});
   }catch{clear();}
  }
  async function zoom(){
@@ -260,9 +326,10 @@ function setupFraming(video,track){
   toggle.setAttribute("aria-pressed",String(automatic));clear();
  };
  $("[data-lens]").hidden=false;
- timer=setInterval(scan,180);
+ scan();timer=setInterval(scan,80);
  return {clear,stop(){closed=true;clearInterval(timer);},
   get automatic(){return automatic;},
+  get angle(){return tracker.angle;},
   crop(){return automatic?cropRect(video):cropRect(video,guide);}
  };
 }
@@ -286,7 +353,7 @@ function createGate(){
 /* Rank a scanned card against loaded catalog records even when a number or
    confidence field is missing. Keep conflicting years/products out of
    automatic selection. */
-if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop,visibleCardCrop,findCardBounds};return;}
+if(typeof module!=="undefined"&&module.exports){module.exports={difference,createGate,cardCrop,visibleCardCrop,findCardBounds,previewTracker};return;}
 
 const MAX=50,esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let singleCapture=null;
@@ -445,7 +512,7 @@ function renderCapture(){
  screen="capture";dialog.classList.add("batch-fullscreen");
  dialog.innerHTML='<div class="batch-capture">'+
  '<div class="batch-view"><video autoplay playsinline muted></video><div class="batch-camera-help" data-camera-help>Starting camera…</div><div class="batch-flash"></div>'+
- '<div data-manual-guide hidden aria-hidden="true"></div>'+
+ '<div data-auto-outline hidden aria-hidden="true"></div><div data-manual-guide hidden aria-hidden="true"></div>'+
  '<div class="batch-floating-top"><button type="button" data-close aria-label="Save and close batch scanner">×</button><strong data-step>Front</strong><button type="button" data-rotate-guide aria-label="Rotate guide" title="Rotate guide" aria-pressed="false" hidden>↻</button><div data-last></div><strong data-count></strong></div>'+
  '<p data-message role="status" aria-live="polite"></p>'+
  '<div data-lens hidden><button type="button" data-auto-frame aria-label="Automatic card framing" aria-pressed="true">Auto frame</button><input data-zoom type="range" min="1" max="4" step="0.1" value="1" aria-label="Camera zoom"><output data-magnification>1.0×</output></div></div>'+
@@ -553,7 +620,7 @@ async function capture(){
  try{
   let photo=canvas;
   if(framing?.automatic){
-   try{photo=autoCropCapture(canvas)||canvas;}catch{ /* Preserve the shot if detection fails. */ }
+   try{photo=autoCropCapture(canvas,framing.angle)||canvas;}catch{ /* Preserve the shot if detection fails. */ }
    if(photo===canvas&&typeof showToast==="function")showToast("Card edges unclear. Full photo kept. Use Manual for a tighter crop.","info");
   }
   const blob=await blobFrom(photo,.92);

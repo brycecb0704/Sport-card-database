@@ -188,3 +188,10 @@
 }
 .batch-floating-top [data-rotate-guide]{flex:none}
 .batch-floating-top [data-rotate-guide][aria-pressed="true"]{color:#95fac7;border-color:#95fac7}
+
+.batch-view [data-auto-outline]{
+ position:absolute;pointer-events:none;box-sizing:border-box;
+ border:2px solid #fff9;border-radius:5px;box-shadow:0 0 0 1px #0004;
+ transition:transform 70ms linear,left 70ms linear,top 70ms linear,width 70ms linear,height 70ms linear
+}
+.batch-view [data-auto-outline].locked{border-color:#59ffb0;box-shadow:0 0 0 1px #063b3299,0 0 8px #24ce884d}
