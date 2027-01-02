@@ -8552,7 +8552,7 @@ function renderAIIdentificationReview(data) {
     ["Year", value("year_made","Year Made","yearMade","year","Year","release_year")],
     ["Brand", value("card_brand","Card Brand","cardBrand","brand","manufacturer")],
     ["Set / Series", value("set_name","Set Name","setName","product_name","set","card_series","series")],
-    ["Card number", value("card_number","Card Number","cardNumber","number","card_no")],
+    ["Card number", data.card_number === "NNO" ? "NNO (no printed number)" : value("card_number","Card Number","cardNumber","number","card_no")],
     ["Team", value("team","Team","team_name")],
     ["Parallel / Variant", value("parallel","Parallel","variant_type","variant","Variant")],
     ["Serial numbering", value("serial_numbering","Serial Numbering","serialNumbering","print_run","printRun")],
@@ -8839,7 +8839,7 @@ async function priceIdentifiedCatalogMatch(data) {
   const norm = value => clean(value).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (!subject || !year || !number || !set) {
     document.getElementById("createIdentifiedCardButton")?.classList.add("hidden");
-    say("Check the card details to find an exact match and price.");
+    say(!number ? "No card number found. Scan both sides so we can check the issue." : "Check the card details to find an exact match and price.");
     return;
   }
   const setMatches = candidate => {
@@ -11823,9 +11823,31 @@ async function performCardPriceRefresh(
 // AI CARD IDENTIFICATION HOOK
 // ============================================================
 
+// Checklist reference: https://www.tcdb.com/ViewCard.cfm/cid/20854509
+// NNO is a checklist designation. Never derive it from a failed number read alone.
+function reconcileUnnumberedIssue(card) {
+  if (!card || typeof card !== "object") return card;
+  const norm = v => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const number = norm(card.card_number);
+  if (!["","unknown","nno","no number","unnumbered"].includes(number)) return card;
+  const set = norm(card.set_name || card.card_series);
+  if (norm(card.sport) !== "baseball" || norm(card.year_made) !== "2006" ||
+      norm(card.name) !== "albert pujols" || !/^(?:(?:st|saint) louis )?cardinals$/.test(norm(card.team)) ||
+      !/^(?:2006 )?(?:(?:st|saint) louis cardinals )?christian family day(?: albert pujols)?$/.test(set) ||
+      !["christian family day","st louis cardinals","cardinals"].includes(norm(card.card_brand)) ||
+      !["high","medium"].includes(norm(card.confidence)) || card.variant_uncertain ||
+      !["base","base card","regular","standard"].includes(norm(card.parallel)) ||
+      /\b(spanish|espa[nñ]ol|oversize[d]?|5\s*[x×]\s*7)\b/i.test([card.notes,card.card_series,card.variant_type].join(" "))) return card;
+  const title = "St. Louis Cardinals Christian Family Day";
+  return {...card, card_number:"NNO", card_brand:"Christian Family Day", set_name:title, card_series:title};
+}
+
 // Shared request path for single-card and batch identification.
 async function invokeCardIdentifier(options) {
-  return supabaseClient.functions.invoke(IDENTIFY_FUNCTION_NAME, options);
+  const response = await supabaseClient.functions.invoke(IDENTIFY_FUNCTION_NAME, options);
+  if (response.error || !response.data) return response;
+  const data = response.data;
+  return {...response, data:data.card ? {...data,card:reconcileUnnumberedIssue(data.card)} : reconcileUnnumberedIssue(data)};
 }
 
 async function identifyCardFromImage(
