@@ -21,19 +21,22 @@ async function install(page){
   await page.evaluate(()=>{
    const canvas=document.createElement("canvas");canvas.width=600;canvas.height=800;
    const ctx=canvas.getContext("2d");ctx.fillStyle="black";ctx.fillRect(0,0,600,800);
-   ctx.fillStyle="white";ctx.fillRect(100,120,400,560);
+   const paint=()=>{ctx.save();ctx.translate(300,400);ctx.rotate(Math.PI/18);ctx.fillStyle="white";ctx.fillRect(-200,-280,400,560);ctx.restore();};
+   paint();
    navigator.mediaDevices.getUserMedia=async()=>{
     const stream=canvas.captureStream(10);
-    ctx.fillRect(100,120,400,560);
+    paint();
     return stream;
    };
   });
   await page.addStyleTag({content:".batch-view{width:300px;height:400px;position:relative}.batch-view video{width:100%;height:100%}[data-manual-guide]:not([hidden]){width:100px;height:140px}"});
   await page.evaluate(()=>BatchScanner.open());
   await page.locator("dialog [data-auto-frame]").filter({hasText:"Framed"}).waitFor({timeout:5000});
+  assert(await page.locator("dialog [data-auto-outline].locked").isVisible());
   assert.equal(await page.locator("dialog [data-shutter]").getAttribute("aria-label"),"Capture front");
   assert.equal(await page.evaluate(async()=>(await BatchDrafts.list("test-user")).length),0);
   await page.locator("dialog [data-auto-frame]").click();
+  assert(await page.locator("dialog [data-auto-outline]").isHidden());
   await page.locator("dialog [data-rotate-guide]").click();
   assert(await page.locator("dialog [data-manual-guide].wide").isVisible());
   const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=50;c.height=70;c.getContext("2d").fillRect(0,0,50,70);return c.toDataURL("image/png").split(",")[1];});

@@ -144,3 +144,35 @@ assert(source.includes('classList.add("batch-fullscreen")')&&source.includes('cl
 assert(source.includes("if(items.every(item=>item.saved))")&&source.includes("returnToOrigin();"),"Return to the original page after all cards save.");
 assert(source.includes("window.scrollTo(0,previousScroll)"),"Restore the original scroll position.");
 assert(source.includes("retry<3")&&source.includes("429,500,502,503,504"),"Retry temporary pricing failures.");
+
+const {previewTracker}=require('../assets/batch-scanner.js');
+function preview(deg,dx=0,light=215,wide=false){
+ const buffer=new Uint8ClampedArray(96*160*4),r=deg*Math.PI/180;
+ for(let y=0;y<160;y++)for(let x=0;x<96;x++){
+  const a=x-48-dx,b=y-80;
+  const u=a*Math.cos(r)+b*Math.sin(r),v=b*Math.cos(r)-a*Math.sin(r);
+  const inside=Math.abs(u)<(wide?35:25)&&Math.abs(v)<(wide?25:35);
+  const i=(y*96+x)*4;
+  buffer[i]=buffer[i+1]=buffer[i+2]=inside?light:45;buffer[i+3]=255;
+ }
+ return buffer;
+}
+
+for(const [angle,offset,light,wide] of [[0,0,215,false],[9,8,215,false],[-12,2,215,false],[28,0,215,false],[6,6,72,false],[12,3,220,true]]){
+ const tracker=previewTracker(),pixels=preview(angle,offset,light,wide);
+ let box;
+ for(let tick=0;tick<4&&!box?.locked;tick++)box=tracker.update(pixels,96,160);
+ assert(box?.locked,"Preview failed at "+angle);
+ assert(Math.abs(box.angle*180/Math.PI-angle)<5);
+ assert(Math.abs(box.x*96-48-offset)<4);
+ assert.equal(box.width*96>box.height*160,wide);
+ const blank=preview(0,0,45);
+ assert(tracker.update(blank,96,160)?.locked);
+ assert.equal(tracker.angle,0,"A missed frame cannot steer the shutter");
+ tracker.update(blank,96,160);
+ assert.equal(tracker.update(blank,96,160),null);
+}
+const desk=preview(0,0,45);
+desk.fill(225,96*80*4);
+assert.equal(previewTracker().update(desk,96,160),null);
+console.log("Tilted, low contrast, landscape, missed frame and empty preview tests passed");
