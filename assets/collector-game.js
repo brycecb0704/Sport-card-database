@@ -349,5 +349,8 @@
     requestAnimationFrame(()=>document.getElementById("collectorCommunityAchievements")?.scrollIntoView({block:"start",behavior:"smooth"}));
   }
   function takeRewardNotice(){const notice=rewardNotice;rewardNotice="";return notice;}
-  root.CollectorGame={...pure,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,openPlayerBoard,syncMaster,takeRewardNotice,openCommunityAchievements};
+  function refreshTimeBoard(){
+    if(mode==="time"&&view==="rankings"&&document.getElementById("collectorBoardRows")?.getClientRects().length)void loadBoard(true);
+  }
+  root.CollectorGame={...pure,refreshTimeBoard,refresh,renderLeaderboard,reset,levelFor,xpFor,openCardBoard,openPlayerBoard,syncMaster,takeRewardNotice,openCommunityAchievements};
 })(globalThis);
