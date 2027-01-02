@@ -2126,15 +2126,15 @@
 </style>
   
   <link rel="stylesheet" href="assets/collector-game.css?v=8" />
-  <script src="assets/collector-game.js?v=34"></script>
+  <script src="assets/collector-game.js?v=35"></script>
   <link rel="stylesheet" href="assets/catalog-explorer.css?v=4" />
   <script src="assets/catalog-explorer.js?v=34"></script>
   <script src="assets/public-catalog-cache.js?v=1"></script>
   <script src="assets/shared-media.js?v=5"></script>
   <script src="assets/collector-community.js?v=13"></script>
-  <script src="assets/collector-activity.js?v=4"></script>
+  <script src="assets/collector-activity.js?v=5"></script>
   <script src="assets/offline-collection-queue.js?v=4"></script>
-  <script src="assets/collector-xp-ceremonies.js?v=1"></script>
+  <script src="assets/collector-xp-ceremonies.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-community.css?v=3">
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
@@ -4044,6 +4044,7 @@ button, a, [role="button"], summary, label, input:is([type="button"],[type="subm
 
   async function logout() {
 
+    CollectorActivity.pause();
     await AdminMode.disable();
     await supabaseClient.auth.signOut();
     AdminMode.reset();
@@ -4067,6 +4068,7 @@ button, a, [role="button"], summary, label, input:is([type="button"],[type="subm
 
 
   function showAuthScreen() {
+    CollectorActivity.syncOwner();
     const authScreen =
       document.getElementById("authScreen");
 
@@ -5287,6 +5289,7 @@ button, a, [role="button"], summary, label, input:is([type="button"],[type="subm
       return;
     }
 
+    CollectorActivity.start();
     showApplication();
 
     // Show the shell immediately; do not block the visible page on

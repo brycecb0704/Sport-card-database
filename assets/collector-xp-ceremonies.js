@@ -21,7 +21,7 @@
  function totals(rows){
   return '<div class="xp-period-totals">'+rows.map(p=>'<div><strong>'+num(p.total_xp)+'</strong><span>'+esc(labels[p.period]||p.period)+' XP</span></div>').join("")+'</div>';
  }
- function duration(s){const m=Math.floor((Number(s)||0)/60);return m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m";}
+ function duration(s){if(root.CollectorActivity?.duration)return root.CollectorActivity.duration(s);const m=Math.floor((Number(s)||0)/60);return m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m";}
  function draw(){
   const el=document.querySelector("[data-xp-goals]");if(!el||!state)return;
   const periods=Array.isArray(state.periods)?state.periods:[],p=periods.find(x=>x.period===tab)||periods[0];
@@ -103,5 +103,9 @@
   d.querySelector("[data-ack]").onclick=acknowledge;
   d.addEventListener("cancel",e=>{e.preventDefault();void acknowledge();});
  }
- root.CollectorXpGoals={panel,publicPanel,reset};
+ function refreshActivity(){
+  stamp=0;
+  if(document.querySelector("[data-xp-goals]")?.getClientRects().length)void load(true);
+ }
+ root.CollectorXpGoals={panel,publicPanel,reset,refreshActivity};
 })(globalThis);
