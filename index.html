@@ -2139,7 +2139,7 @@
   <link rel="stylesheet" href="assets/shared-media.css?v=3">
   <script src="assets/checklist-import.js?v=2"></script>
   <script src="assets/batch-drafts.js?v=2"></script>
-  <script src="assets/batch-scanner.js?v=33"></script>
+  <script src="assets/batch-scanner.js?v=34"></script>
   <script src="assets/set-totals.js?v=2"></script>
   <script src="assets/admin-mode.js?v=2"></script>
   <link rel="stylesheet" href="assets/collector-studio.css?v=8" />
@@ -11856,31 +11856,50 @@ async function performCardPriceRefresh(
 // AI CARD IDENTIFICATION HOOK
 // ============================================================
 
-// Checklist reference: https://www.tcdb.com/ViewCard.cfm/cid/20854509
-// NNO is a checklist designation. Never derive it from a failed number read alone.
-function reconcileUnnumberedIssue(card) {
+// Checklist references for the two standard Pujols promos:
+// https://www.beckett.com/baseball/2005/cardinals-christian-family-day/nno-albert-pujols-7972645
+// https://www.tcdb.com/ViewCard.cfm/cid/20854509
+function reconcileUnnumberedIssue(card, hasBack = false) {
   if (!card || typeof card !== "object") return card;
   const norm = v => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const number = norm(card.card_number);
-  if (!["","unknown","nno","no number","unnumbered"].includes(number)) return card;
-  const set = norm(card.set_name || card.card_series);
-  if (norm(card.sport) !== "baseball" || norm(card.year_made) !== "2006" ||
-      norm(card.name) !== "albert pujols" || !/^(?:(?:st|saint) louis )?cardinals$/.test(norm(card.team)) ||
-      !/^(?:2006 )?(?:(?:st|saint) louis cardinals )?christian family day(?: albert pujols)?$/.test(set) ||
-      !["christian family day","st louis cardinals","cardinals"].includes(norm(card.card_brand)) ||
-      !["high","medium"].includes(norm(card.confidence)) || card.variant_uncertain ||
-      !["base","base card","regular","standard"].includes(norm(card.parallel)) ||
-      /\b(spanish|espa[nñ]ol|oversize[d]?|5\s*[x×]\s*7)\b/i.test([card.notes,card.card_series,card.variant_type].join(" "))) return card;
-  const title = "St. Louis Cardinals Christian Family Day";
-  return {...card, card_number:"NNO", card_brand:"Christian Family Day", set_name:title, card_series:title};
+  if (!["","unknown","nno","no number","unnumbered","n n o"].includes(number) ||
+      !["high","medium"].includes(norm(card.confidence)) || card.variant_uncertain) return card;
+
+  const year=norm(card.year_made), team=norm(card.team), brand=norm(card.card_brand);
+  const set=norm(card.set_name || card.card_series);
+  const issue=set.replace(/^\d{4} /,"");
+  const familyDay=/^(?:(?:(?:st|saint) louis )?cardinals )?christian family day(?: albert pujols)?$/;
+  const knownPromo=familyDay.test(issue) && norm(card.name)==="albert pujols";
+  if (knownPromo) {
+    if (norm(card.sport)!=="baseball" || !["2005","2006"].includes(year) ||
+        (set!==issue && !set.startsWith(year+" ")) ||
+        (team && !/^(?:(?:st|saint) louis )?cardinals$/.test(team)) ||
+        (brand && !familyDay.test(brand) && !["st louis cardinals","cardinals"].includes(brand)) ||
+        !["base","base card","regular","standard"].includes(norm(card.parallel)) ||
+        /\b(spanish|espa[nñ]ol|oversize[d]?|5\s*[x×]\s*7)\b/i.test([card.notes,card.card_series,card.variant_type].join(" "))) return card;
+    const title="St. Louis Cardinals Christian Family Day";
+    return {...card,card_number:"NNO",card_brand:"Christian Family Day",set_name:title,card_series:title};
+  }
+
+  // A blank number, an unreadable back or a missing serial number alone
+  // does not establish that a promo has no checklist number.
+  const notes=norm(card.notes);
+  const explicitPromo=hasBack && /\b(?:is an?|is|this) unnumbered (?:promotional|promo) (?:insert )?card\b/.test(notes) &&
+    !/\b(?:serial|possibly|maybe|likely|unclear|unreadable|uncertain|not|appears|could|may)\b/.test(notes);
+  if (explicitPromo && !card.numbered && !card.print_run && !card.serial_numbering &&
+      set && brand && year && norm(card.name) && norm(card.sport) && norm(card.parallel)) {
+    return {...card,card_number:"NNO"};
+  }
+  return card;
 }
 
 // Shared request path for single-card and batch identification.
 async function invokeCardIdentifier(options) {
   const response = await supabaseClient.functions.invoke(IDENTIFY_FUNCTION_NAME, options);
   if (response.error || !response.data) return response;
-  const data = response.data;
-  return {...response, data:data.card ? {...data,card:reconcileUnnumberedIssue(data.card)} : reconcileUnnumberedIssue(data)};
+  const data = response.data, hasBack = Boolean(options?.body?.back_image);
+  return {...response, data:data.card ? {...data,card:reconcileUnnumberedIssue(data.card,hasBack)} : reconcileUnnumberedIssue(data,hasBack)};
 }
 
 async function identifyCardFromImage(
