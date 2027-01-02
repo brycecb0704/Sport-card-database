@@ -74,3 +74,30 @@ context.invokeCardIdentifier({}).then(response=>{
   assert.equal(response.data.recognition.fallback,true);
   console.log("Unnumbered promo scan tests passed");
 }).catch(error=>{console.error(error);process.exitCode=1;});
+
+const older={...promo,year_made:2005,set_name:"2005 Christian Family Day Albert Pujols"};
+const olderResult=context.reconcileUnnumberedIssue(older);
+assert.equal(olderResult.card_number,"NNO");
+assert.equal(context.getAddCardScanPlan(olderResult).create,true,"2006 cannot match 2005");
+const otherPromo={...promo,card_brand:"Team",set_name:"Team Day",notes:"This is an unnumbered promotional insert card."};
+assert.equal(context.reconcileUnnumberedIssue(otherPromo,true).card_number,"NNO");
+assert.equal(context.reconcileUnnumberedIssue(otherPromo,false).card_number,"");
+for(const notes of ["Card number unreadable","This is an unnumbered promotional card, possibly.","No serial number"]){
+ assert.equal(context.reconcileUnnumberedIssue({...otherPromo,notes},true).card_number,"");
+}
+const batch=fs.readFileSync("assets/batch-scanner.js","utf8");
+const row={id:"draft-one",blob:{},backBlob:{},data:older,quantity:2};
+const topps={...base,name:"Albert Pujols",year_made:2010,card_number:"100",set_name:"2010 Topps Series 1",parallel:"Base",confidence:"high"};
+Object.assign(context,{dialog:{},session:"test",sameUser:()=>true,urlFor:()=>"preview",
+ BatchDrafts:{get:async()=>({meta:{},rows:[row,{...row,id:"draft-two",data:topps}]})},
+ renderReview:()=>{},pump:()=>{},showToast:message=>{throw Error(message)}});
+vm.runInContext(batch.slice(batch.indexOf("async function resumeDraft("),batch.indexOf("function renderCapture("))+
+ batch.slice(batch.indexOf("function matchItem("),batch.indexOf("function refresh(")),context);
+context.resumeDraft("saved").then(()=>{
+ const [first,second]=context.items;
+ assert.equal(first.state,"review");assert.equal(first.newCard,true);
+ assert.equal(first.data.card_number,"NNO");assert.equal(first.quantity,2);
+ assert.equal(first.blob,row.blob);assert.equal(first.backBlob,row.backBlob);
+ assert.equal(second.data.card_number,"100");assert.equal(second.newCard,true);
+ console.log("Pending promo and numbered scan recovery passed");
+}).catch(error=>{console.error(error);process.exitCode=1;});

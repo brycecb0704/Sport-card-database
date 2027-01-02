@@ -428,7 +428,14 @@ async function resumeDraft(id){
   if(!saved||saved.rows.some(x=>!x?.blob))throw Error("Incomplete draft");
   draftId=id;autoSync=!!saved.meta.autoSync;items=saved.rows.map(row=>{
    const item={...row,url:urlFor(row.blob),state:"pending",match:null,newCard:false,candidates:[],error:"",saved:false};
-   if(item.data){try{matchItem(item);item.state=item.match||item.newCard?"review":"unresolved";}catch{item.state="pending";}}
+   if(item.data){
+    try{
+     item.data=reconcileUnnumberedIssue(item.data,!!item.backBlob);
+     matchItem(item);
+     item.state=item.match||item.newCard?"review":"unresolved";
+     if(item.state==="unresolved")item.error=explainUnresolved(item.data,getAddCardScanPlan(item.data).result);
+    }catch{item.state="pending";}
+   }
    return item;
   });
   lastCapture=items[items.length-1]||null;renderReview();void pump();
@@ -714,7 +721,7 @@ function fillReview(){
   const status=item.saved?"Added":item.state==="reading"||item.state==="pending"?(item.verifying?"Verifying…":"Scanning…"):item.match?"Exact match":item.newCard?"New card":"Needs another scan";
   return '<article class="batch-tile" data-i="'+i+'"><div class="batch-tile-image"><img src="'+esc(item.url)+'" alt="Scanned front '+(i+1)+'"><span>'+esc(status)+'</span></div>'+
   '<div class="batch-tile-body"><strong>'+esc(title)+'</strong>'+
-  (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
+  (item.data?'<p>'+esc([d.year_made,d.set_name||d.card_brand,d.card_number==="NNO"?"NNO (no printed number)":d.card_number?"#"+d.card_number:"",d.parallel].filter(Boolean).join(" · "))+'</p>':"")+
   (item.match?'<small>Catalog match: '+esc(label(item.match))+'</small>':item.newCard?'<small>New card · will be added to the catalog</small>':!item.saved&&ready(item)?'':"")+
   (item.error?'<p class="batch-error">'+esc(item.error)+'</p>':"")+
   (item.backBlob?'<small>Front + back captured</small>':"")+
